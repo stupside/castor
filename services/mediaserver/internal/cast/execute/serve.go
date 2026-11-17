@@ -294,26 +294,32 @@ func (s *preparation) stageSpec(opts encodePlan, dir, work string, reader *pull)
 		rungs = s.ladder(work)
 	}
 	return &stageSpec{
-		plan: func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error) {
-			facts := s.bufferedFacts(src)
-			decided, err := s.decide(opts.delivery.Capabilities, opts.delivery.Plan.Format(), facts, "", false, ceiling, carried(opts.EncodeOptions))
-			if err != nil {
-				return encoding.EncodeOptions{}, err
-			}
-			return encoding.EncodeOptions{
-				Input:        encoding.FromPipe(opts.delivery.Plan.Pace(false)),
-				Format:       opts.delivery.Plan.EncoderFormat(),
-				Probe:        facts.Probe,
-				Video:        decided.Video,
-				Audio:        decided.Audio,
-				KeepTimeline: true,
-			}, nil
-		},
+		plan:    s.stagePlan(opts),
+		soft:    s.softPlan(opts),
 		probe:   func(src *pull) media.ProbeInfo { return s.bufferedFacts(src).Probe },
 		encoder: production.Encoder{Path: s.FFmpegPath, Dir: dir},
 		pool:    s.Encoders,
 		ladder:  rungs,
 		warm:    &production.Warmup{},
+	}
+}
+
+// stagePlan is what each stage of opts' delivery is to do over a read for a ceiling on the rate.
+func (s *preparation) stagePlan(opts encodePlan) func(*pull, media.Bitrate) (encoding.EncodeOptions, error) {
+	return func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error) {
+		facts := s.bufferedFacts(src)
+		decided, err := s.decide(opts.delivery.Capabilities, opts.delivery.Plan.Format(), facts, "", false, ceiling, carried(opts.EncodeOptions))
+		if err != nil {
+			return encoding.EncodeOptions{}, err
+		}
+		return encoding.EncodeOptions{
+			Input:        encoding.FromPipe(opts.delivery.Plan.Pace(false)),
+			Format:       opts.delivery.Plan.EncoderFormat(),
+			Probe:        facts.Probe,
+			Video:        decided.Video,
+			Audio:        decided.Audio,
+			KeepTimeline: true,
+		}, nil
 	}
 }
 

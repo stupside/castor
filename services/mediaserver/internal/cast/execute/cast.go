@@ -42,6 +42,9 @@ type Machinery struct {
 
 	// InputArgs is how ffmpeg opens an input, as its source format says.
 	InputArgs encoding.InputArgs
+
+	// CarryOn has software carry an MPEG-TS chain on in the same stream when its hardware encoder fails.
+	CarryOn bool
 }
 
 // A host without encoders can still copy compatible tracks.
