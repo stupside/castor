@@ -133,6 +133,32 @@ func TestARefusalQuotesTheEncoderAsItself(t *testing.T) {
 	}
 }
 
+func TestAFailureQuotesWhatAProcessPrintedOnlyWhereAProcessFailed(t *testing.T) {
+	for _, tt := range []struct {
+		kind   kind
+		quoted bool
+	}{
+		{sourceStalled, true}, {starved, true}, {unreachable, true}, {copyBrokeUpstream, true}, {encodeFailed, true}, {producedNothing, true},
+		{deviceGone, false}, {deviceRefused, false}, {cancelled, false}, {resourceExhausted, false}, {outranked, false},
+	} {
+		message := (&fault{kind: tt.kind, why: "why", evidence: Evidence{Lines: []string{"[warning] a line"}}}).Error()
+		if quoted := strings.Contains(message, "said: [warning] a line"); quoted != tt.quoted {
+			t.Errorf("%s: %q, quotes the process = %t, want %t", tt.kind, message, quoted, tt.quoted)
+		}
+	}
+}
+
+func TestADeviceThatWentIsNamedOnceAndNotBlamedOnTheReader(t *testing.T) {
+	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8"), Deadline: 30 * time.Second}
+	gone := &media.Gone{Device: "Salon", Observed: "the Cast connection closed while the cast was playing", Err: errors.New("EOF")}
+	failed := Outcome{Err: gone, Evidence: Evidence{Reached: health.Playing, DeviceGone: gone, Lines: []string{"[warning] Found duplicated MOOV Atom. Skipped it"}}}
+	err := Cast(t.Context(), in, &scriptedRunner{outcomes: []Outcome{failed}}, &fakeProgram{})
+	want := `device-gone: the device stopped answering: device "Salon" is unreachable: the Cast connection closed while the cast was playing: EOF`
+	if err == nil || err.Error() != want {
+		t.Fatalf("refusal %v, want %q", err, want)
+	}
+}
+
 func TestAReadWhoseHardwareEncodeExitedIsMadeAgainInSoftwareEvenWhereNothingLanded(t *testing.T) {
 	exited := errors.New("upstream pull: exit status 187")
 	read := Outcome{Err: exited, Evidence: Evidence{Reached: health.Reading, Verdict: health.Dead, ReadErr: exited, ReadExit: 187, EncodeErr: exited, Hardware: true}}

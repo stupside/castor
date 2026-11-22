@@ -69,6 +69,15 @@ func (k kind) String() string {
 	}
 }
 
+// blamesAProcess is a kind one of castor's own processes failed or fell short in, so what it printed is worth quoting; the rest are a device's doing, the user's or the host's.
+func (k kind) blamesAProcess() bool {
+	switch k {
+	case cancelled, resourceExhausted, deviceGone, deviceRefused, outranked:
+		return false
+	}
+	return true
+}
+
 type classRule struct {
 	why  string
 	when func(Evidence) bool
@@ -220,10 +229,7 @@ func (f *fault) Error() string {
 		}
 		fmt.Fprintf(&b, "; already tried: %s", strings.Join(tried, ", "))
 	}
-	if gone := f.evidence.DeviceGone; gone != nil {
-		fmt.Fprintf(&b, "; the device %q stopped answering", gone.Device)
-	}
-	if lines := tells(f.evidence.Lines); len(lines) > 0 {
+	if lines := tells(f.evidence.Lines); len(lines) > 0 && f.kind.blamesAProcess() {
 		fmt.Fprintf(&b, "; %s said: %s", f.evidence.speaker(), strings.Join(lines, " | "))
 	}
 	if f.err != nil {
