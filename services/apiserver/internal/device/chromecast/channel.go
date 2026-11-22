@@ -88,7 +88,20 @@ type channel struct {
 
 	gone      chan struct{}
 	closeConn func() error
+
+	// endedBy is how the connection ended, the first reason given, which is read once gone has closed.
+	endedBy error
+	ending  sync.Once
 }
+
+// errClosedHere is a connection castor closed itself.
+var errClosedHere = errors.New("closed by castor")
+
+// end records how the connection ended; the first reason stands.
+func (ch *channel) end(reason error) { ch.ending.Do(func() { ch.endedBy = reason }) }
+
+// why is how the connection ended, read once gone has closed.
+func (ch *channel) why() error { return ch.endedBy }
 
 // dial opens the channel; observe sees every message the receiver sends, from the reader's goroutine.
 func dial(ctx context.Context, address string, observe func(messageHeader, []byte)) (*channel, error) {
@@ -120,7 +133,8 @@ func (ch *channel) heartbeat() {
 			return
 		case <-ticker.C:
 		}
-		if time.Since(time.Unix(0, ch.heard.Load())) > heartbeatMisses*heartbeatEvery {
+		if silent := time.Since(time.Unix(0, ch.heard.Load())); silent > heartbeatMisses*heartbeatEvery {
+			ch.end(fmt.Errorf("the receiver said nothing for %s", silent.Round(time.Second)))
 			_ = ch.closeConn()
 			return
 		}
@@ -134,6 +148,7 @@ func (ch *channel) read() {
 	for {
 		msg, err := ch.receive()
 		if err != nil {
+			ch.end(err)
 			return
 		}
 		ch.heard.Store(time.Now().UnixNano())
@@ -216,7 +231,7 @@ func (ch *channel) request(ctx context.Context, destination, namespace string, p
 	case body := <-reply:
 		return body, nil
 	case <-ch.gone:
-		return nil, errors.New("the chromecast closed the connection before answering")
+		return nil, fmt.Errorf("the chromecast closed the connection before answering: %w", ch.why())
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
 	}
@@ -285,6 +300,7 @@ func (ch *channel) send(ctx context.Context, destination, namespace string, payl
 	n, err := ch.conn.Write(packet)
 	if n > 0 && n < len(packet) {
 		// A partial frame cannot be retried on this connection.
+		ch.end(fmt.Errorf("a frame went out in part: %w", err))
 		_ = ch.closeConn()
 	}
 	if ctx.Err() != nil {
@@ -295,6 +311,7 @@ func (ch *channel) send(ctx context.Context, destination, namespace string, payl
 
 // Close returns once the reader has stopped, so nothing is observed after it.
 func (ch *channel) Close() error {
+	ch.end(errClosedHere)
 	err := ch.closeConn()
 	<-ch.gone
 	return err

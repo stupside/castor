@@ -15,7 +15,7 @@ func (s *session) AwaitEnd(ctx context.Context) error {
 		e = s.watch.ending
 	}
 	s.watchMu.Unlock()
-	return device.AwaitEnding(ctx, e, s.ch.gone, s.name, "the Cast connection closed while the cast was playing")
+	return device.AwaitEnding(ctx, e, s.ch.gone, s.ch.why, s.name, "the Cast connection closed while the cast was playing")
 }
 
 // follow makes p the Play the session follows, and gives up the one it followed.

@@ -35,8 +35,8 @@ func (e *Ending) Finished() <-chan struct{} {
 func (e *Ending) Err() error { return e.err }
 
 // AwaitEnding waits for e to finish, for the device's connection to close, or for ctx to end.
-// A connection that closed first names the device gone, as observed says, unless the end was read before it closed.
-func AwaitEnding(ctx context.Context, e *Ending, gone <-chan struct{}, name, observed string) error {
+// A connection that closed first names the device gone, as observed says and why tells, unless the end was read before it closed.
+func AwaitEnding(ctx context.Context, e *Ending, gone <-chan struct{}, why func() error, name, observed string) error {
 	select {
 	case <-e.Finished():
 		return e.err
@@ -46,7 +46,7 @@ func AwaitEnding(ctx context.Context, e *Ending, gone <-chan struct{}, name, obs
 			return e.err
 		default:
 		}
-		return &Gone{Device: name, Observed: observed}
+		return &Gone{Device: name, Observed: observed, Err: why()}
 	case <-ctx.Done():
 		return context.Cause(ctx)
 	}

@@ -2,6 +2,7 @@ package chromecast
 
 import (
 	"errors"
+	"io"
 	"net"
 	"testing"
 
@@ -82,8 +83,12 @@ func TestAChromecastThatDropsTheConnectionIsGone(t *testing.T) {
 	dev.ch = newChannel(near, dev.watchMessage)
 	t.Cleanup(func() { _ = dev.Close() })
 	_ = far.Close()
-	if _, gone := errors.AsType[*device.Gone](dev.AwaitEnd(t.Context())); !gone {
-		t.Error("a receiver that went away mid-cast is not reported gone, so the cast outlives it")
+	gone, isGone := errors.AsType[*device.Gone](dev.AwaitEnd(t.Context()))
+	if !isGone {
+		t.Fatal("a receiver that went away mid-cast is not reported gone, so the cast outlives it")
+	}
+	if !errors.Is(gone, io.EOF) {
+		t.Errorf("gone for %v, want the receiver's close as the cause the cast reports", gone.Err)
 	}
 }
 
