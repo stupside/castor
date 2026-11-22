@@ -106,7 +106,7 @@ func relayed(t *testing.T) (*testSink, *io.PipeWriter) {
 func mechanisms() []mechanism {
 	return []mechanism{
 		{name: "streamed", judged: true, reads: true, open: func(t *testing.T) (*testSink, *io.PipeWriter) { return opened(t, media.MP4) }},
-		{name: "segmented", judged: false, reads: true, media: "seg_00000.m4s", open: func(t *testing.T) (*testSink, *io.PipeWriter) { return opened(t, media.HLS) }},
+		{name: "segmented", judged: true, reads: true, media: "seg_00000.m4s", open: func(t *testing.T) (*testSink, *io.PipeWriter) { return opened(t, media.HLS) }},
 		{name: "relayed", judged: true, open: relayed},
 	}
 }

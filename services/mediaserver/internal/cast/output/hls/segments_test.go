@@ -76,6 +76,42 @@ func TestServedCountsOnlyMediaHandedOver(t *testing.T) {
 	}
 }
 
+// What a device fetched is the bytes of the fragments it was handed, when it last took one, and nothing a playlist or a miss answers with.
+func TestTheAudienceIsTheFragmentsTheDeviceFetched(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{"stream.m3u8": "#EXTM3U\n", "init.mp4": "initialization", "seg_00001.m4s": "0123456789"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		srv, _ := serving(t, dir, testOpening{})
+		audience := srv.Audience()
+		if taken, last := audience.Handed(); taken != 0 || !last.IsZero() {
+			t.Fatalf("nothing fetched yet, handed %d at %v", taken, last)
+		}
+		for _, path := range []string{"/stream.m3u8", "/seg_00009.m4s", "/init.mp4"} {
+			if _, err := request(t.Context(), srv, http.MethodGet, path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(time.Second)
+		if _, err := request(t.Context(), srv, http.MethodGet, "/seg_00001.m4s"); err != nil {
+			t.Fatal(err)
+		}
+		taken, last := audience.Handed()
+		if want := int64(len("0123456789")); taken != want {
+			t.Errorf("handed %d bytes, want the one fragment, %d: the playlist, the init section and a miss are not fragments", taken, want)
+		}
+		if time.Since(last) != 0 {
+			t.Errorf("the last fragment went out %v ago, want just now", time.Since(last))
+		}
+		if audience.Began() != 0 {
+			t.Errorf("the stream began at %v, want its start", audience.Began())
+		}
+	})
+}
+
 // The grace is seeded at open, so a device coming late for the tail segments still has its window.
 func TestTheIdleGraceStartsBeforeTheFirstRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

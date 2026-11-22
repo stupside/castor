@@ -15,11 +15,13 @@ import (
 // Segments is a serving view over HLS artifacts. It starts no work and owns no
 // publication or producer; its root is closed after the attempt joins its users.
 type Segments struct {
-	o           output.Opening
-	store       *segmentStore
-	served      atomic.Int64
-	mu          sync.Mutex
-	lastRequest time.Time
+	o      output.Opening
+	store  *segmentStore
+	served atomic.Int64
+	// fragmentBytes is what the device fetched of the fragments, and lastFragmentAt when it last fetched one, in unix nanoseconds.
+	fragmentBytes, lastFragmentAt atomic.Int64
+	mu                            sync.Mutex
+	lastRequest                   time.Time
 }
 
 func newSegments(o output.Opening, dir string, captions *output.Captions) (*Segments, error) {
@@ -63,8 +65,26 @@ func (s *Segments) Wait(ctx context.Context, produced <-chan struct{}) error {
 }
 func (s *Segments) Close() error { return s.store.Close() }
 
-// Audience is nil: a playlist is fetched by fragment.
-func (*Segments) Audience() health.Audience { return nil }
+// Audience is what the device fetched of the fragments.
+func (s *Segments) Audience() health.Audience { return s }
+
+// Handed is the bytes of fragments the device fetched and when it last fetched one.
+func (s *Segments) Handed() (int64, time.Time) {
+	last := s.lastFragmentAt.Load()
+	if last == 0 {
+		return 0, time.Time{}
+	}
+	return s.fragmentBytes.Load(), time.Unix(0, last)
+}
+
+// Began is the start of the stream: a player that moves inside the window is not told from one that plays on.
+func (*Segments) Began() time.Duration { return 0 }
+
+func (s *Segments) countFragment(bytes int64) {
+	s.fragmentBytes.Add(bytes)
+	s.lastFragmentAt.Store(time.Now().UnixNano())
+}
+
 func (s *Segments) Settled(made media.Progress) error {
 	return health.NoneFetched(s.Served(), made)
 }

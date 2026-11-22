@@ -31,9 +31,11 @@ func (s *Segments) Handler() http.Handler {
 			w.Header().Set("Content-Type", ct)
 		}
 		files.ServeHTTP(w, r)
+		slog.DebugContext(r.Context(), "answered a request for the video", "path", r.URL.Path, "status", w.Status, "bytes", w.Bytes)
 		// Count from answer, not request (404 on window-rolled segments shouldn't count).
 		if r.Method == http.MethodGet && w.Carried() && isMediaArtifact(strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")) {
 			s.served.Add(1)
+			s.countFragment(w.Bytes)
 		}
 	}))
 	return mux
