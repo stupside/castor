@@ -15,6 +15,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/splice/mpegts"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/ffmpeg"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -43,11 +44,19 @@ type stage struct {
 	out  *bufio.Reader
 	// passed is the bytes of its output the delivery took.
 	passed int64
+	// sound tracks the latest audio PES the delivery took from this encoder.
+	scan    splice.Scanner
+	sound   time.Duration
+	sounded bool
 }
 
 func newStage(proc *ffmpeg.Process, in *splice.Cursor, src *pull, opts encoding.EncodeOptions) *stage {
 	made := &awaited{Reader: proc.Stdout}
-	return &stage{proc: proc, in: in, src: src, opts: opts, made: made, out: bufio.NewReaderSize(made, 64<<10)}
+	s := &stage{proc: proc, in: in, src: src, opts: opts, made: made, out: bufio.NewReaderSize(made, 64<<10)}
+	if opts.Format.ContentType == media.MPEGTS {
+		s.scan = spoolFraming().Scanner()
+	}
+	return s
 }
 
 func (f *stage) kill() {
@@ -161,6 +170,13 @@ func (f *stages) Read(p []byte) (int, error) {
 		f.mu.Unlock()
 		n, err := cur.out.Read(p)
 		if n > 0 {
+			if cur.scan != nil {
+				cur.scan.Scan(p[:n], func(e splice.Event) {
+					if e.Kind == splice.Sound && (!cur.sounded || e.PTS > cur.sound) {
+						cur.sound, cur.sounded = e.PTS, true
+					}
+				})
+			}
 			cur.passed += int64(n)
 			f.passed.Add(int64(n))
 			return n, nil
@@ -182,6 +198,12 @@ func (f *stages) advance() bool {
 	f.retired = append(f.retired, f.cur)
 	f.base += f.cur.passed
 	_ = f.cur.in.Close()
+	if f.cur.sounded && f.next.scan != nil {
+		// New audio can start before the old encoder's last PES even when the input cut is on a keyframe.
+		sound := f.cur.sound
+		f.next.out = bufio.NewReader(mpegts.TrimEncoderAudio(f.next.out, sound+time.Nanosecond))
+		f.next.sound, f.next.sounded = sound, true
+	}
 	f.cur, f.next = f.next, nil
 	return true
 }

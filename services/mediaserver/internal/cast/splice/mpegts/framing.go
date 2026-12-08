@@ -15,7 +15,7 @@ var _ splice.Framing = Framing{}
 func (Framing) Scanner() splice.Scanner { return &scanner{pmt: -1, video: -1, sound: -1} }
 
 func (Framing) Trimmer(tables []byte, before time.Duration) splice.Trimmer {
-	t := &trimmer{before: before, sound: -1}
+	t := &trimmer{before: before, sound: -1, pmt: -1}
 	t.learn(tables)
 	return t
 }
