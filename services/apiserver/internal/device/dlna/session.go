@@ -80,10 +80,13 @@ func (s *session) Play(ctx context.Context, playback device.Playback) error {
 		return retryTransportLocked(ctx, func() error { return s.action(ctx, "SetAVTransportURI", setURI) })
 	}
 	err = set()
+	stopped := false
 	// A renderer may refuse a new stream while paused, so it is stopped first.
 	if upnpError(err, transitionUnavailable) && s.stop(ctx) == nil {
+		stopped = true
 		err = set()
 	}
+	slog.InfoContext(ctx, "dlna handover", "phase", "SetAVTransportURI", "device", s.name(), "stop_for_transition", stopped, "error", err)
 	if err != nil {
 		return fmt.Errorf("setting transport URI: %w", err)
 	}
@@ -97,9 +100,23 @@ func (s *session) Play(ctx context.Context, playback device.Playback) error {
 		InstanceID string
 		Speed      string
 	}{"0", "1"}
-	if err := retryTransportLocked(ctx, func() error {
-		return s.action(ctx, "Play", play)
-	}); err != nil {
+	started, attempts := time.Now(), 0
+	playAction := func(ctx context.Context) error {
+		attempts++
+		err := s.action(ctx, "Play", play)
+		slog.InfoContext(ctx, "dlna play", "device", s.name(), "attempt", attempts, "error", err)
+		return err
+	}
+	err = retryTransportLocked(ctx, func() error { return playAction(ctx) })
+	if upnpError(err, transitionUnavailable) && ctx.Err() == nil {
+		handoverCtx, cancel := context.WithDeadline(ctx, started.Add(playTransitionTimeout))
+		err = s.recoverPlayTransition(handoverCtx, playback.URL, playAction, attempts, err)
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
+	if err != nil {
 		// A renderer may start playing without acknowledging Play before its deadline.
 		// Do not tear down that stream, or resend Play, if its state confirms the handover.
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
@@ -110,7 +127,7 @@ func (s *session) Play(ctx context.Context, playback device.Playback) error {
 			// A cancel during the confirmation is seen only here.
 			err = errors.Join(err, context.Cause(ctx))
 		}
-		return fmt.Errorf("starting playback: %w", err)
+		return fmt.Errorf("sending DLNA Play: %w", err)
 	}
 	return nil
 }
@@ -123,8 +140,21 @@ func (s *session) playingStream(ctx context.Context, streamURL *url.URL) bool {
 	if err != nil || info.CurrentTransportState != statePlaying {
 		return false
 	}
+	return s.holdsURI(ctx, streamURL) == nil
+}
+
+func (s *session) holdsURI(ctx context.Context, streamURL *url.URL) error {
 	uri, err := s.currentURI(ctx)
-	return err == nil && uri == streamURL.String() && ctx.Err() == nil
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	if uri != streamURL.String() {
+		return errors.New("renderer holds a different URI")
+	}
+	return nil
 }
 
 // currentURI is the stream the renderer holds now, whoever handed it.
@@ -212,11 +242,12 @@ const idlePolls = 15
 type transportState string
 
 const (
-	statePlaying   transportState = "PLAYING"
-	statePaused    transportState = "PAUSED_PLAYBACK"
-	stateRecording transportState = "RECORDING"
-	stateStopped   transportState = "STOPPED"
-	stateNoMedia   transportState = "NO_MEDIA_PRESENT"
+	statePlaying       transportState = "PLAYING"
+	statePaused        transportState = "PAUSED_PLAYBACK"
+	stateRecording     transportState = "RECORDING"
+	stateStopped       transportState = "STOPPED"
+	stateTransitioning transportState = "TRANSITIONING"
+	stateNoMedia       transportState = "NO_MEDIA_PRESENT"
 )
 
 func (t transportState) active() bool {
