@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
@@ -115,6 +116,20 @@ func checkSwitchedStream(t *testing.T, served []byte, ceiling media.Bitrate) {
 	file := filepath.Join(t.TempDir(), "served.ts")
 	if err := os.WriteFile(file, served, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	var sounds []time.Duration
+	spoolFraming().Scanner().Scan(served, func(e splice.Event) {
+		if e.Kind == splice.Sound {
+			sounds = append(sounds, e.PTS)
+		}
+	})
+	if len(sounds) < 2 {
+		t.Fatal("switched stream did not contain consecutive audio PES packets")
+	}
+	for i := 1; i < len(sounds); i++ {
+		if sounds[i] <= sounds[i-1] {
+			t.Fatalf("audio PTS at PES %d went from %s to %s", i, sounds[i-1], sounds[i])
+		}
 	}
 	perSecond, jump := bitrates(t, ffprobePath, file)
 	if jump > 0.5 {
