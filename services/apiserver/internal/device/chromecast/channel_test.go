@@ -3,6 +3,8 @@ package chromecast
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"strings"
@@ -11,6 +13,26 @@ import (
 
 	castmedia "github.com/vishen/go-chromecast/cast"
 )
+
+func TestARequestReportsWhyTheReceiverStoppedAnswering(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, receiver := net.Pipe()
+		ch := newChannel(client, func(messageHeader, []byte) {})
+		defer ch.Close()
+		go func() {
+			defer receiver.Close()
+			remote := &channel{conn: receiver}
+			if _, err := remote.receive(); err != nil {
+				t.Errorf("receiver could not read the request: %v", err)
+			}
+		}()
+
+		_, err := ch.request(t.Context(), receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
+		if !errors.Is(err, io.EOF) {
+			t.Fatalf("request error = %v, want the connection's EOF", err)
+		}
+	})
+}
 
 func TestAReceiverThatAnswersNoPingIsDroppedAfterThreeMissedBeats(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
