@@ -62,19 +62,26 @@ type didlLite struct {
 	XMLNS   string   `xml:"xmlns,attr"`
 	DC      string   `xml:"xmlns:dc,attr"`
 	UPnP    string   `xml:"xmlns:upnp,attr"`
+	SEC     string   `xml:"xmlns:sec,attr,omitempty"`
 	Item    didlItem `xml:"item"`
 }
 
 type didlItem struct {
-	ID          string    `xml:"id,attr"`
-	ParentID    string    `xml:"parentID,attr"`
-	Restricted  string    `xml:"restricted,attr"`
-	Title       string    `xml:"dc:title"`
-	Description string    `xml:"dc:description,omitempty"`
-	Date        string    `xml:"dc:date,omitempty"`
-	AlbumArtURI string    `xml:"upnp:albumArtURI,omitempty"`
-	Class       string    `xml:"upnp:class"`
-	Res         []didlRes `xml:"res"`
+	ID          string          `xml:"id,attr"`
+	ParentID    string          `xml:"parentID,attr"`
+	Restricted  string          `xml:"restricted,attr"`
+	Title       string          `xml:"dc:title"`
+	Description string          `xml:"dc:description,omitempty"`
+	Date        string          `xml:"dc:date,omitempty"`
+	AlbumArtURI string          `xml:"upnp:albumArtURI,omitempty"`
+	Class       string          `xml:"upnp:class"`
+	Res         []didlRes       `xml:"res"`
+	Caption     *samsungCaption `xml:"sec:CaptionInfoEx,omitempty"`
+}
+
+type samsungCaption struct {
+	Type string `xml:"sec:type,attr"`
+	URL  string `xml:",chardata"`
 }
 
 type didlRes struct {
@@ -84,7 +91,7 @@ type didlRes struct {
 }
 
 // buildDIDLMetadata announces playback as the device's own sink entry describes it, with its caption beside it.
-func buildDIDLMetadata(entry sinkEntry, playback device.Playback) (string, error) {
+func buildDIDLMetadata(entry sinkEntry, playback device.Playback, samsung bool) (string, error) {
 	item := didlLite{
 		XMLNS: "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/",
 		DC:    "http://purl.org/dc/elements/1.1/",
@@ -107,6 +114,10 @@ func buildDIDLMetadata(entry sinkEntry, playback device.Playback) (string, error
 	}
 	if caption := shownCaption(playback.Play.GetCaptions()); caption != nil {
 		item.Item.Res = append(item.Item.Res, didlRes{ProtocolInfo: "http-get:*:text/" + captionKinds[caption.GetFormat()] + ":*", Value: caption.GetUrl()})
+		if samsung && caption.GetFormat() == mediav1.CaptionFormat_CAPTION_FORMAT_SRT {
+			item.SEC = "http://www.sec.co.kr/"
+			item.Item.Caption = &samsungCaption{Type: "srt", URL: caption.GetUrl()}
+		}
 	}
 
 	data, err := xml.Marshal(item)

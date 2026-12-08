@@ -192,7 +192,8 @@ func (s *preparation) produceOnce(f feed, encoderOpts encoding.EncodeOptions, pr
 
 // publish serves the delivery's output; requests must stop before the storage they borrow is released.
 func (s *preparation) publish(d *delivery) error {
-	pub, err := s.Publisher.Publish(s.ctx, d.sink.Handler())
+	handler := withCaptionInfo(s.ctx, d.sink.Handler(), s.publishedCaptions)
+	pub, err := s.Publisher.Publish(s.ctx, handler)
 	if err != nil {
 		return err
 	}
