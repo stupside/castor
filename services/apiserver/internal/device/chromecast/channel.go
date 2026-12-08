@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	jsonv1 "encoding/json"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -87,6 +86,7 @@ type channel struct {
 	heard atomic.Int64
 
 	gone      chan struct{}
+	readErr   error // The reader sets this before closing gone.
 	closeConn func() error
 }
 
@@ -134,6 +134,7 @@ func (ch *channel) read() {
 	for {
 		msg, err := ch.receive()
 		if err != nil {
+			ch.readErr = err
 			return
 		}
 		ch.heard.Store(time.Now().UnixNano())
@@ -216,7 +217,7 @@ func (ch *channel) request(ctx context.Context, destination, namespace string, p
 	case body := <-reply:
 		return body, nil
 	case <-ch.gone:
-		return nil, errors.New("the chromecast closed the connection before answering")
+		return nil, fmt.Errorf("the chromecast closed the connection before answering: %w", ch.readErr)
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
 	}
