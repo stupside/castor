@@ -2,7 +2,6 @@ package chromecast
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/binary"
 	jsonv1 "encoding/json"
 	"encoding/json/v2"
@@ -88,17 +87,6 @@ type channel struct {
 
 	gone      chan struct{}
 	closeConn func() error
-}
-
-// dial opens the channel; observe sees every message the receiver sends, from the reader's goroutine.
-func dial(ctx context.Context, address string, observe func(messageHeader, []byte)) (*channel, error) {
-	// Cast devices present certificates no public root signs.
-	dialer := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true}}
-	conn, err := dialer.DialContext(ctx, "tcp", address)
-	if err != nil {
-		return nil, err
-	}
-	return newChannel(conn, observe), nil
 }
 
 func newChannel(conn net.Conn, observe func(messageHeader, []byte)) *channel {
