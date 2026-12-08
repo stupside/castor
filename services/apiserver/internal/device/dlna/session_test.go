@@ -31,10 +31,24 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 	for _, tt := range []struct {
 		name, state, uri string
 		play, query      string
+		states           []string
+		playFaults       int
+		wantRetry        int
+		wantError        string
+		firstPlayTime    time.Duration
+		status           string
 		cancelAt         string
 		want             bool
 	}{
 		{name: "acknowledged", want: true},
+		{name: "701 but current stream is playing", playFaults: 1, state: "PLAYING", uri: target, want: true},
+		{name: "701 while previous stream is playing", playFaults: 1, state: "PLAYING", uri: target + "-old", wantError: "different URI"},
+		{name: "701 while no media is present", playFaults: 1, state: "NO_MEDIA_PRESENT", wantError: "NO_MEDIA_PRESENT"},
+		{name: "701 with renderer error", playFaults: 1, state: "STOPPED", status: "ERROR_OCCURRED", wantError: "ERROR_OCCURRED"},
+		{name: "701 while renderer switches streams", playFaults: 2, state: "STOPPED", uri: target, states: []string{"TRANSITIONING", "STOPPED", "TRANSITIONING"}, want: true, wantRetry: 2},
+		{name: "701 bounded retries", playFaults: 8, state: "STOPPED", uri: target, wantRetry: 4, wantError: "attempt limit"},
+		{name: "701 bounded waiting", playFaults: 1, state: "TRANSITIONING", wantError: "deadline exceeded"},
+		{name: "701 budget includes first Play", playFaults: 1, firstPlayTime: 7 * time.Second, state: "TRANSITIONING", wantError: "deadline exceeded"},
 		{name: "playing despite timeout", play: "timeout", state: "PLAYING", uri: target, want: true},
 		{name: "still stopped", play: "timeout", state: "STOPPED", uri: target},
 		{name: "still buffering", play: "timeout", state: "TRANSITIONING", uri: target},
@@ -51,6 +65,7 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				var actions []string
+				var plays, polls int
 				client := soap.NewSOAPClient(url.URL{Scheme: "http", Host: "192.0.2.10", Path: "/control"})
 				client.HTTPClient.Transport = actionTransport(func(r *http.Request) (*http.Response, error) {
 					// A fake transport sees goupnp's headers before net/http canonicalizes them.
@@ -62,6 +77,12 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 					}
 					action := strings.Split(strings.Trim(soapAction, `"`), "#")[1]
 					actions = append(actions, action)
+					if action == "Play" {
+						plays++
+						if plays == 1 && tt.firstPlayTime > 0 {
+							time.Sleep(tt.firstPlayTime)
+						}
+					}
 					if action == "Play" && tt.play == "timeout" || action == tt.query {
 						if tt.cancelAt == action {
 							cancel()
@@ -72,14 +93,22 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 					if action == "Play" && tt.play == "refused" {
 						return nil, errors.New("device refused Play")
 					}
-					if action == "Play" && tt.play == "fault" {
+					if action == "Play" && (tt.play == "fault" || plays <= tt.playFaults) {
 						body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>701</errorCode><errorDescription>Transition not available</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`
+						if tt.play == "fault" {
+							body = strings.Replace(body, "<errorCode>701</errorCode>", "<errorCode>501</errorCode>", 1)
+						}
 						return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
 					}
 					var body string
 					switch action {
 					case "GetTransportInfo":
-						body = "<CurrentTransportState>" + tt.state + "</CurrentTransportState>"
+						state := tt.state
+						if polls < len(tt.states) {
+							state = tt.states[polls]
+						}
+						polls++
+						body = "<CurrentTransportState>" + state + "</CurrentTransportState><CurrentTransportStatus>" + tt.status + "</CurrentTransportStatus>"
 					case "GetMediaInfo":
 						body = "<CurrentURI>" + tt.uri + "</CurrentURI>"
 					}
@@ -101,7 +130,16 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 				if tt.cancelAt != "" && !errors.Is(err, context.Canceled) {
 					t.Fatalf("Play() = %v, want cancellation", err)
 				}
-				if tt.play == "fault" {
+				if tt.playFaults > 0 && plays != 1+tt.wantRetry {
+					t.Errorf("sent %d Play commands, want %d", plays, 1+tt.wantRetry)
+				}
+				if tt.firstPlayTime > 0 && time.Since(started) != playTransitionTimeout {
+					t.Errorf("Play took %s, want %s including first Play", time.Since(started), playTransitionTimeout)
+				}
+				if tt.wantError != "" && (err == nil || !strings.Contains(err.Error(), tt.wantError)) {
+					t.Errorf("Play() = %v, want %q", err, tt.wantError)
+				}
+				if tt.play == "fault" || tt.playFaults > 0 && !tt.want {
 					if _, ok := errors.AsType[*soap.SOAPFaultError](err); !ok {
 						t.Fatalf("Play() = %v, want preserved SOAP fault", err)
 					}
@@ -109,11 +147,11 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 				if got := time.Since(started); got > 2*actionTimeout {
 					t.Errorf("Play took %v, want at most two bounded actions", got)
 				}
-				plays, queries := 0, 0
+				if tt.playFaults > 0 {
+					return
+				}
+				queries := 0
 				for _, action := range actions {
-					if action == "Play" {
-						plays++
-					}
 					if strings.HasPrefix(action, "Get") {
 						queries++
 					}
