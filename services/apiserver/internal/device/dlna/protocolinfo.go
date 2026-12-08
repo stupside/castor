@@ -32,11 +32,16 @@ func negotiateCaps(ctx context.Context, loc *goupnp.RootDevice, u *url.URL) (*me
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
+	samsung := samsungRenderer(loc)
+	fallback := func() (*mediav1.Capabilities, map[mediav1.Container]sinkEntry, error) {
+		caps, sinks := fallbackCaps()
+		withRendererCaptions(caps, samsung)
+		return caps, sinks, nil
+	}
 	manager, err := findService(loc, u, "ConnectionManager")
 	if err != nil {
 		slog.WarnContext(ctx, "DLNA ConnectionManager unavailable; using conservative capabilities", "error", err)
-		caps, sinks := fallbackCaps()
-		return caps, sinks, nil
+		return fallback()
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, capsTimeout)
 	defer cancel()
@@ -48,18 +53,32 @@ func negotiateCaps(ctx context.Context, loc *goupnp.RootDevice, u *url.URL) (*me
 			return nil, nil, fmt.Errorf("asking the device what it plays: %w", err)
 		}
 		slog.WarnContext(ctx, "DLNA GetProtocolInfo failed; using conservative capabilities", "error", err)
-		caps, sinks := fallbackCaps()
-		return caps, sinks, nil
+		return fallback()
 	}
 	caps, sinks := parseSinkProtocolInfo(response.Sink)
 	if len(caps.Formats) == 0 {
 		slog.WarnContext(ctx, "DLNA sink contains no supported playback envelope; using conservative capabilities")
-		caps, sinks := fallbackCaps()
-		return caps, sinks, nil
+		return fallback()
 	}
+	withRendererCaptions(caps, samsung)
 	slog.InfoContext(ctx, "negotiated device capabilities", "formats", len(caps.Formats), "containers", containers(caps))
 
 	return caps, sinks, nil
+}
+
+// samsungRenderer identifies the renderers that use Samsung's SRT extension.
+func samsungRenderer(root *goupnp.RootDevice) bool {
+	return root != nil && strings.Contains(strings.ToLower(root.Device.Manufacturer), "samsung")
+}
+
+func withRendererCaptions(caps *mediav1.Capabilities, samsung bool) {
+	if samsung {
+		for _, format := range caps.Formats {
+			if format.GetProgressive() != nil && format.GetAv().GetVideo() != nil {
+				format.Captions = []mediav1.CaptionFormat{mediav1.CaptionFormat_CAPTION_FORMAT_SRT}
+			}
+		}
+	}
 }
 
 // containers names each container the device accepts progressively, in preference order.

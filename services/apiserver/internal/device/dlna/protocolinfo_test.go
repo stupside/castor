@@ -14,6 +14,24 @@ import (
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 )
 
+func TestSamsungRendererOffersSRTWithoutAdvertisingIt(t *testing.T) {
+	location := &url.URL{Scheme: "http", Host: "renderer.test", Path: "/description.xml"}
+	for _, manufacturer := range []string{"Samsung Electronics", "sAmSuNg", "Other"} {
+		root := &goupnp.RootDevice{Device: goupnp.Device{Manufacturer: manufacturer}}
+		caps, _, err := negotiateCaps(t.Context(), root, location)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []mediav1.CaptionFormat(nil)
+		if manufacturer != "Other" {
+			want = []mediav1.CaptionFormat{mediav1.CaptionFormat_CAPTION_FORMAT_SRT}
+		}
+		if got := caps.Formats[0].GetCaptions(); !slices.Equal(got, want) {
+			t.Errorf("%s captions = %v, want %v", manufacturer, got, want)
+		}
+	}
+}
+
 func TestRendererWithoutConnectionManagerKeepsConservativePlayback(t *testing.T) {
 	location, err := url.Parse("http://renderer.test/description.xml")
 	if err != nil {

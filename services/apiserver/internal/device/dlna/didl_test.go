@@ -36,7 +36,7 @@ func TestADeviceIsAnnouncedTheProfileItNamedAndHowCastorServesTheStream(t *testi
 		{mediav1.Container_CONTAINER_MP4, devicetest.Served(mediav1.Container_CONTAINER_MP4, 0, 0), "http-get:*:video/mp4:DLNA.ORG_OP=00" + flags},
 		{mediav1.Container_CONTAINER_MP4, devicetest.Served(mediav1.Container_CONTAINER_MP4, time.Hour, timed), "http-get:*:video/mp4:DLNA.ORG_OP=10" + flags},
 	} {
-		metadata, err := buildDIDLMetadata(sinks[tt.container], device.Playback{URL: stream, Play: tt.play})
+		metadata, err := buildDIDLMetadata(sinks[tt.container], device.Playback{URL: stream, Play: tt.play}, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,12 +63,31 @@ func TestACaptionIsAnnouncedBesideTheStreamTheWayRenderersReadIt(t *testing.T) {
 	_, sinks := parseSinkProtocolInfo("http-get:*:video/mp4:*")
 	stream := &url.URL{Scheme: "http", Host: "192.0.2.1:8080", Path: "/stream"}
 	caption := &mediav1.DeviceCommand_Caption{Url: "http://192.0.2.1:8080/en.srt", Format: mediav1.CaptionFormat_CAPTION_FORMAT_SRT}
-	metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MP4], device.Playback{URL: stream, Play: &mediav1.DeviceCommand_Play{Captions: []*mediav1.DeviceCommand_Caption{caption}}})
+	play := device.Playback{URL: stream, Play: &mediav1.DeviceCommand_Play{Captions: []*mediav1.DeviceCommand_Caption{caption}}}
+	entry := sinks[mediav1.Container_CONTAINER_MP4]
+	metadata, err := buildDIDLMetadata(entry, play, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `protocolInfo="http-get:*:text/srt:*">http://192.0.2.1:8080/en.srt</res>`; !strings.Contains(metadata, want) {
-		t.Errorf("metadata = %s, want it to contain %s", metadata, want)
+	// Exact output for this input before the Samsung extension.
+	want := `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">` +
+		`<item id="0" parentID="-1" restricted="1"><dc:title>Castor Stream</dc:title><upnp:class>object.item.videoItem</upnp:class>` +
+		`<res protocolInfo="http-get:*:video/mp4:DLNA.ORG_OP=00;DLNA.ORG_FLAGS=01700000000000000000000000000000">http://192.0.2.1:8080/stream</res>` +
+		`<res protocolInfo="http-get:*:text/srt:*">http://192.0.2.1:8080/en.srt</res></item></DIDL-Lite>`
+	if metadata != want {
+		t.Errorf("standard metadata = %s, want %s", metadata, want)
+	}
+	samsung, err := buildDIDLMetadata(entry, play, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	namespace := ` xmlns:sec="http://www.sec.co.kr/"`
+	element := `<sec:CaptionInfoEx sec:type="srt">http://192.0.2.1:8080/en.srt</sec:CaptionInfoEx>`
+	if !strings.Contains(samsung, namespace) || !strings.Contains(samsung, element) {
+		t.Fatalf("Samsung caption metadata = %s", samsung)
+	}
+	if standard := strings.ReplaceAll(strings.ReplaceAll(samsung, namespace, ""), element, ""); standard != metadata {
+		t.Errorf("standard metadata = %s, Samsung metadata = %s", metadata, samsung)
 	}
 }
 
@@ -76,7 +95,7 @@ func TestSelectedMovieDetailsAreAnnouncedToDLNAReceiver(t *testing.T) {
 	_, sinks := parseSinkProtocolInfo("http-get:*:video/mp4:*")
 	stream := &url.URL{Scheme: "http", Host: "192.0.2.1:8080", Path: "/stream"}
 	info := &castorv1.MediaInfo{Title: "A & B", Synopsis: "A story <on screen>", ImageUrl: "https://image.tmdb.org/t/p/w500/poster.jpg", ReleaseDate: "2025-03-01"}
-	metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MP4], device.Playback{URL: stream, Info: info})
+	metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MP4], device.Playback{URL: stream, Info: info}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +134,7 @@ func TestALiveStreamIsAnnouncedWithALengthTheRendererCounts(t *testing.T) {
 		{"a finite stream of no declared length", devicetest.Source(mediav1.Container_CONTAINER_MP4), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MP4], device.Playback{URL: stream, Play: tt.play})
+			metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MP4], device.Playback{URL: stream, Play: tt.play}, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -135,7 +154,7 @@ func TestALiveStreamIsAnnouncedWithALengthTheRendererCounts(t *testing.T) {
 func TestAStreamServedFromAnyTimeIsAnnouncedSeekableOverItsRuntime(t *testing.T) {
 	_, sinks := parseSinkProtocolInfo("http-get:*:video/mp4:*")
 	stream := &url.URL{Scheme: "http", Host: "192.0.2.1:8080", Path: "/stream"}
-	metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MP4], device.Playback{URL: stream, Play: devicetest.Served(mediav1.Container_CONTAINER_MP4, 102*time.Minute, mediav1.DeviceCommand_Play_Runtime_SEEK_TIME)})
+	metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MP4], device.Playback{URL: stream, Play: devicetest.Served(mediav1.Container_CONTAINER_MP4, 102*time.Minute, mediav1.DeviceCommand_Play_Runtime_SEEK_TIME)}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

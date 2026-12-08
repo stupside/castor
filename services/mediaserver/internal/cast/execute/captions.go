@@ -1,7 +1,9 @@
 package execute
 
 import (
+	"context"
 	"log/slog"
+	"net/http"
 	"slices"
 	"time"
 
@@ -15,6 +17,29 @@ import (
 type Captions struct {
 	Languages []string
 	Client    source.Client
+}
+
+// withCaptionInfo answers a renderer asking for the SRT published with this video.
+func withCaptionInfo(ctx context.Context, next http.Handler, published []media.Caption) http.Handler {
+	var captionURL string
+	for _, caption := range published {
+		if caption.Format == media.CaptionSRT && caption.URL != nil {
+			captionURL = caption.URL.String()
+			break
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if (r.Method == http.MethodHead || r.Method == http.MethodGet) && len(r.Header.Values("getCaptionInfo.sec")) > 0 {
+			reason := "no SRT published"
+			if captionURL != "" {
+				w.Header().Set("CaptionInfo.sec", captionURL)
+				reason = "SRT published"
+			}
+			slog.InfoContext(ctx, "stream caption info requested", "from", r.RemoteAddr, "method", r.Method,
+				"sent", captionURL != "", "reason", reason)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // fetchedCaption is the source caption a cast shows, as the source wrote it.

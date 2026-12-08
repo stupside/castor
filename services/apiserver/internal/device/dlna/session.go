@@ -65,7 +65,8 @@ func (s *session) Play(ctx context.Context, playback device.Playback) error {
 	if !ok {
 		return fmt.Errorf("the device does not advertise container %v", playback.Container())
 	}
-	metadata, err := buildDIDLMetadata(entry, playback)
+	samsung := samsungRenderer(s.transport.RootDevice)
+	metadata, err := buildDIDLMetadata(entry, playback, samsung)
 	if err != nil {
 		return fmt.Errorf("building DIDL-Lite metadata: %w", err)
 	}
