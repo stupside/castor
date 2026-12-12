@@ -26,6 +26,8 @@ import (
 type encodePlan struct {
 	encoding.EncodeOptions
 	delivery output.Selection
+	// captioned is a delivery that carries the generated captions in its own playlist.
+	captioned bool
 }
 
 // encode decides codecs within the envelope accepted by the output adapter.
@@ -33,9 +35,9 @@ func (s *preparation) encode(f feed, burn burnRenderer) (encodePlan, error) {
 	_, native := s.nativeOutput(f)
 	var captions *output.Captions
 	if native && burn == nil {
-		captions = &output.Captions{Cues: f.buffered.transcript.Cues(), VideoOffset: *f.buffered.captionVideoOffset}
+		captions = f.buffered.captions()
 	}
-	selections := s.Outputs.Selections(s.playbackCapabilities(), captions)
+	selections := s.Outputs.Selections(s.playbackCapabilities(), captions, f.live())
 	if len(selections) == 0 {
 		return encodePlan{}, fmt.Errorf("no delivery adapter accepts the requested playback envelopes")
 	}
@@ -61,7 +63,7 @@ func (s *preparation) encode(f feed, burn burnRenderer) (encodePlan, error) {
 			planningErr = errors.Join(planningErr, fmt.Errorf("%s: %w", into.ContentType, err))
 			continue
 		}
-		return encodePlan{delivery: selected,
+		return encodePlan{delivery: selected, captioned: captions != nil,
 			Input: input, Format: into, Probe: facts.probe,
 			Video: decided.Video, Audio: decided.Audio}, nil
 	}
@@ -189,8 +191,8 @@ func encoderResult(ctx context.Context, proc *ffmpeg.Process, hardware, buffered
 		return nil
 	}
 	err = fmt.Errorf("encoder: %w", err)
-	// An ffmpeg reading the source exits on the source's failure as on its own.
-	if evidence.ExitStatus > 0 && (buffered || evidence.Signaled) {
+	// An ffmpeg reading the source exits on the source's failure as on its own, so only a hardware encode is retried on its exit.
+	if evidence.ExitStatus > 0 && (buffered || evidence.Signaled || hardware) {
 		// The cast's fault quotes the encoder's lines itself.
 		return &encoderFailed{err: err, hardware: hardware, lines: evidence.Lines}
 	}
