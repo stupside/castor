@@ -121,29 +121,70 @@ func Cast(ctx context.Context, in Intent, run Runner, resolver SourceResolver) e
 
 var errSought = errors.New("the viewer moved the cast")
 
-// steer runs a until it ends or a seek cuts it short, returning the attempt from the seek.
+// seekSettle is how long the seeks a viewer makes one after another are gathered into one, the last of them: each
+// seek starts the cast over, reading and measuring the source again, which a run of taps on a timeline would repeat.
+const seekSettle = time.Second
+
+// steer runs a until it ends or a seek cuts it short, returning the attempt from the last seek of the run that cut it.
 func steer(ctx context.Context, run Runner, a Attempt, seeks <-chan Seek) (Outcome, *Attempt) {
 	attempt, cut := context.WithCancelCause(ctx)
 	defer cut(nil)
 	ran := make(chan Outcome, 1)
 	go func() { ran <- run.Run(attempt, a) }()
+	// take answers a seek, returning where it moves the cast; a seek outside the media is refused and moves nothing.
+	take := func(s Seek) (Attempt, bool) {
+		next, ok := a.at(s.At)
+		if !ok {
+			s.Accepted <- fmt.Errorf("%w: %s", ErrNoPosition, s.At)
+			return Attempt{}, false
+		}
+		s.Leaving()
+		s.Accepted <- nil
+		return next, true
+	}
 	for {
 		select {
 		case out := <-ran:
 			return out, nil
 		case s := <-seeks:
-			next, ok := a.at(s.At)
+			next, ok := take(s)
 			if !ok {
-				s.Accepted <- fmt.Errorf("%w: %s", ErrNoPosition, s.At)
 				continue
 			}
-			next.Try = a.Try + 1
-			s.Leaving()
-			s.Accepted <- nil
 			cut(errSought)
-			return <-ran, &next
+			out, next, merged := settle(ctx, ran, seeks, take, next)
+			if merged > 1 {
+				slog.InfoContext(ctx, "the viewer's seeks were merged into the last", "seeks", merged, "to", next.Program.Start)
+			}
+			next.Try = a.Try + 1
+			return out, &next
 		}
 	}
+}
+
+// settle waits for the cut attempt to join and for the viewer to stop seeking, whichever comes last; each later seek
+// replaces the one before. A cast cancelled meanwhile waits for nothing more than the attempt.
+func settle(ctx context.Context, ran <-chan Outcome, seeks <-chan Seek, take func(Seek) (Attempt, bool), next Attempt) (Outcome, Attempt, int) {
+	quiet := time.NewTimer(seekSettle)
+	defer quiet.Stop()
+	var out Outcome
+	merged, joined, settled := 1, false, false
+	for !joined || !settled {
+		select {
+		case out = <-ran:
+			joined, ran = true, nil
+		case s := <-seeks:
+			if later, ok := take(s); ok {
+				next, merged = later, merged+1
+				quiet.Reset(seekSettle)
+			}
+		case <-quiet.C:
+			settled = true
+		case <-ctx.Done():
+			settled, seeks = true, nil
+		}
+	}
+	return out, next, merged
 }
 
 // climbWait is none for the best ranked link, for a live one, which has no place to resume at on another, and once a climb found none to read.
