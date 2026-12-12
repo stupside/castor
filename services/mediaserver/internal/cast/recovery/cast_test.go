@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/compose"
@@ -779,4 +780,48 @@ func TestACastResumesFromWhereItsPlaybackReallyBegan(t *testing.T) {
 	if got := run.seen[1].Program.Start; got != 156*time.Second {
 		t.Errorf("second attempt starts at %s, want the 56s the playback began at and the 100s played", got)
 	}
+}
+
+// A viewer tapping along the timeline sends seek after seek; each one alone would start the cast over and read the
+// source again, so a run of them moves the cast once, to the last.
+func TestARunOfSeeksMovesTheCastOnceToTheLast(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		head := link(t, "https://cdn.example/one.m3u8")
+		seeks := make(chan Seek)
+		in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Seeks: seeks}
+		finish := make(chan struct{})
+		var seen []Attempt
+		run := runnerFunc(func(ctx context.Context, a Attempt) Outcome {
+			seen = append(seen, a)
+			select {
+			case <-ctx.Done():
+				return Outcome{Err: context.Cause(ctx), Evidence: Evidence{Reached: health.Playing, Cancelled: true}}
+			case <-finish:
+				return delivered
+			}
+		})
+		cast := make(chan error, 1)
+		go func() { cast <- Cast(t.Context(), in, run, publishing(head, ladder(), source.Rendition{})) }()
+
+		accepted := make(chan error, 1)
+		for _, at := range []time.Duration{81 * time.Second, 102 * time.Second, 82 * time.Second, 162 * time.Second} {
+			seeks <- Seek{At: at, Accepted: accepted, Leaving: func() {}}
+			if err := <-accepted; err != nil {
+				t.Fatalf("seek to %s: %v", at, err)
+			}
+			time.Sleep(300 * time.Millisecond)
+		}
+		time.Sleep(2 * seekSettle)
+		close(finish)
+		if err := <-cast; err != nil {
+			t.Fatalf("cast: %v", err)
+		}
+		var starts []time.Duration
+		for _, a := range seen {
+			starts = append(starts, a.Program.Start)
+		}
+		if len(seen) != 2 || seen[1].Program.Start != 162*time.Second || seen[1].Try != 2 {
+			t.Errorf("attempts started at %v, want the first and one from the last seek, 2m42s", starts)
+		}
+	})
 }
