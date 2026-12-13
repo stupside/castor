@@ -73,7 +73,7 @@ func stream() (data []byte, keys []int64) {
 
 func TestTheKeyframesOfAStreamAreListedWithWhereAndWhen(t *testing.T) {
 	data, keys := stream()
-	x := splice.NewIndex(Framing{})
+	x := splice.NewIndex(Framing{}.Scanner())
 	if _, err := x.Write(data); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestTheKeyframesOfAStreamAreListedWithWhereAndWhen(t *testing.T) {
 
 func TestTheSameCutsAreListedHoweverTheStreamIsWritten(t *testing.T) {
 	data, keys := stream()
-	x := splice.NewIndex(Framing{})
+	x := splice.NewIndex(Framing{}.Scanner())
 	for i := range data {
 		if _, err := x.Write(data[i : i+1]); err != nil {
 			t.Fatal(err)
@@ -111,7 +111,7 @@ func TestTheSameCutsAreListedHoweverTheStreamIsWritten(t *testing.T) {
 
 func TestNoiseBeforeTheStreamIsSkipped(t *testing.T) {
 	data, keys := stream()
-	x := splice.NewIndex(Framing{})
+	x := splice.NewIndex(Framing{}.Scanner())
 	noise := []byte{1, 2, 3, 4, 5}
 	_, _ = x.Write(append(noise, data...))
 	cut, ok := x.After(0)
@@ -121,7 +121,7 @@ func TestNoiseBeforeTheStreamIsSkipped(t *testing.T) {
 }
 
 func TestAKeyframeBeforeTheTablesIsNoPlaceToCut(t *testing.T) {
-	x := splice.NewIndex(Framing{})
+	x := splice.NewIndex(Framing{}.Scanner())
 	_, _ = x.Write(frame(0, true))
 	if _, ok := x.After(0); ok {
 		t.Error("a cut was listed before the stream said what its streams are")
@@ -130,7 +130,7 @@ func TestAKeyframeBeforeTheTablesIsNoPlaceToCut(t *testing.T) {
 
 func TestWaitingForACutEndsWhenOneIsWrittenOrTheStreamEnds(t *testing.T) {
 	data, keys := stream()
-	x := splice.NewIndex(Framing{})
+	x := splice.NewIndex(Framing{}.Scanner())
 	got := make(chan splice.Cut, 1)
 	go func() {
 		cut, err := x.Wait(t.Context(), keys[1])
@@ -156,14 +156,14 @@ func TestWaitingForACutEndsWhenOneIsWrittenOrTheStreamEnds(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := splice.NewIndex(Framing{}).Wait(ctx, 0); !errors.Is(err, context.Canceled) {
+	if _, err := splice.NewIndex(Framing{}.Scanner()).Wait(ctx, 0); !errors.Is(err, context.Canceled) {
 		t.Errorf("Wait on a cancelled context = %v", err)
 	}
 }
 
 func TestTheCutAtATimeIsFoundWithinATolerance(t *testing.T) {
 	data, keys := stream()
-	x := splice.NewIndex(Framing{})
+	x := splice.NewIndex(Framing{}.Scanner())
 	if _, err := x.Write(data); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestTheCutAtATimeIsFoundWithinATolerance(t *testing.T) {
 
 func TestTheCutAtATimeTheStreamHasNotReachedIsWaitedFor(t *testing.T) {
 	data, _ := stream()
-	x := splice.NewIndex(Framing{})
+	x := splice.NewIndex(Framing{}.Scanner())
 	found := make(chan error, 1)
 	go func() {
 		_, err := x.Matching(t.Context(), 1500*time.Millisecond, 20*time.Millisecond)
@@ -206,7 +206,7 @@ func TestTheCutAtATimeTheStreamHasNotReachedIsWaitedFor(t *testing.T) {
 
 func TestTheMediaAStreamHoldsIsCountedFromItsFirstKeyframeToItsLastPicture(t *testing.T) {
 	data, _ := stream()
-	x := splice.NewIndex(Framing{})
+	x := splice.NewIndex(Framing{}.Scanner())
 	if got := x.Extent(); got != 0 {
 		t.Errorf("an empty stream holds %v", got)
 	}
@@ -245,7 +245,7 @@ func timedStream() (data []byte, keys []splice.Cut) {
 
 func TestTheSoundAStreamHasAfterAPlaceIsFound(t *testing.T) {
 	data, keys := timedStream()
-	x := splice.NewIndex(Framing{})
+	x := splice.NewIndex(Framing{}.Scanner())
 	if _, err := x.Write(data); err != nil {
 		t.Fatal(err)
 	}

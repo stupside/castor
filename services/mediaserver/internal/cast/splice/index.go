@@ -38,8 +38,8 @@ type Index struct {
 	scan   Scanner
 }
 
-func NewIndex(f Framing) *Index {
-	return &Index{more: make(chan struct{}), scan: f.Scanner()}
+func NewIndex(scan Scanner) *Index {
+	return &Index{more: make(chan struct{}), scan: scan}
 }
 
 // Write scans p, which must be written to the buffer before it is indexed: a cut is only listed once its bytes are readable.

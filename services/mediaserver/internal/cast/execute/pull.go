@@ -106,7 +106,7 @@ func startPull(parent context.Context, spec pullSpec) (*pull, error) {
 	}
 	p := &pull{pcm: pcm, pcmOut: pcmOut, floor: spec.floor, probe: spec.probe, spool: sp, proc: proc, stop: stop, begins: spec.begins, timeline: spec.keepTimeline && !spec.live, done: make(chan struct{})}
 	if !spec.live {
-		p.index = splice.NewIndex(spoolFraming())
+		p.index = splice.NewIndex(spoolFraming().Scanner())
 	}
 
 	go p.run(ctx)

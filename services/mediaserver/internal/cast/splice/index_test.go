@@ -6,12 +6,7 @@ import (
 	"time"
 )
 
-// bytes framing: 'K' opens a keyframe, 'p' a picture and 's' a sound, each at a second per byte.
-type bytesFraming struct{}
-
-func (bytesFraming) Scanner() Scanner                      { return &bytesScanner{} }
-func (bytesFraming) Trimmer([]byte, time.Duration) Trimmer { return nil }
-
+// bytesScanner reads a keyframe (K), picture (p) or sound (s) each second.
 type bytesScanner struct{ read int64 }
 
 func (s *bytesScanner) Scan(p []byte, found func(Event)) {
@@ -30,7 +25,7 @@ func (s *bytesScanner) Scan(p []byte, found func(Event)) {
 }
 
 func TestAnIndexListsWhatAnyFramingReports(t *testing.T) {
-	x := NewIndex(bytesFraming{})
+	x := NewIndex(&bytesScanner{})
 	_, _ = x.Write([]byte("Kpp"))
 	_, _ = x.Write([]byte("sKp"))
 	cut, ok := x.After(1)
@@ -46,7 +41,7 @@ func TestAnIndexListsWhatAnyFramingReports(t *testing.T) {
 }
 
 func TestAReaderIsAtTheLastFrameThatOpensBeforeWhereItRead(t *testing.T) {
-	x := NewIndex(bytesFraming{})
+	x := NewIndex(&bytesScanner{})
 	_, _ = x.Write([]byte("KppsKp"))
 	if _, ok := x.At(0); ok {
 		t.Error("a reader that read nothing is at a frame")
@@ -59,7 +54,7 @@ func TestAReaderIsAtTheLastFrameThatOpensBeforeWhereItRead(t *testing.T) {
 }
 
 func TestAnIndexOfAStreamThatEndsWithoutACutSaysSo(t *testing.T) {
-	x := NewIndex(bytesFraming{})
+	x := NewIndex(&bytesScanner{})
 	_, _ = x.Write([]byte("pp"))
 	x.Close()
 	if _, err := x.Wait(t.Context(), 0); !errors.Is(err, ErrNoCut) {

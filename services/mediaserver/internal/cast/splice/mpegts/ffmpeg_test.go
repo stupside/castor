@@ -38,7 +38,7 @@ func ffmpegStream(t *testing.T) []byte {
 
 func TestACutInARealStreamStartsAReaderAtAKeyframeAtItsTime(t *testing.T) {
 	data := ffmpegStream(t)
-	x := splice.NewIndex(Framing{})
+	x := splice.NewIndex(Framing{}.Scanner())
 	for rest := data; len(rest) > 0; {
 		n := min(len(rest), 4096)
 		_, _ = x.Write(rest[:n])

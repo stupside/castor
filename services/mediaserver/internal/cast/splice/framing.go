@@ -1,10 +1,21 @@
 package splice
 
-import "time"
+import (
+	"io"
+	"time"
+)
+
+// Joiner connects successive encoder outputs into one continuous stream. The
+// caller reads to EOF before advancing to the next encoder.
+type Joiner interface {
+	io.Reader
+	Next(io.Reader)
+}
 
 // Framing is all splice needs to know of a container to cut it: where its keyframes and its sound open, and how to drop sound from a stream carried on.
 type Framing interface {
 	Scanner() Scanner
+	Joiner(first io.Reader) Joiner
 	// Trimmer drops the sound that opens before a time from a stream a reader starts at a cut of, given the tables the reader begins with.
 	Trimmer(tables []byte, before time.Duration) Trimmer
 }

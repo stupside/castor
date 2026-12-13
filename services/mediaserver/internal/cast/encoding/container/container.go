@@ -2,6 +2,8 @@
 package container
 
 import (
+	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/splice/mpegts"
 	"github.com/stupside/castor/services/mediaserver/internal/ffmpeg"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -18,6 +20,8 @@ const (
 
 // Format is a container castor produces: its type, extension, muxer, and how it is delivered.
 type Format struct {
+	// Cuts describes how to index and trim a buffer in this format, if supported.
+	Cuts        splice.Framing
 	ContentType string
 	Extension   string
 	Muxer       string
@@ -43,6 +47,7 @@ type Tuning struct {
 // formats is every container castor produces, keyed by content type.
 var formats = map[string]Format{
 	media.MPEGTS: {
+		Cuts:        mpegts.Framing{},
 		ContentType: media.MPEGTS, Extension: ".ts", Muxer: ffmpeg.FormatMPEGTS, Delivery: DeliverStream, Framing: media.FramingInBand,
 		Tuning: Tuning{
 			Args:   ffmpeg.MPEGTSResetArgs,
