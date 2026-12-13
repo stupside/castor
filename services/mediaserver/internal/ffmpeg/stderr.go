@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 )
 
 // stderrTailCapacity bounds the retained complaints; only the last few ever reach a message.
@@ -24,6 +25,18 @@ type Evidence struct {
 
 	// Lines are the most recent complaints on stderr (warning and worse), kept even while the process runs.
 	Lines []string
+}
+
+// Crashed distinguishes a process crash from an ordinary exit or external termination.
+func (e Evidence) Crashed() bool {
+	if !e.Signaled {
+		return false
+	}
+	switch syscall.Signal(e.ExitStatus - signalExitBase) {
+	case syscall.SIGSEGV, syscall.SIGABRT, syscall.SIGILL, syscall.SIGBUS, syscall.SIGFPE:
+		return true
+	}
+	return false
 }
 
 // isComplaint is a line ffmpeg flagged warning or worse; -loglevel level puts the tag after any "[context @ address] ".

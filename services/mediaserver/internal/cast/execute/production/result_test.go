@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"testing"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
@@ -39,17 +40,22 @@ func TestAnOutputTheReceiverRefusesIsTheEncodesOnlyWhereItEncodedWhatWasRefused(
 }
 
 func TestAnExitOverTheSourceIsTheEncodesOnlyBySignalOrOnHardware(t *testing.T) {
+	if _, err := exec.LookPath("/bin/sh"); err != nil {
+		t.Skip("requires a POSIX shell")
+	}
 	for _, tt := range []struct {
 		name     string
 		script   string
 		hardware bool
 		buffered bool
 		own      bool
+		crashed  bool
 	}{
-		{"an exit over castor's buffer", "exit 3", false, true, true},
-		{"an exit over the source", "exit 3", false, false, false},
-		{"an exit of a hardware encode over the source", "exit 3", true, false, true},
-		{"a signal of its own over the source", "kill -SEGV $$", false, false, true},
+		{name: "an exit over castor's buffer", script: "exit 3", buffered: true, own: true},
+		{name: "an exit over the source", script: "exit 3"},
+		{name: "an exit of a hardware encode over the source", script: "exit 3", hardware: true, own: true},
+		{name: "a signal of its own over the source", script: "kill -SEGV $$", own: true, crashed: true},
+		{name: "external termination", script: "kill -TERM $$", hardware: true, own: true},
 	} {
 		proc, err := ffmpeg.Start(t.Context(), "/bin/sh", ffmpeg.Command{Args: []string{"-c", tt.script}}, ffmpeg.Options{})
 		if err != nil {
@@ -60,7 +66,11 @@ func TestAnExitOverTheSourceIsTheEncodesOnlyBySignalOrOnHardware(t *testing.T) {
 		if tt.hardware {
 			hardware = "test"
 		}
-		if _, own := errors.AsType[*Failure](Result(t.Context(), proc, hardware, tt.buffered)); own != tt.own {
+		failure, own := errors.AsType[*Failure](Result(t.Context(), proc, hardware, tt.buffered))
+		if own && failure.Crashed != tt.crashed {
+			t.Errorf("%s: crash %t, want %t", tt.name, failure.Crashed, tt.crashed)
+		}
+		if own != tt.own {
 			t.Errorf("%s: the encode's own failure %t, want %t", tt.name, own, tt.own)
 		}
 	}

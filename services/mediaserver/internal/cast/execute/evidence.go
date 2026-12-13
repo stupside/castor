@@ -3,6 +3,7 @@ package execute
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
@@ -12,16 +13,16 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
-// diagnosis keeps the concrete encoder name local to execution.
+// Recovery handles one failure. Several encoders can fail in the same attempt.
 type diagnosis struct {
 	recovery.Evidence
-	hardware string
+	retirements map[string]error
 }
 
 // evidence is what an attempt left behind, read from how far it ran and how it ended.
 func evidence(r ran, err error, cancelled bool) diagnosis {
-	var hardware string
-	e := recovery.Evidence{Reached: r.reached, Began: r.began, Cancelled: cancelled, Vitals: r.seen}
+	d := diagnosis{Reached: r.reached, Began: r.began, Cancelled: cancelled, Vitals: r.seen}
+	e := &d.Evidence
 	if err == nil {
 		e.Reached = health.Delivered
 	}
@@ -29,14 +30,19 @@ func evidence(r ran, err error, cancelled bool) diagnosis {
 	e.Buffered = r.reader != nil && r.reached >= health.Opening
 
 	if p := r.reader; p != nil {
-		e.ReadErr = p.Err()
-		e.ReadExit = p.exitStatus()
+		tail := p.tail()
+		status := tail.proc.Evidence()
+		e.ReadErr = tail.Err()
+		e.ReadExit = status.ExitStatus
 		e.ReadIncomplete = p.lostMedia()
 		e.Copied = p.copying()
-		e.Lines = p.Evidence()
+		e.Lines = status.Lines
 		// A hardware encode that exited on its own is retried in software: its exit cannot tell the encoder from the source.
-		if name := p.tail().HardwareEncoder(); name != "" && e.ReadErr != nil && e.ReadExit > 0 {
-			e.EncodeErr, hardware = e.ReadErr, name
+		if name := tail.HardwareEncoder(); name != "" && e.ReadErr != nil && e.ReadExit > 0 {
+			e.EncodeErr, e.Hardware = e.ReadErr, true
+			if status.Crashed() {
+				d.record(name, e.ReadErr)
+			}
 		}
 	}
 
@@ -47,7 +53,8 @@ func evidence(r ran, err error, cancelled bool) diagnosis {
 		e.TimelineErr = unread.err
 	}
 	if failed, ok := errors.AsType[*production.Failure](err); ok {
-		e.EncodeErr, hardware, e.Lines = failed.Err, failed.Hardware, failed.Lines
+		e.EncodeErr, e.Hardware, e.Lines = failed.Err, failed.Hardware != "", failed.Lines
+		d.checkFailures(err)
 	}
 	if undelivered, ok := errors.AsType[*health.Undelivered](err); ok {
 		e.Undelivered = undelivered
@@ -68,8 +75,7 @@ func evidence(r ran, err error, cancelled bool) diagnosis {
 	if errors.Is(err, storage.ErrSpoolLimit) || errors.Is(e.ReadErr, storage.ErrSpoolLimit) {
 		e.ResourceErr = storage.ErrSpoolLimit
 	}
-	e.Hardware = hardware != ""
-	return diagnosis{Evidence: e, hardware: hardware}
+	return d
 }
 
 // withPlace asks the device where it got to when its encode failed in a delivery no watch placed the viewer in.
@@ -93,4 +99,45 @@ func askPosition(ctx context.Context, dev Device) (at time.Duration, held, known
 	asking, cancel := context.WithTimeout(ctx, askFor)
 	defer cancel()
 	return dev.Position(asking)
+}
+
+// A joined result can contain several stages and a separate watch verdict.
+// Only a failure's own cause can implicate its hardware.
+func (d *diagnosis) checkFailures(err error) {
+	for ; err != nil; err = errors.Unwrap(err) {
+		switch failure := err.(type) {
+		case *production.Failure:
+			fault, ok := failure.Err.(*health.Fault)
+			if failure.Crashed || ok && fault.Kind == health.Wedged {
+				d.record(failure.Hardware, failure.Err)
+			}
+		case interface{ Unwrap() []error }:
+			for _, child := range failure.Unwrap() {
+				d.checkFailures(child)
+			}
+		}
+	}
+}
+
+func (d *diagnosis) record(name string, cause error) {
+	if name == "" || d.Cancelled {
+		return
+	}
+	// Shutdown may collect the same process exit again from its owner.
+	if d.retirements == nil {
+		d.retirements = make(map[string]error)
+	}
+	d.retirements[name] = cause
+}
+
+// A crash or hang retires the hardware encoder for the lifetime of the backend.
+func (d diagnosis) retire(ctx context.Context, pool Encoders) {
+	if pool == nil || ctx.Err() != nil {
+		return
+	}
+	for name, cause := range d.retirements {
+		if pool.Retire(name) {
+			slog.WarnContext(ctx, "retiring hardware encoder until restart", "encoder", name, "error", cause)
+		}
+	}
 }

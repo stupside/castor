@@ -274,7 +274,5 @@ func (p *pull) Evidence() []string { return p.tail().proc.Evidence().Lines }
 // lostMedia reports a read that ended short of what its source declared.
 func (p *pull) lostMedia() bool { return p.tail().proc.LostMedia() }
 
-func (p *pull) exitStatus() int { return p.tail().proc.Evidence().ExitStatus }
-
 // copying is the halves this read passed through untouched, which is what a recovery must stop asking for.
 func (p *pull) copying() media.Axes { return p.floor.Copied() }

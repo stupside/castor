@@ -33,14 +33,19 @@ func TestWaitDoesNotOutrunTheStderrDrain(t *testing.T) {
 }
 
 func TestAnExitStatusSaysWhoEndedTheProcess(t *testing.T) {
+	if _, err := exec.LookPath("/bin/sh"); err != nil {
+		t.Skip("requires a POSIX shell")
+	}
 	cases := []struct {
 		name   string
 		script string
 		stop   func(*Process, context.CancelFunc)
 		want   int
+		crash  bool
 	}{
 		{name: "an exit keeps its code", script: "exit 3", want: 3},
-		{name: "a signal of its own is an exit that failed", script: "kill -SEGV $$", want: signalExitBase + int(syscall.SIGSEGV)},
+		{name: "a high exit code is not a signal", script: "exit 139", want: 139},
+		{name: "a signal of its own is an exit that failed", script: "kill -SEGV $$", want: signalExitBase + int(syscall.SIGSEGV), crash: true},
 		{name: "castor's Kill leaves no status", script: "sleep 30", stop: func(p *Process, _ context.CancelFunc) { p.Kill() }, want: noExitStatus},
 		{name: "castor's cancellation leaves no status", script: "sleep 30", stop: func(_ *Process, cancel context.CancelFunc) { cancel() }, want: noExitStatus},
 		{
@@ -51,7 +56,8 @@ func TestAnExitStatusSaysWhoEndedTheProcess(t *testing.T) {
 				<-p.scanned
 				p.Kill()
 			},
-			want: signalExitBase + int(syscall.SIGABRT),
+			want:  signalExitBase + int(syscall.SIGABRT),
+			crash: true,
 		},
 		{
 			// An exited, unreaped process still accepts a kill, so a crash by SIGKILL (the OOM killer's) must not read as castor's.
@@ -76,6 +82,9 @@ func TestAnExitStatusSaysWhoEndedTheProcess(t *testing.T) {
 				tc.stop(proc, cancel)
 			}
 			_ = proc.Wait()
+			if got := proc.Evidence().Crashed(); got != tc.crash {
+				t.Errorf("Crashed = %t, want %t", got, tc.crash)
+			}
 			if got := proc.Evidence().ExitStatus; got != tc.want {
 				t.Errorf("ExitStatus = %d, want %d", got, tc.want)
 			}

@@ -32,6 +32,7 @@ func (c Cast) Run(parent context.Context, a recovery.Attempt) (result recovery.O
 	finding := evidence(r, err, parent.Err() != nil)
 	out := recovery.Outcome{Err: err, Evidence: finding.Evidence}
 	if err != nil {
+		finding.retire(parent, c.Encoders)
 		out.Evidence = withPlace(parent, c.Device, a, out.Evidence)
 	}
 	return out

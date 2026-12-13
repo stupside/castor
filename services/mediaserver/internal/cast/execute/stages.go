@@ -68,6 +68,7 @@ type stageSpec struct {
 	plan    func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error)
 	probe   func(src *pull) media.ProbeInfo
 	encoder production.Encoder
+	pool    Encoders
 	// ladder moves the read between the source's rungs, nil where it has one.
 	ladder *ladder
 	warm   *warmth
@@ -330,8 +331,12 @@ func cutStage(
 		if err != nil {
 			next.kill()
 			failed := production.Result(life, proc, production.HardwareEncoder(opts.Video), true)
-			// A cut that fails is only logged, never a cast's fault, so it quotes the lines its encoder's failure leaves to the fault.
+			// A failed cut never joins the chain. Retire its crashed encoder
+			// here, before the watch logs the refusal and keeps playing.
 			if own, ok := errors.AsType[*production.Failure](failed); ok {
+				d := diagnosis{Cancelled: ctx.Err() != nil}
+				d.checkFailures(own)
+				d.retire(life, spec.pool)
 				failed = own.WithLines()
 			}
 			return nil, fmt.Errorf("the encoder made nothing at the cut: %w", errors.Join(err, failed))

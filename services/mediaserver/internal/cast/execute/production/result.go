@@ -38,7 +38,7 @@ func Result(ctx context.Context, proc *ffmpeg.Process, hardware string, buffered
 	// An ffmpeg reading the source exits on the source's failure as on its own, so only a hardware encode is retried on its exit.
 	if evidence.ExitStatus > 0 && (buffered || evidence.Signaled || hardware != "") {
 		// The cast's fault quotes the encoder's lines itself.
-		return &Failure{Err: err, Hardware: hardware, Lines: evidence.Lines}
+		return &Failure{Err: err, Hardware: hardware, Lines: evidence.Lines, Crashed: evidence.Crashed()}
 	}
 	return quoting(err, evidence.Lines)
 }
@@ -56,6 +56,7 @@ type Failure struct {
 	Err      error
 	Hardware string
 	Lines    []string
+	Crashed  bool
 }
 
 func (e *Failure) Error() string { return e.Err.Error() }

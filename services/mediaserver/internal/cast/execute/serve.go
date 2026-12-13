@@ -310,6 +310,7 @@ func (s *preparation) stageSpec(opts encodePlan, dir, work string, reader *pull)
 		},
 		probe:   func(src *pull) media.ProbeInfo { return s.bufferedFacts(src).Probe },
 		encoder: production.Encoder{Path: s.FFmpegPath, Dir: dir},
+		pool:    s.Encoders,
 		ladder:  rungs,
 		warm:    &warmth{},
 	}
