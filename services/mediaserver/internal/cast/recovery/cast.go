@@ -65,7 +65,11 @@ func Cast(ctx context.Context, in Intent, run Runner, resolver SourceResolver) e
 
 		out, sought := steer(ctx, run, a, in.Seeks)
 		if sought != nil {
-			// The viewer moved: what this attempt became says nothing of the next.
+			// A seek supersedes playback failures, but the next attempt needs
+			// the previous one to have released its resources successfully.
+			if interrupted, ok := errors.AsType[*Interrupted](out.Err); ok && interrupted.Failure != nil {
+				return cancellation(ctx, out.Err)
+			}
 			slog.InfoContext(ctx, "the viewer moved the cast", "to", sought.Program.Start)
 			led.admit(*sought)
 			left = nil
@@ -80,13 +84,7 @@ func Cast(ctx context.Context, in Intent, run Runner, resolver SourceResolver) e
 
 		f := classify(a, out, tried)
 		if f.kind == cancelled {
-			// Cancellation explains why work stopped; it must not erase a
-			// separate failure returned after the attempt joined its resources.
-			cause := context.Cause(ctx)
-			if cause == nil || errors.Is(out.Err, cause) {
-				return out.Err
-			}
-			return errors.Join(cause, out.Err)
+			return cancellation(ctx, out.Err)
 		}
 
 		revisionCtx, finish := telemetry.Start(ctx, telemetry.Recovery)
@@ -119,31 +117,64 @@ func Cast(ctx context.Context, in Intent, run Runner, resolver SourceResolver) e
 	}
 }
 
+// cancellation preserves both the cast's stop cause and the attempt's failure.
+func cancellation(ctx context.Context, err error) error {
+	cause := context.Cause(ctx)
+	if cause == nil || errors.Is(err, cause) {
+		return err
+	}
+	return errors.Join(cause, err)
+}
+
 var errSought = errors.New("the viewer moved the cast")
 
-// steer runs a until it ends or a seek cuts it short, returning the attempt from the seek.
+// Wait briefly after the last seek before reopening and measuring the source.
+const seekSettle = 400 * time.Millisecond
+
+// steer joins the current attempt before starting the last accepted seek.
+// A nil timeout disables the quiet period until the first valid seek.
 func steer(ctx context.Context, run Runner, a Attempt, seeks <-chan Seek) (Outcome, *Attempt) {
 	attempt, cut := context.WithCancelCause(ctx)
 	defer cut(nil)
+
 	ran := make(chan Outcome, 1)
 	go func() { ran <- run.Run(attempt, a) }()
-	for {
+
+	var out Outcome
+	var next *Attempt
+	var timeout <-chan time.Time
+	for ran != nil || timeout != nil {
 		select {
-		case out := <-ran:
-			return out, nil
-		case s := <-seeks:
-			next, ok := a.at(s.At)
+		case out = <-ran:
+			ran = nil
+		case s, open := <-seeks:
+			if !open {
+				seeks, timeout = nil, nil
+				continue
+			}
+
+			target, ok := a.at(s.At)
 			if !ok {
 				s.Accepted <- fmt.Errorf("%w: %s", ErrNoPosition, s.At)
 				continue
 			}
-			next.Try = a.Try + 1
+
+			target.Try = a.Try + 1
+			next = &target
 			s.Leaving()
 			s.Accepted <- nil
 			cut(errSought)
-			return <-ran, &next
+			timeout = time.After(seekSettle)
+		case <-timeout:
+			timeout = nil
+		case <-ctx.Done():
+			if ran != nil {
+				out = <-ran
+			}
+			return out, next
 		}
 	}
+	return out, next
 }
 
 // climbWait is none for the best ranked link, for a live one, which has no place to resume at on another, and once a climb found none to read.
