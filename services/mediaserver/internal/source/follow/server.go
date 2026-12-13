@@ -29,6 +29,18 @@ func serve(feeds ...*feed) (*server, error) {
 	// FFmpeg fetches these inputs by URL; only its publication names the route.
 	prefix := "/" + rand.Text()
 	mux := http.NewServeMux()
+	var live []*feed
+	for _, f := range feeds {
+		if !f.ledger.Closed() && f.current.body != nil {
+			live = append(live, f)
+		}
+	}
+	if len(live) > 1 {
+		group := &publicationGroup{tracks: live, pending: make(map[*feed]bool)}
+		for _, f := range live {
+			f.group = group
+		}
+	}
 	for _, feed := range feeds {
 		base := "GET " + prefix + "/" + feed.name
 		mux.HandleFunc(base+".m3u8", feed.playlist)

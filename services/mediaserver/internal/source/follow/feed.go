@@ -22,7 +22,9 @@ type feed struct {
 	decoder   timeline.Decoder
 	repackage Repackage
 
-	// refreshing serialises origin reads, so a slow reload never holds up a segment the reader asks for meanwhile.
+	group *publicationGroup
+
+	// Serialize origin reads without blocking segment requests during a reload.
 	refreshing sync.Mutex
 	nextRead   time.Time
 	requested  chan struct{}
@@ -80,7 +82,7 @@ func (f *feed) refresh(ctx context.Context) (playlistResult, error) {
 	defer f.refreshing.Unlock()
 
 	// Reuse a fresh sample instead of requesting the same window twice.
-	sampled := f.served != nil && f.current.err == nil && time.Now().Before(f.nextRead)
+	sampled := f.group == nil && f.served != nil && f.current.err == nil && time.Now().Before(f.nextRead)
 	if f.ledger.Closed() && f.served == nil {
 		return f.result(), nil
 	}
@@ -254,8 +256,49 @@ func (f *feed) view(s timeline.Segment, sequence int64) timeline.Segment {
 	return seen
 }
 
+// Inspection and playback open the same tracks sequentially. Take a
+// common snapshot for each round so probing one track cannot advance
+// the others to a different live edge.
+type publicationGroup struct {
+	mu      sync.Mutex
+	tracks  []*feed
+	pending map[*feed]bool
+}
+
+func (f *feed) requestedWindow(ctx context.Context) (playlistResult, error) {
+	g := f.group
+	if g == nil {
+		return f.refresh(ctx)
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.pending) == 0 {
+		var reads sync.WaitGroup
+		for _, track := range g.tracks {
+			// A request for another track must not retry a refusal.
+			if track != f && track.result().err != nil {
+				continue
+			}
+			g.pending[track] = true
+			reads.Go(func() {
+				// refresh stores the render or refusal for each reader.
+				_, _ = track.refresh(ctx)
+			})
+		}
+		reads.Wait()
+	}
+	if !g.pending[f] {
+		// A faster track can reload independently while its companion
+		// still needs the snapshot, including after a refusal.
+		return f.refresh(ctx)
+	}
+	delete(g.pending, f)
+	return f.result(), nil
+}
+
 func (f *feed) playlist(w http.ResponseWriter, r *http.Request) {
-	result, err := f.refresh(r.Context())
+	result, err := f.requestedWindow(r.Context())
 	select {
 	case f.requested <- struct{}{}:
 	default:

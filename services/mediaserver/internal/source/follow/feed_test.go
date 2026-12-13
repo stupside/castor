@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -304,4 +305,83 @@ func TestReaderShortensTheSamplingInterval(t *testing.T) {
 			t.Fatalf("got %d reads, want a sample before the short segment disappears", source.asked)
 		}
 	})
+}
+
+type movingWindow struct {
+	scripted
+	last atomic.Int64
+}
+
+func (w *movingWindow) Window(context.Context) (timeline.Window, error) {
+	return listed("track", 0, w.last.Load()), nil
+}
+
+func TestLiveTracksOpenOnTheSamePublication(t *testing.T) {
+	video, audio := new(movingWindow), new(movingWindow)
+	video.last.Store(3)
+	audio.last.Store(3)
+	v := testFeed(t.Context(), "video", video, nil)
+	a := testFeed(t.Context(), "audio", audio, nil)
+	for _, f := range []*feed{v, a} {
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := serve(v, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	// Publication advanced during preparation, then again between FFmpeg
+	// opening its first and second inputs.
+	video.last.Store(4)
+	audio.last.Store(4)
+	_, picture := fetch(t, s.URL("video").String())
+	audio.last.Store(5)
+	_, sound := fetch(t, s.URL("audio").String())
+	if strings.Count(picture, "#EXTINF") != 5 || strings.Count(sound, "#EXTINF") != 5 {
+		t.Errorf("opening windows differ: video %q audio %q", picture, sound)
+	}
+	// The production reader opens the same endpoints after inspection.
+	video.last.Store(5)
+	_, picture = fetch(t, s.URL("video").String())
+	audio.last.Store(6)
+	_, sound = fetch(t, s.URL("audio").String())
+	if strings.Count(picture, "#EXTINF") != 6 || strings.Count(sound, "#EXTINF") != 6 {
+		t.Errorf("production windows differ: video %q audio %q", picture, sound)
+	}
+}
+
+func TestLiveOpeningPreservesEachTracksRefusal(t *testing.T) {
+	w := listed("track", 0, 3)
+	video := testFeed(t.Context(), "video", &stored{window: w}, nil)
+	audio := testFeed(t.Context(), "audio", &scripted{replies: []reply{
+		{window: w},
+		{err: &timeline.Failure{Status: http.StatusForbidden, Err: errors.New("expired")}},
+		{window: w},
+	}}, nil)
+	for _, f := range []*feed{video, audio} {
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := serve(video, audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	if status, _ := fetch(t, s.URL("video").String()); status != http.StatusOK {
+		t.Fatalf("unaffected track: %d", status)
+	}
+	if status, _ := fetch(t, s.URL("audio").String()); status != http.StatusForbidden {
+		t.Fatalf("opening refusal lost: %d", status)
+	}
+	if status, _ := fetch(t, s.URL("video").String()); status != http.StatusOK || audio.result().err == nil {
+		t.Fatalf("video reload cleared audio refusal: video %d, audio %v", status, audio.result().err)
+	}
+	if status, _ := fetch(t, s.URL("audio").String()); status != http.StatusOK {
+		t.Fatalf("recovered track: %d", status)
+	}
 }
