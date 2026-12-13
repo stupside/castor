@@ -14,6 +14,24 @@ import (
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 )
 
+func TestSamsungRendererOffersSRTWithoutAdvertisingIt(t *testing.T) {
+	location := &url.URL{Scheme: "http", Host: "renderer.test", Path: "/description.xml"}
+	for _, manufacturer := range []string{"Samsung Electronics", "sAmSuNg", "Other"} {
+		root := &goupnp.RootDevice{Device: goupnp.Device{Manufacturer: manufacturer}}
+		caps, _, err := negotiateCaps(t.Context(), root, location)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []mediav1.CaptionFormat(nil)
+		if manufacturer != "Other" {
+			want = []mediav1.CaptionFormat{mediav1.CaptionFormat_CAPTION_FORMAT_SRT}
+		}
+		if got := caps.Formats[0].GetCaptions(); !slices.Equal(got, want) {
+			t.Errorf("%s captions = %v, want %v", manufacturer, got, want)
+		}
+	}
+}
+
 func TestRendererWithoutConnectionManagerKeepsConservativePlayback(t *testing.T) {
 	location, err := url.Parse("http://renderer.test/description.xml")
 	if err != nil {
@@ -204,6 +222,7 @@ func TestSeparateAudioDoesNotWidenAVProfile(t *testing.T) {
 		t.Fatal("unadvertised receiver features assumed")
 	}
 }
+
 func TestMultipleProfilesDoNotAdvertiseWrongMetadata(t *testing.T) {
 	caps, sinks := parseSinkProtocolInfo("http-get:*:video/mp2t:DLNA.ORG_PN=AVC_TS_HD_AC3_ISO,http-get:*:video/mp2t:DLNA.ORG_PN=AVC_TS_HD_AAC_ISO")
 	if len(caps.Formats) != 2 || sinks[mediav1.Container_CONTAINER_MPEGTS].features != "*" {
@@ -215,5 +234,19 @@ func TestStaticWebVTTDoesNotImplyProgressiveSubtitles(t *testing.T) {
 	caps, _ := parseSinkProtocolInfo("http-get:*:application/x-mpegURL:*,http-get:*:text/vtt:*,http-get:*:video/mp4:DLNA.ORG_PN=AVC_MP4_MP_HD_AAC")
 	if slices.ContainsFunc(caps.Formats, func(f *mediav1.FormatSupport) bool { return f.GetHls() != nil }) {
 		t.Fatal("DLNA protocolInfo does not establish HLS subtitle rendition support")
+	}
+}
+
+func TestSamsungAddsSRTWithoutReplacingAdvertisedCaptions(t *testing.T) {
+	caps, _ := fallbackCaps()
+	format := caps.Formats[0]
+	format.Captions = []mediav1.CaptionFormat{mediav1.CaptionFormat_CAPTION_FORMAT_VTT}
+	addSamsungCaptions(caps)
+	addSamsungCaptions(caps)
+	if !slices.Equal(format.Captions, []mediav1.CaptionFormat{
+		mediav1.CaptionFormat_CAPTION_FORMAT_VTT,
+		mediav1.CaptionFormat_CAPTION_FORMAT_SRT,
+	}) {
+		t.Fatalf("advertised captions changed or duplicated: %v", format.Captions)
 	}
 }

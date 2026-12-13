@@ -3,6 +3,7 @@ package dlna
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -28,38 +29,57 @@ type sinkEntry struct {
 
 // negotiateCaps asks the device what it accepts over ConnectionManager GetProtocolInfo.
 // Renderers without usable answers retain the conservative MPEG-TS path from 1.9.x.
-func negotiateCaps(ctx context.Context, loc *goupnp.RootDevice, u *url.URL) (*mediav1.Capabilities, map[mediav1.Container]sinkEntry, error) {
-	if err := ctx.Err(); err != nil {
+func negotiateCaps(
+	ctx context.Context,
+	loc *goupnp.RootDevice,
+	u *url.URL,
+) (*mediav1.Capabilities, map[mediav1.Container]sinkEntry, error) {
+	if err := context.Cause(ctx); err != nil {
 		return nil, nil, err
 	}
+	sink, err := querySink(ctx, loc, u)
+	if cause := context.Cause(ctx); cause != nil {
+		return nil, nil, fmt.Errorf("asking the device what it plays: %w", errors.Join(cause, err))
+	}
+	caps, sinks := parseSinkProtocolInfo(sink)
+	if len(caps.Formats) == 0 {
+		slog.WarnContext(ctx, "DLNA sink unavailable or unsupported, using conservative capabilities", "error", err)
+		caps, sinks = fallbackCaps()
+	} else {
+		slog.InfoContext(ctx, "negotiated device capabilities", "formats", len(caps.Formats), "containers", containers(caps))
+	}
+	if samsungRenderer(loc) {
+		addSamsungCaptions(caps)
+	}
+	return caps, sinks, nil
+}
+
+func querySink(ctx context.Context, loc *goupnp.RootDevice, u *url.URL) (string, error) {
 	manager, err := findService(loc, u, "ConnectionManager")
 	if err != nil {
-		slog.WarnContext(ctx, "DLNA ConnectionManager unavailable; using conservative capabilities", "error", err)
-		caps, sinks := fallbackCaps()
-		return caps, sinks, nil
+		return "", err
 	}
-	queryCtx, cancel := context.WithTimeout(ctx, capsTimeout)
+	ctx, cancel := context.WithTimeout(ctx, capsTimeout)
 	defer cancel()
+	var response struct{ Source, Sink string }
+	if err := manager.SOAPClient.PerformActionCtx(ctx, manager.Service.ServiceType, "GetProtocolInfo", nil, &response); err != nil {
+		return "", err
+	}
+	return response.Sink, nil
+}
 
-	response := &struct{ Source, Sink string }{}
-	if err := manager.SOAPClient.PerformActionCtx(
-		queryCtx, manager.Service.ServiceType, "GetProtocolInfo", nil, response); err != nil {
-		if ctx.Err() != nil {
-			return nil, nil, fmt.Errorf("asking the device what it plays: %w", err)
+// samsungRenderer identifies the renderers that use Samsung's SRT extension.
+func samsungRenderer(root *goupnp.RootDevice) bool {
+	return root != nil && strings.Contains(strings.ToLower(root.Device.Manufacturer), "samsung")
+}
+
+func addSamsungCaptions(caps *mediav1.Capabilities) {
+	const srt = mediav1.CaptionFormat_CAPTION_FORMAT_SRT
+	for _, format := range caps.Formats {
+		if format.GetProgressive() != nil && format.GetAv().GetVideo() != nil && !slices.Contains(format.Captions, srt) {
+			format.Captions = append(format.Captions, srt)
 		}
-		slog.WarnContext(ctx, "DLNA GetProtocolInfo failed; using conservative capabilities", "error", err)
-		caps, sinks := fallbackCaps()
-		return caps, sinks, nil
 	}
-	caps, sinks := parseSinkProtocolInfo(response.Sink)
-	if len(caps.Formats) == 0 {
-		slog.WarnContext(ctx, "DLNA sink contains no supported playback envelope; using conservative capabilities")
-		caps, sinks := fallbackCaps()
-		return caps, sinks, nil
-	}
-	slog.InfoContext(ctx, "negotiated device capabilities", "formats", len(caps.Formats), "containers", containers(caps))
-
-	return caps, sinks, nil
 }
 
 // containers names each container the device accepts progressively, in preference order.
