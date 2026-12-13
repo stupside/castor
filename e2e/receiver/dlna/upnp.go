@@ -61,68 +61,72 @@ type envelope struct {
 }
 
 // transportLocked is UPnP AVTransport's fault for a transport that cannot take a new URI yet.
+const invalidAction = 401
 const transportLocked = 705
 
-// actions answer each SOAP action this device implements with its response body, or a UPnP fault code.
-func (u *upnp) actions() map[string]func(envelope) (string, int) {
-	return map[string]func(envelope) (string, int){
-		"GetProtocolInfo": func(envelope) (string, int) {
-			return "<Source></Source><Sink>" + html.EscapeString(u.sink) + "</Sink>", 0
-		},
-		"SetAVTransportURI": func(in envelope) (string, int) {
-			u.mu.Lock()
-			defer u.mu.Unlock()
-			if u.locked > 0 {
-				u.locked--
-				return "", transportLocked
-			}
-			u.uri, u.meta = in.CurrentURI, in.CurrentURIMetaData
-			return "", 0
-		},
-		"Play": func(envelope) (string, int) {
-			if u.session.Held() {
-				u.session.Hold(false)
-				return "", 0
-			}
-			u.mu.Lock()
-			uri, meta := u.uri, u.meta
-			u.mu.Unlock()
-			if uri == "" {
-				u.session.Problem("Play before SetAVTransportURI")
-				return "", 0
-			}
-			for _, track := range didlCaptions(meta) {
-				u.fetchCaption(track)
-			}
-			if timeSeeks(didlFeatures(meta)) {
-				u.session.TimeSeeks("TimeSeekRange.dlna.org", timeSeekRange)
-			}
-			u.fetch(u.session, uri, didlContentType(meta), didlFeatures(meta))
-			return "", 0
-		},
-		"Pause": func(envelope) (string, int) {
-			if u.session.State() != receiver.Playing {
-				u.session.Problem("Pause while %s", u.transportState())
-				return "", 0
-			}
+// action returns the SOAP body or an AVTransport fault code.
+func (u *upnp) action(name string, in envelope) (string, int) {
+	switch name {
+	case "GetProtocolInfo":
+		return "<Source></Source><Sink>" + html.EscapeString(u.sink) + "</Sink>", 0
+	case "SetAVTransportURI":
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		if u.locked > 0 {
+			u.locked--
+			return "", transportLocked
+		}
+		u.uri, u.meta = in.CurrentURI, in.CurrentURIMetaData
+	case "Play":
+		u.play()
+	case "Pause":
+		if u.session.State() != receiver.Playing {
+			u.session.Problem("Pause while %s", u.transportState())
+		} else {
 			u.session.Hold(true)
-			return "", 0
-		},
-		"Stop": func(envelope) (string, int) { u.session.Stop(); return "", 0 },
-		"GetPositionInfo": func(envelope) (string, int) {
-			played := u.session.Played().Round(time.Second)
-			return fmt.Sprintf("<Track>1</Track><RelTime>%d:%02d:%02d</RelTime>", int(played.Hours()), int(played.Minutes())%60, int(played.Seconds())%60), 0
-		},
-		// GetMediaInfo names the stream the transport holds, which a sender asks before stopping it.
-		"GetMediaInfo": func(envelope) (string, int) {
-			u.mu.Lock()
-			defer u.mu.Unlock()
-			return "<NrTracks>1</NrTracks><CurrentURI>" + html.EscapeString(u.uri) + "</CurrentURI><CurrentURIMetaData>" + html.EscapeString(u.meta) + "</CurrentURIMetaData>", 0
-		},
-		"GetTransportInfo": func(envelope) (string, int) {
-			return "<CurrentTransportState>" + u.transportState() + "</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>", 0
-		},
+		}
+	case "Stop":
+		u.session.Stop()
+	case "GetPositionInfo":
+		played := u.session.Played().Round(time.Second)
+		return fmt.Sprintf("<Track>1</Track><RelTime>%d:%02d:%02d</RelTime>",
+			int(played.Hours()), int(played.Minutes())%60, int(played.Seconds())%60), 0
+	case "GetMediaInfo":
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		return "<NrTracks>1</NrTracks><CurrentURI>" + html.EscapeString(u.uri) +
+			"</CurrentURI><CurrentURIMetaData>" + html.EscapeString(u.meta) + "</CurrentURIMetaData>", 0
+	case "GetTransportInfo":
+		return "<CurrentTransportState>" + u.transportState() +
+			"</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>", 0
+	default:
+		return "", invalidAction
 	}
+	return "", 0
+}
+
+func (u *upnp) play() {
+	if u.session.Held() {
+		u.session.Hold(false)
+		return
+	}
+
+	u.mu.Lock()
+	uri, meta := u.uri, u.meta
+	u.mu.Unlock()
+	if uri == "" {
+		u.session.Problem("Play before SetAVTransportURI")
+		return
+	}
+
+	for _, track := range didlCaptions(meta) {
+		u.fetchCaption(track)
+	}
+	features := didlFeatures(meta)
+	if timeSeeks(features) {
+		u.session.TimeSeeks("TimeSeekRange.dlna.org", timeSeekRange)
+	}
+	u.fetch(u.session, uri, didlContentType(meta), features)
 }
 
 func (u *upnp) control(w http.ResponseWriter, req *http.Request) {
@@ -131,18 +135,21 @@ func (u *upnp) control(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "no SOAPACTION", http.StatusBadRequest)
 		return
 	}
-	act, ok := u.actions()[name]
-	if !ok {
+
+	var in envelope
+	if err := xml.NewDecoder(req.Body).Decode(&in); err != nil {
+		u.session.Problem("%s: undecodable SOAP body: %v", name, err)
+		http.Error(w, "malformed SOAP body", http.StatusBadRequest)
+		return
+	}
+
+	body, fault := u.action(name, in)
+	if fault == invalidAction {
 		u.session.Problem("unexpected SOAP action %s#%s", service, name)
 		http.Error(w, "unimplemented action", http.StatusInternalServerError)
 		return
 	}
-	raw, _ := io.ReadAll(req.Body)
-	var in envelope
-	if err := xml.Unmarshal(raw, &in); err != nil {
-		u.session.Problem("%s: undecodable SOAP body: %v", name, err)
-	}
-	body, fault := act(in)
+
 	w.Header().Set("Content-Type", `text/xml; charset="utf-8"`)
 	if fault != 0 {
 		w.WriteHeader(http.StatusInternalServerError)
