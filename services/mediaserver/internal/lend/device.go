@@ -63,7 +63,7 @@ func lentDevice() *machine.Machine[deviceState, deviceEvent] {
 	return machine.New("lent device", noStream, nil, []machine.Edge[deviceState, deviceEvent]{
 		{On: streamHanded, From: []deviceState{noStream, playing, held}, To: playing},
 		{On: streamLeft, From: []deviceState{playing, held}, To: noStream},
-		{On: holdBegun, From: []deviceState{playing, held}, To: held},
+		{On: holdBegun, From: []deviceState{playing}, To: held},
 		{On: holdEnded, From: []deviceState{held}, To: playing},
 	}, nil)
 }
@@ -189,18 +189,21 @@ func (d *Device) leaveStream() {
 
 // hold is who holds the device now, paused while anyone does.
 func (d *Device) hold(ctx context.Context, holders Holder) {
+	before := d.holders
 	d.holders = holders
-	if holders != 0 {
+	switch {
+	case before == 0 && holders != 0:
 		d.moves.Take(ctx, holdBegun)
-		return
+	case before != 0 && holders == 0:
+		d.moves.Take(ctx, holdEnded)
 	}
-	d.moves.Take(ctx, holdEnded)
 }
 
 func (d *Device) streaming() bool { return !d.moves.Is(noStream) }
 
 // Pause and Resume are castor's hold while its read gets ahead.
-func (d *Device) Pause(ctx context.Context) error  { return d.Hold(ctx, Castor, true) }
+func (d *Device) Pause(ctx context.Context) error { return d.Hold(ctx, Castor, true) }
+
 func (d *Device) Resume(ctx context.Context) error { return d.Hold(ctx, Castor, false) }
 
 // Hold sets or ends by's pause, pressing the device when that changes whether it should be paused.
@@ -274,23 +277,30 @@ func (d *Device) Position(ctx context.Context) (at time.Duration, paused, ok boo
 
 // Follow asks the device where it plays whenever nothing else has for a while, until ctx ends.
 func (d *Device) Follow(ctx context.Context) {
-	tick := time.NewTicker(health.HeadEvery)
-	defer tick.Stop()
+	timer := time.NewTimer(health.HeadEvery)
+	defer timer.Stop()
 	defer d.moves.End(context.WithoutCancel(ctx))
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-timer.C:
 		}
+		wait := health.HeadEvery
 		d.mu.Lock()
-		due := d.streaming() && time.Since(d.askedAt) >= health.HeadEvery
-		d.mu.Unlock()
-		if due {
-			asking, cancel := context.WithTimeout(ctx, health.HeadEvery)
-			d.Position(asking)
-			cancel()
+		if d.streaming() {
+			wait = time.Until(d.askedAt.Add(health.HeadEvery))
 		}
+		d.mu.Unlock()
+		if wait > 0 {
+			timer.Reset(wait)
+			continue
+		}
+		timer.Reset(health.HeadEvery)
+
+		asking, cancel := context.WithTimeout(ctx, health.HeadEvery)
+		d.Position(asking)
+		cancel()
 	}
 }
 
