@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -18,8 +17,6 @@ import (
 
 // feed is one source's ledger, merged each time its playlist is asked for; castor reads every resource it lists.
 type feed struct {
-	// unwrapped records a segment decoded during this reading.
-	unwrapped atomic.Bool
 	name      string
 	source    timeline.Source
 	decoder   timeline.Decoder
@@ -28,9 +25,10 @@ type feed struct {
 	// refreshing serialises origin reads, so a slow reload never holds up a segment the reader asks for meanwhile.
 	refreshing sync.Mutex
 
-	mu      sync.Mutex
-	ledger  ledger
-	current playlistResult
+	mu        sync.Mutex
+	unwrapped media.SegmentEncodings
+	ledger    ledger
+	current   playlistResult
 	// repackaging is decided once, before the first render, since a playlist cannot take back a MAP it has named.
 	repackaging *bool
 	carriage    map[timeline.Map]bool

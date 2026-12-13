@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,6 +23,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/probe"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 	"github.com/stupside/castor/services/mediaserver/internal/source/follow"
+	"github.com/stupside/castor/services/mediaserver/internal/source/hls/envelope"
 	"github.com/stupside/castor/services/mediaserver/internal/source/rank"
 	"github.com/stupside/castor/services/mediaserver/internal/source/web"
 )
@@ -75,6 +77,11 @@ func TestWrappedSegmentsAreMeasuredAndReadAsVideo(t *testing.T) {
 			_, _ = w.Write([]byte("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nplain.ts\n#EXTINF:1,\nsegment.png\n#EXT-X-ENDLIST\n"))
 		case "/plain.ts":
 			_, _ = w.Write(ts)
+		case "/trailer.m3u8":
+			_, _ = w.Write([]byte("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\ntrailer.ts\n#EXT-X-ENDLIST\n"))
+		case "/trailer.ts":
+			_, _ = w.Write(ordinary.Bytes())
+			_, _ = w.Write(ts)
 		case "/hidden.m3u8":
 			_, _ = w.Write([]byte("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nsegment.ts\n#EXT-X-ENDLIST\n"))
 		case "/video.m3u8":
@@ -94,7 +101,15 @@ func TestWrappedSegmentsAreMeasuredAndReadAsVideo(t *testing.T) {
 	client := web.New(fetchTimeout)
 	resolver := source.NewResolver(client, 0, nil, formats)
 	timelines := follow.New(client, formats, follow.Repackager("ffmpeg"))
-	for _, path := range []string{"/master.m3u8", "/video.m3u8", "/hidden.m3u8", "/opaque", "/plain.m3u8", "/mixed.m3u8"} {
+	for _, path := range []string{
+		"/master.m3u8",
+		"/video.m3u8",
+		"/hidden.m3u8",
+		"/opaque",
+		"/plain.m3u8",
+		"/mixed.m3u8",
+		"/trailer.m3u8",
+	} {
 		t.Run(path, func(t *testing.T) {
 			u, _ := url.Parse(server.URL + path)
 			stream := &source.Stream{URL: u, ContentType: media.HLS}
@@ -104,16 +119,28 @@ func TestWrappedSegmentsAreMeasuredAndReadAsVideo(t *testing.T) {
 			if path == "/opaque" {
 				stream.Headers = http.Header{"Authorization": {"Bearer fixture"}}
 			}
-			p := candidateProbe{stream: stream, client: client, resolver: resolver, timelines: timelines, binary: probe.FFprobe("ffprobe")}
+			p := candidateProbe{
+				stream:    stream,
+				client:    client,
+				resolver:  resolver,
+				timelines: timelines,
+				binary:    probe.FFprobe("ffprobe"),
+			}
 			inspection, err := p.Inspect(t.Context())
 			info, reach := inspection.Info, inspection.Reach
 			if err != nil || reach != media.ReachOpened || info.VideoCodec != "mpeg2video" || info.VideoHeight != 96 {
 				t.Fatalf("probe: %+v, reach=%v, err=%v", info, reach, err)
 			}
 			if path != "/mixed.m3u8" {
-				wantWrapped := path != "/plain.m3u8"
-				if info.SourceUnwrapped != wantWrapped {
-					t.Fatalf("observed wrapped source = %t, want %t", info.SourceUnwrapped, wantWrapped)
+				want := media.SegmentEncodings{envelope.TIKTIKPX}
+				switch path {
+				case "/plain.m3u8":
+					want = nil
+				case "/trailer.m3u8":
+					want = media.SegmentEncodings{envelope.PNGTrailer}
+				}
+				if !slices.Equal(info.SourceSegments, want) {
+					t.Fatalf("observed source segments = %v, want %v", info.SourceSegments, want)
 				}
 			}
 			stream.Probe = &info
@@ -125,7 +152,7 @@ func TestWrappedSegmentsAreMeasuredAndReadAsVideo(t *testing.T) {
 			}
 			if path == "/plain.m3u8" || path == "/hidden.m3u8" {
 				measured, ok := resolved.Program.Measurement()
-				if !ok || measured.SourceUnwrapped != info.SourceUnwrapped {
+				if !ok || !slices.Equal(measured.SourceSegments, info.SourceSegments) {
 					t.Fatalf("source envelope lost during resolution: %+v, measured=%t", measured, ok)
 				}
 			}
@@ -168,7 +195,11 @@ func TestWrappedSegmentsAreMeasuredAndReadAsVideo(t *testing.T) {
 			ranker := rank.New(rank.Config{ProbeMaxConcurrency: 1}, 0, nil, func(ctx context.Context, s *source.Stream) (source.Inspection, error) {
 				return (candidateProbe{stream: s, client: client, resolver: resolver, timelines: timelines, binary: probe.FFprobe("ffprobe")}).Inspect(ctx)
 			})
-			measured, err := (caster{Ranker: ranker}).Measure(t.Context(), &source.Stream{URL: u, ContentType: tc.mime, Headers: http.Header{"Authorization": {"Bearer fixture"}}})
+			measured, err := (caster{Ranker: ranker}).Measure(t.Context(), &source.Stream{
+				URL:         u,
+				ContentType: tc.mime,
+				Headers:     http.Header{"Authorization": {"Bearer fixture"}},
+			})
 			if err != nil || measured.Probe == nil || measured.Probe.VideoHeight != 96 || measured.ContentType != media.HLS {
 				t.Fatalf("HLS MIME alias was not measured as video: %+v, %v", measured, err)
 			}
@@ -176,7 +207,7 @@ func TestWrappedSegmentsAreMeasuredAndReadAsVideo(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if info, ok := resolved.Program.Measurement(); !ok || !info.SourceUnwrapped {
+			if info, ok := resolved.Program.Measurement(); !ok || len(info.SourceSegments) == 0 {
 				t.Fatalf("HLS observation lost after ranking: %+v, %t", info, ok)
 			}
 		})

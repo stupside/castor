@@ -74,19 +74,53 @@ func TestAudioOnlyCapabilities(t *testing.T) {
 func TestWrappedHLSRequiresOneCompatibleEnvelope(t *testing.T) {
 	device := Capabilities{Formats: []FormatSupport{
 		{Transport: TransportHLS, Video: VideoSupport{Codec: CodecH264}},
-		{Transport: TransportHLS, Video: VideoSupport{Codec: CodecHEVC}, ExtraSegments: []HLSExtraSegmentFormat{HLSExtraSegmentTIKTIKPX}},
+		{Transport: TransportHLS, Video: VideoSupport{Codec: CodecHEVC}, ExtraSegments: SegmentEncodings{"one"}},
 	}}
 	plain := ProbeInfo{VideoCodec: CodecH264, VideoBitDepth: 8}
 	if !device.CanPlaySourceIn(HLS, plain) {
 		t.Fatal("ordinary HLS rejected")
 	}
-	plain.SourceUnwrapped = true
+	plain.SourceSegments = SegmentEncodings{"one"}
 	if device.CanPlaySourceIn(HLS, plain) {
 		t.Fatal("combined incompatible HLS envelopes")
 	}
-	wrappedHEVC := ProbeInfo{VideoCodec: CodecHEVC, VideoBitDepth: 8, SourceUnwrapped: true}
+	wrappedHEVC := ProbeInfo{VideoCodec: CodecHEVC, VideoBitDepth: 8, SourceSegments: SegmentEncodings{"one"}}
 	if !device.CanPlaySourceIn(HLS, wrappedHEVC) {
 		t.Fatal("wrapped HLS rejected by a compatible envelope")
+	}
+	wrappedHEVC.SourceSegments.Add("two")
+	if !device.CanPlayIn(HLS, wrappedHEVC) {
+		t.Fatal("decoded output was rejected because of the source encodings")
+	}
+	device.Formats = append(device.Formats, FormatSupport{
+		Transport:     TransportHLS,
+		Video:         VideoSupport{Codec: CodecHEVC},
+		ExtraSegments: SegmentEncodings{"two"},
+	})
+	if device.CanPlaySourceIn(HLS, wrappedHEVC) {
+		t.Fatal("handed off mixed segments to a receiver that only supports one encoding")
+	}
+	device.Formats[1].ExtraSegments.Add("two")
+	if !device.CanPlaySourceIn(HLS, wrappedHEVC) {
+		t.Fatal("receiver supports every observed segment format")
+	}
+}
+
+func TestSourceEncodingsApplyIndependentlyOfTransport(t *testing.T) {
+	device := Capabilities{Formats: []FormatSupport{{
+		Transport: TransportMPEGTS,
+		Video:     VideoSupport{Codec: CodecH264},
+	}}}
+	info := ProbeInfo{VideoCodec: CodecH264, VideoBitDepth: 8}
+	for _, observed := range []SegmentEncoding{"", "a", "b", "a"} {
+		info.SourceSegments.Add(observed)
+	}
+	if len(info.SourceSegments) != 2 || device.CanPlaySourceIn(MPEGTS, info) {
+		t.Fatalf("unexpected requirements for the source: %v", info.SourceSegments)
+	}
+	device.Formats[0].ExtraSegments = SegmentEncodings{"b", "a"}
+	if !device.CanPlaySourceIn(MPEGTS, info) {
+		t.Fatal("receiver supports all source encodings in a different order")
 	}
 }
 

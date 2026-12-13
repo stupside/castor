@@ -9,10 +9,10 @@ import (
 
 type ProbeInfo struct {
 	ContentType string
-	// SourceUnwrapped reports that probing had to decode a nonstandard HLS segment envelope.
-	SourceUnwrapped bool
-	BitRate         int64         // the container's own top-level rate, 0 where ffprobe reports none
-	Duration        time.Duration // the declared runtime, 0 for a live edge and where none is reported
+	// SourceSegments contains the extra segment encodings observed while probing.
+	SourceSegments SegmentEncodings
+	BitRate        int64         // the container's own top-level rate, 0 where ffprobe reports none
+	Duration       time.Duration // the declared runtime, 0 for a live edge and where none is reported
 
 	// Presence records selected stream descriptors even when their codec or
 	// dimensions are unknown. Missing parameters do not establish absence.
@@ -64,6 +64,16 @@ type AudioTrack struct {
 	Default    bool
 }
 
+// DefaultAudioIndex is the first audio track marked as default, or track zero when none is marked.
+func DefaultAudioIndex(tracks []AudioTrack) int {
+	for i, track := range tracks {
+		if track.Default {
+			return i
+		}
+	}
+	return 0
+}
+
 // TakeVideo is p with every picture fact taken from m; a new video field is carried here or nowhere.
 func (p ProbeInfo) TakeVideo(m ProbeInfo) ProbeInfo {
 	p.VideoPresent = m.VideoPresent
@@ -97,9 +107,11 @@ func (p ProbeInfo) heard() AudioTrack {
 // presence for facts assembled from selected track metadata rather than
 // directly from a probe's stream descriptors.
 func (p ProbeInfo) HasVideo() bool { return p.VideoPresent || p.VideoCodec != "" }
+
 func (p ProbeInfo) HasAudio() bool { return p.AudioPresent || p.AudioCodec != "" }
 
 func (p ProbeInfo) Clone() ProbeInfo {
+	p.SourceSegments = slices.Clone(p.SourceSegments)
 	if p.VideoStartOffset != nil {
 		offset := *p.VideoStartOffset
 		p.VideoStartOffset = &offset
@@ -136,14 +148,4 @@ func (r Reach) String() string {
 	default:
 		return "unproven"
 	}
-}
-
-// DefaultAudioIndex is the first audio track marked as default, or track zero when none is marked.
-func DefaultAudioIndex(tracks []AudioTrack) int {
-	for i, track := range tracks {
-		if track.Default {
-			return i
-		}
-	}
-	return 0
 }

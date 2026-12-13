@@ -130,48 +130,51 @@ type FormatSupport struct {
 	Video         VideoSupport
 	Audio         AudioSupport
 	Captions      []CaptionFormat
-	ExtraSegments []HLSExtraSegmentFormat
+	ExtraSegments SegmentEncodings
 	ServedHeaders map[string]string
 }
 
-type HLSExtraSegmentFormat uint8
+// SegmentEncoding identifies an additional decoding step required by the origin.
+// Adapters name their own encodings. An empty value means no extra step.
+type SegmentEncoding string
 
-const (
-	HLSExtraSegmentTIKTIKPX HLSExtraSegmentFormat = iota + 1
-)
+// SegmentEncodings records the distinct requirements of a source or a receiver.
+type SegmentEncodings []SegmentEncoding
 
-// canPlayHLSWith checks that one playback envelope accepts the tracks and
-// all of the supplied nonstandard segment formats.
-func (c Capabilities) canPlayHLSWith(p ProbeInfo, segments ...HLSExtraSegmentFormat) bool {
-	return slices.ContainsFunc(c.Formats, func(f FormatSupport) bool {
-		if f.Transport.ContentType() != HLS || !f.accepts(p, c.Deinterlaces) {
-			return false
-		}
-		for _, segment := range segments {
-			if !slices.Contains(f.ExtraSegments, segment) {
-				return false
-			}
-		}
-		return true
-	})
+// Add records an encoding once, ignoring ordinary segments.
+func (enc *SegmentEncodings) Add(value SegmentEncoding) {
+	if value != "" && !slices.Contains(*enc, value) {
+		*enc = append(*enc, value)
+	}
 }
 
-// CanPlaySourceIn checks the source's observed HLS segment envelope as well as
+func (enc SegmentEncodings) supports(required SegmentEncodings) bool {
+	for _, value := range required {
+		if !slices.Contains(enc, value) {
+			return false
+		}
+	}
+	return true
+}
+
+// CanPlaySourceIn checks the source's observed segment encodings as well as
 // its tracks. Served output uses CanPlayIn because Castor has already unwrapped it.
 func (c Capabilities) CanPlaySourceIn(container string, p ProbeInfo) bool {
 	// The destination's HDR mode is not established by its codec capability.
 	if p.VideoHDR {
 		return false
 	}
-	if container == HLS && p.SourceUnwrapped {
-		return c.canPlayHLSWith(p, HLSExtraSegmentTIKTIKPX)
-	}
-	return c.CanPlayIn(container, p)
+	return c.canPlay(container, p, p.SourceSegments)
 }
 
 func (c Capabilities) CanPlayIn(container string, p ProbeInfo) bool {
+	return c.canPlay(container, p, nil)
+}
+
+// One advertised format must cover the tracks and all encodings together.
+func (c Capabilities) canPlay(container string, p ProbeInfo, encodings SegmentEncodings) bool {
 	return slices.ContainsFunc(c.Formats, func(f FormatSupport) bool {
-		return f.Transport.ContentType() == container && f.accepts(p, c.Deinterlaces)
+		return f.Transport.ContentType() == container && f.accepts(p, c.Deinterlaces) && f.ExtraSegments.supports(encodings)
 	})
 }
 

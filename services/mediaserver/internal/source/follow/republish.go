@@ -123,7 +123,10 @@ func (r Republisher) Probe(
 			err = errors.Join(err, cause)
 		}
 		for _, feed := range reading.feeds {
-			info.SourceUnwrapped = info.SourceUnwrapped || feed.unwrapped.Load()
+			// close has joined all segment readers.
+			for _, encoding := range feed.unwrapped {
+				info.SourceSegments.Add(encoding)
+			}
 		}
 	}()
 	return inspect(reading.program).Probe(ctx)

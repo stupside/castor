@@ -1,9 +1,12 @@
 package wire
 
 import (
+	"slices"
+	"testing"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
-	"testing"
+	"github.com/stupside/castor/services/mediaserver/internal/source/hls/envelope"
 )
 
 func h264Video() *mediav1.VideoSupport {
@@ -26,7 +29,7 @@ func TestCapabilitiesPreserveAtomicTransportAndTracks(t *testing.T) {
 	if got.Formats[1].Video.Codec != "" || got.Formats[1].Audio.Codec != media.CodecAC3 || got.Formats[2].Audio.Codec != "" || got.Formats[2].Video.Codec != media.CodecHEVC {
 		t.Fatalf("single-track variants widened: %+v", got)
 	}
-	if len(got.Formats[1].ExtraSegments) != 0 || len(got.Formats[2].ExtraSegments) != 1 || got.Formats[2].ExtraSegments[0] != media.HLSExtraSegmentTIKTIKPX {
+	if len(got.Formats[1].ExtraSegments) != 0 || !slices.Equal(got.Formats[2].ExtraSegments, media.SegmentEncodings{envelope.TIKTIKPX}) {
 		t.Fatalf("HLS segment support lost: %+v", got.Formats)
 	}
 	if len(FromCapabilities(nil).Formats) != 0 {
