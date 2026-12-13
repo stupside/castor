@@ -44,11 +44,11 @@ func (Family) Connect(ctx context.Context, info device.Info) (device.Device, err
 	dev.ch = ch
 	if err := ch.send(ctx, receiverID, nsConnection, &castmedia.PayloadHeader{Type: msgConnect}); err != nil {
 		_ = ch.Close()
-		return nil, fmt.Errorf("connecting to chromecast: %w", err)
+		return nil, fmt.Errorf("connecting to chromecast: sending CONNECT: %w", err)
 	}
 	if _, err := dev.receiverStatus(ctx, &castmedia.PayloadHeader{Type: msgGetStatus}); err != nil {
 		_ = ch.Close()
-		return nil, fmt.Errorf("connecting to chromecast: %w", err)
+		return nil, fmt.Errorf("connecting to chromecast: GET_STATUS: %w", err)
 	}
 	return dev, nil
 }
