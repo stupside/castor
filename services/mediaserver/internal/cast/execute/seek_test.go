@@ -118,31 +118,61 @@ func TestACastWithoutADeclaredRuntimeIsServedFromItsStartOnly(t *testing.T) {
 	}
 }
 
-// unfollowing republishes nothing, and counts the timelines given back.
-type unfollowing struct{ given atomic.Int32 }
+// A read releases its timeline at EOF. Both reads can finish before the
+// test observes the first release, so count them separately.
+type timelineReleases struct {
+	published atomic.Int32
+	released  [2]atomic.Int32
+}
 
-func (u *unfollowing) Republish(_ context.Context, program media.Program) (media.Program, func() error, error) {
-	return program, func() error { u.given.Add(1); return nil }, nil
+func (r *timelineReleases) Republish(_ context.Context, program media.Program) (media.Program, func() error, error) {
+	i := int(r.published.Add(1)) - 1
+	if i >= len(r.released) {
+		return program, nil, errors.New("unexpected third timeline")
+	}
+
+	return program, func() error {
+		r.released[i].Add(1)
+		return nil
+	}, nil
+}
+
+// Register before the cast so the final counts include teardown.
+func trackTwoTimelines(t *testing.T) *timelineReleases {
+	r := &timelineReleases{}
+	t.Cleanup(func() {
+		if t.Skipped() {
+			return
+		}
+		for i := range r.released {
+			if got := r.released[i].Load(); got != 1 {
+				t.Errorf("timeline %d released %d times, want once", i+1, got)
+			}
+		}
+	})
+	return r
 }
 
 func TestASeekReleasesWhatTheSeekBeforeItStarted(t *testing.T) {
+	timelines := trackTwoTimelines(t)
 	p, ctx := seekable(t, dlnaLike())
 	a := p.delivery.rate.(*adjustable)
-	timelines := &unfollowing{}
 	a.s.Timelines = timelines
+
 	fetchFrom(t, ctx, p.target.String(), "npt=20-", 64<<10)
 	first := filepath.Join(a.dir, "seek-1"+encoding.SpoolFormat.Extension)
 	if _, err := os.Stat(first); err != nil {
 		t.Fatalf("the first seek's read: %v", err)
 	}
+
 	fetchFrom(t, ctx, p.target.String(), "npt=40-", 64<<10)
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		_, err := os.Stat(first)
-		if errors.Is(err, fs.ErrNotExist) && timelines.given.Load() == 1 {
+		if errors.Is(err, fs.ErrNotExist) && timelines.released[0].Load() == 1 {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("after another seek took its place, the first seek's read is held (%v) or its timeline was given back %d times, want once", err, timelines.given.Load())
+			t.Fatalf("first seek after replacement: stat = %v, timeline released %d times", err, timelines.released[0].Load())
 		}
 	}
 }

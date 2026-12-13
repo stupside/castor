@@ -264,6 +264,7 @@ func TestADeliveryFromAnEncoderMovesToALighterRungOfItsSource(t *testing.T) {
 
 // The cast that read the lighter rung is asked for more once its device can take it, and goes back to the heavy one.
 func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
+	timelines := trackTwoTimelines(t)
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
 	ladder := serveLadder(t, ffmpegPath)
 	c := realCast(&fakeDevice{caps: dlnaLike()}, ffmpegPath, ffprobePath)
@@ -280,7 +281,6 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	timelines := &unfollowing{}
 	s.Timelines = timelines
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.target.String(), nil)
 	resp, err := reader.Do(req)
@@ -307,9 +307,9 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 		t.Fatalf("switch back to the heavy rung: %v", err)
 	}
 	take(9 << 20)
-	for deadline := time.Now().Add(5 * time.Second); timelines.given.Load() != 1; time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); timelines.released[0].Load() != 1; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("the lighter rung's timeline was given back %d times once the heavy rung replaced it, want once while the cast plays", timelines.given.Load())
+			t.Fatal("the lighter rung did not release its timeline exactly once after switching back")
 		}
 	}
 	served = served[:len(served)/packet*packet]
