@@ -4,6 +4,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestSilentToolFailureCannotCertifyTheTape(t *testing.T) {
@@ -27,4 +28,20 @@ func TestSilentToolFailureCannotCertifyTheTape(t *testing.T) {
 			t.Fatal("an unsuccessful probe certified uninterrupted playback")
 		}
 	})
+}
+
+func TestLiveDurationExcludesRetainedTimestamps(t *testing.T) {
+	m := Measured{
+		Duration:   20015 * time.Millisecond,
+		VideoStart: 2 * time.Second, VideoEnd: 20 * time.Second,
+		AudioStart: 2 * time.Second, AudioEnd: 20015 * time.Millisecond,
+		AudioPackets: 850,
+	}
+	if got := m.liveDuration(); got != 18015*time.Millisecond {
+		t.Errorf("live recording lasted %v, want 18.015s", got)
+	}
+	m.AudioPackets = 0
+	if got := m.liveDuration(); got != 18*time.Second {
+		t.Errorf("silent recording lasted %v, want 18s", got)
+	}
 }

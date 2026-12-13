@@ -446,6 +446,7 @@ func (s *Session) measure(tape string) (Measured, bool) {
 				return Measured{}, false
 			}
 		}
+		played.Duration = played.liveDuration()
 		played.Source, err = timecode.Read(ctx, s.setup.Tools.FFmpeg, tape)
 		if err != nil {
 			s.Problem("reading the live recording: %v", err)

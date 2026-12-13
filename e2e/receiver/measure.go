@@ -54,6 +54,17 @@ type Measured struct {
 	LongestFreeze time.Duration
 }
 
+// liveDuration excludes the source offset retained in some recording
+// containers. Both tracks share one presentation clock.
+func (m Measured) liveDuration() time.Duration {
+	start, end := m.VideoStart, m.VideoEnd
+	if m.AudioPackets > 0 {
+		start = min(start, m.AudioStart)
+		end = max(end, m.AudioEnd)
+	}
+	return end - start
+}
+
 type streamFacts struct {
 	Type       string `json:"codec_type"`
 	Codec      string `json:"codec_name"`
