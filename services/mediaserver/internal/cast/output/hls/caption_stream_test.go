@@ -51,7 +51,11 @@ func TestCaptionPublisherBackpressuresAtUnsettledFragment(t *testing.T) {
 	reader, writer := io.Pipe()
 	defer writer.Close()
 	written := make(chan error, 1)
-	go func() { _, err := writer.Write(data); writer.Close(); written <- err }()
+	go func() {
+		_, err := writer.Write(data)
+		writer.Close()
+		written <- err
+	}()
 	published := make(chan error, 1)
 	go func() { published <- c.write(t.Context(), reader) }()
 	awaitCaptionFile(t, filepath.Join(dir, "fragment.tmp"))
@@ -91,6 +95,43 @@ func TestCaptionPublisherBackpressuresAtUnsettledFragment(t *testing.T) {
 	if !strings.Contains(string(playlist), "#EXT-X-ENDLIST") || !strings.Contains(string(playlist), "seg_00002.m4s") {
 		t.Fatalf("incomplete playlist: %s", playlist)
 	}
+}
+
+// A device can fetch what the playlist lists, which trails the encoder by the fragments awaiting their captions.
+func TestADeviceCanFetchOnlyWhatThePlaylistLists(t *testing.T) {
+	data := captionMP4(t, "12")
+	cues := &subtitle.Cues{}
+	c, _ := captionWriter(t, cues, 0)
+	reader, writer := io.Pipe()
+	go func() {
+		writer.Write(data)
+		writer.Close()
+	}()
+	done := make(chan error, 1)
+	go func() { done <- c.write(t.Context(), reader) }()
+	reaches := func(want time.Duration) {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for c.reach() < want-250*time.Millisecond || c.reach() > want+250*time.Millisecond {
+			select {
+			case <-deadline:
+				t.Fatalf("reach is %v, want about %v", c.reach(), want)
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	if reach := c.reach(); reach != 0 {
+		t.Fatalf("reach is %v before a fragment is listed, want none", reach)
+	}
+	cues.Commit(nil, 4)
+	reaches(4 * time.Second)
+	cues.Commit(nil, 8)
+	reaches(8 * time.Second)
+	cues.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	reaches(12 * time.Second)
 }
 
 func awaitCaptionFile(t *testing.T, path string) {

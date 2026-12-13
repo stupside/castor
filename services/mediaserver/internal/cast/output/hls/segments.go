@@ -30,7 +30,14 @@ func newSegments(o output.Opening, dir string, captions *output.Captions) (*Segm
 		return nil, err
 	}
 	if captions != nil {
-		store.captions = &captionDelivery{root: store.root, playlist: o.Format.Tuning.Output, cues: captions.Cues, videoOffset: captions.VideoOffset, language: captions.Language, vtt: map[string]string{}}
+		store.captions = &captionDelivery{
+			root:        store.root,
+			playlist:    o.Format.Tuning.Output,
+			cues:        captions.Cues,
+			videoOffset: captions.VideoOffset,
+			language:    captions.Language,
+			vtt:         map[string]string{},
+		}
 	}
 	return &Segments{o: o, store: store, lastRequest: time.Now()}, nil
 }
@@ -51,11 +58,19 @@ func (s *Segments) Path() string {
 	}
 	return s.o.Format.Tuning.Output
 }
+
 func (s *Segments) Served() int { return int(s.served.Load()) }
+
 func (s *Segments) Artifact() output.Artifact {
-	return output.Artifact{Path: s.store.playlist, Subject: "the HLS playlist", Landed: s.store.landed}
+	artifact := output.Artifact{Path: s.store.playlist, Subject: "the HLS playlist", Landed: s.store.landed}
+	if s.store.captions != nil {
+		artifact.Published = s.store.captions.reach
+	}
+	return artifact
 }
+
 func (s *Segments) WatchStorage(ctx context.Context) error { return monitorDirectory(ctx, s.store.dir) }
+
 func (s *Segments) Wait(ctx context.Context, produced <-chan struct{}) error {
 	return output.Settle(ctx, produced, func() bool {
 		s.mu.Lock()
@@ -63,6 +78,7 @@ func (s *Segments) Wait(ctx context.Context, produced <-chan struct{}) error {
 		return time.Since(s.lastRequest) > s.o.IdleGrace
 	})
 }
+
 func (s *Segments) Close() error { return s.store.Close() }
 
 // Audience is what the device fetched of the fragments.

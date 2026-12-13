@@ -76,7 +76,7 @@ func (c *captionDelivery) write(ctx context.Context, producer io.Reader) error {
 			if sequence == 0 {
 				return fmt.Errorf("caption media ended before its first fragment")
 			}
-			return c.publish(segments, true, codecs, bandwidth)
+			return c.publish(segments, true, codecs, bandwidth, origin)
 		}
 		if err != nil {
 			return fmt.Errorf("reading caption fragment: %w", err)
@@ -116,7 +116,13 @@ func (c *captionDelivery) write(ctx context.Context, producer io.Reader) error {
 		if err != nil {
 			return err
 		}
-		settled := captionFragment{media: name, captions: fmt.Sprintf(captionNames, sequence), sequence: sequence, start: timing.Start, duration: duration}
+		settled := captionFragment{
+			media:    name,
+			captions: fmt.Sprintf(captionNames, sequence),
+			sequence: sequence,
+			start:    timing.Start,
+			duration: duration,
+		}
 		vtt := captionVTT(snapshot.Cues, origin)
 		c.mu.Lock()
 		c.vtt[settled.captions] = vtt
@@ -126,7 +132,11 @@ func (c *captionDelivery) write(ctx context.Context, producer io.Reader) error {
 		segments = append(segments, settled)
 		if len(segments) > captionWindowSegments {
 			removed := segments[0]
-			retired = append(retired, retiredCaptionFragment{media: removed.media, captions: removed.captions, expires: time.Now().Add(time.Duration((removed.duration + removed.longestPlaylist) * float64(time.Second)))})
+			retired = append(retired, retiredCaptionFragment{
+				media:    removed.media,
+				captions: removed.captions,
+				expires:  time.Now().Add(time.Duration((removed.duration + removed.longestPlaylist) * float64(time.Second))),
+			})
 			segments = segments[1:]
 			c.cues.DiscardBefore(segments[0].start - origin)
 		}
@@ -137,7 +147,7 @@ func (c *captionDelivery) write(ctx context.Context, producer io.Reader) error {
 		for i := range segments {
 			segments[i].longestPlaylist = max(segments[i].longestPlaylist, windowDuration)
 		}
-		if err := c.publish(segments, false, codecs, bandwidth); err != nil {
+		if err := c.publish(segments, false, codecs, bandwidth, origin); err != nil {
 			return err
 		}
 	}
@@ -205,7 +215,13 @@ func (c *captionDelivery) awaitSettled(ctx context.Context, start, end float64) 
 }
 
 // publish renders the window's video and caption playlists in step; the video one lands on disk, served and probed like any castor playlist.
-func (c *captionDelivery) publish(segments []captionFragment, closed bool, codecs string, bandwidth uint64) error {
+func (c *captionDelivery) publish(
+	segments []captionFragment,
+	closed bool,
+	codecs string,
+	bandwidth uint64,
+	origin float64,
+) error {
 	var video, captions strings.Builder
 	fmt.Fprintf(&video, "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-MAP:URI=\"%s\"\n", captionTargetDuration, segments[0].sequence, initSection)
 	fmt.Fprintf(&captions, "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n", captionTargetDuration, segments[0].sequence)
@@ -222,6 +238,8 @@ func (c *captionDelivery) publish(segments []captionFragment, closed bool, codec
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	last := segments[len(segments)-1]
+	c.published = time.Duration((last.start + last.duration - origin) * float64(time.Second))
 	c.master = fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"captions\",LANGUAGE=\"%s\",NAME=\"Transcription\",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI=\"%s\"\n#EXT-X-STREAM-INF:BANDWIDTH=%d,CODECS=\"%s\",SUBTITLES=\"captions\"\n%s\n", c.language, captionPlaylist, bandwidth, codecs, c.playlist)
 	c.captions = captions.String()
 	return nil

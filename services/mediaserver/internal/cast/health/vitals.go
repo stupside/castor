@@ -23,6 +23,10 @@ type Vitals struct {
 	// Position is the media made so far.
 	Position time.Duration
 
+	// published is how far into the media a device can fetch, where a delivery lists media after making it.
+	published      time.Duration
+	publishedKnown bool
+
 	// Samples counts the speeds the producer stated, none before its first packet.
 	Samples int
 
@@ -214,8 +218,13 @@ func (h Vitals) unliftedByPace() notLifted {
 // playable reports that there is something to hand a device.
 func (h Vitals) playable() bool { return h.Landed > 0 }
 
-// ahead is the least media the device provably still has to play: what was made, less what it has played.
-func (h Vitals) ahead() time.Duration { return h.Position - h.at() }
+// ahead is the least media the device provably still has to play: what it can fetch, less what it has played.
+func (h Vitals) ahead() time.Duration {
+	if h.publishedKnown {
+		return h.published - h.at()
+	}
+	return h.Position - h.at()
+}
 
 // paced is a producer delivering at least as fast as playback consumes.
 func (h Vitals) paced() bool { return h.rate >= playbackRate }

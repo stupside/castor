@@ -96,10 +96,11 @@ func over(context.Context) error { return nil }
 
 // fakeMechanism is a delivery whose answers a test states outright.
 type fakeMechanism struct {
-	wait     func(ctx context.Context) error
-	audience health.Audience
-	settled  error
-	asked    atomic.Int64
+	published func() time.Duration
+	wait      func(ctx context.Context) error
+	audience  health.Audience
+	settled   error
+	asked     atomic.Int64
 }
 
 func (m *fakeMechanism) Path() string                                      { return "" }
@@ -110,7 +111,7 @@ func (m *fakeMechanism) Settled(media.Progress) error                      { m.a
 func (m *fakeMechanism) Close() error                                      { return nil }
 
 func (m *fakeMechanism) Artifact() output.Artifact {
-	return output.Artifact{Subject: "a stated delivery", Landed: func() (int64, error) { return 8 << 20, nil }}
+	return output.Artifact{Published: m.published, Subject: "a stated delivery", Landed: func() (int64, error) { return 8 << 20, nil }}
 }
 
 // observedDevice is a device whose playback lifecycle a case states.

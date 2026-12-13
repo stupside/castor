@@ -141,6 +141,7 @@ func (f Factory) Selections(caps media.Capabilities, captions *Captions, live bo
 
 // Artifact is what a delivery hands the device, which the watch that opens it waits on.
 type Artifact struct {
+	Published func() time.Duration
 	// Path names the local artifact for probing without issuing receiver requests.
 	Path string
 	// Subject names it in a log line and in a fault ("the stream output", "the HLS playlist").

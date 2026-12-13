@@ -43,9 +43,12 @@ type fakeProducer struct {
 }
 
 func (f *fakeProducer) Progress() media.Progress { return media.Progress{} }
-func (f *fakeProducer) Done() <-chan struct{}    { return f.done }
-func (f *fakeProducer) Err() error               { return f.err }
-func (f *fakeProducer) Evidence() []string       { return f.evidence }
+
+func (f *fakeProducer) Done() <-chan struct{} { return f.done }
+
+func (f *fakeProducer) Err() error { return f.err }
+
+func (f *fakeProducer) Evidence() []string { return f.evidence }
 
 func TestBytesWithNoMediaBehindThemAreAStall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -74,9 +77,12 @@ type frozenProducer struct {
 func (f *frozenProducer) Progress() media.Progress {
 	return media.Progress{Position: f.position, Speed: 1}
 }
+
 func (f *frozenProducer) Done() <-chan struct{} { return f.done }
-func (f *frozenProducer) Err() error            { return nil }
-func (f *frozenProducer) Evidence() []string    { return nil }
+
+func (f *frozenProducer) Err() error { return nil }
+
+func (f *frozenProducer) Evidence() []string { return nil }
 
 // A trickle never goes silent, so only growth judged against playback pace sees it stop.
 func TestATrickleUnderHalfOfPlaybackIsAStall(t *testing.T) {
@@ -114,9 +120,12 @@ type pacedProducer struct {
 func (p *pacedProducer) Progress() media.Progress {
 	return media.Progress{Position: p.made(time.Since(p.start)), Speed: 1}
 }
+
 func (p *pacedProducer) Done() <-chan struct{} { return p.done }
-func (p *pacedProducer) Err() error            { return nil }
-func (p *pacedProducer) Evidence() []string    { return nil }
+
+func (p *pacedProducer) Err() error { return nil }
+
+func (p *pacedProducer) Evidence() []string { return nil }
 
 // A read too slow to land even the cushion is given up before any device is pointed at it.
 func TestAReadThatCannotLandItsCushionIsUndeliverable(t *testing.T) {
@@ -163,6 +172,7 @@ type heldDevice struct {
 func (*heldDevice) Began() time.Duration { return 0 }
 
 func (d *heldDevice) Handed() (int64, time.Time) { return 1 << 20, time.Now() }
+
 func (d *heldDevice) Pause(context.Context) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -172,6 +182,7 @@ func (d *heldDevice) Pause(context.Context) error {
 	d.holds = append(d.holds, time.Now())
 	return nil
 }
+
 func (d *heldDevice) Resume(context.Context) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -271,6 +282,70 @@ func TestADeviceOutrunningItsReadIsHeldThenReleased(t *testing.T) {
 			t.Errorf("released at %v, want about 2m05s when the read was the high-water mark ahead again", released)
 		}
 	})
+}
+
+// A device is as far from being starved as the media it can fetch, which a delivery listing after it makes trails what is made.
+func TestADeviceIsHeldAndReleasedByWhatItCanFetchNotByWhatIsMade(t *testing.T) {
+	run := func(t *testing.T, published bool) (holds, releases []time.Duration) {
+		synctest.Test(t, func(t *testing.T) {
+			start := time.Now()
+			// The read stays half a minute ahead of the clock, and lists 18s less of it while it can.
+			producer := &pacedProducer{
+				done:  make(chan struct{}),
+				start: start,
+				made:  func(d time.Duration) time.Duration { return d + 30*time.Second },
+			}
+			listed := func() time.Duration {
+				switch d := time.Since(start); {
+				case d < time.Minute:
+					return d + 12*time.Second
+				case d < 2*time.Minute:
+					return time.Minute + 12*time.Second
+				default:
+					return time.Minute + 12*time.Second + 3*(d-2*time.Minute)
+				}
+			}
+			m := Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Holdable: true}
+			if published {
+				m.Published = listed
+			}
+			dev := &heldDevice{}
+			m.Audience = dev
+			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+			defer cancel()
+			go func() {
+				<-ctx.Done()
+				close(producer.done)
+			}()
+			if err := watchFixture(ctx, m, dev); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Watch = %v, want it still watching", err)
+			}
+			dev.mu.Lock()
+			defer dev.mu.Unlock()
+			for _, at := range dev.holds {
+				holds = append(holds, at.Sub(start))
+			}
+			for _, at := range dev.releases {
+				releases = append(releases, at.Sub(start))
+			}
+		})
+		return holds, releases
+	}
+	if holds, releases := run(t, false); len(holds) != 0 || len(releases) != 0 {
+		t.Errorf("a read half a minute ahead held the device at %v and released it at %v, want it left to play", holds, releases)
+	}
+	holds, releases := run(t, true)
+	if len(holds) != 1 || len(releases) != 1 {
+		t.Fatalf("held at %v and released at %v, want once each", holds, releases)
+	}
+	// What is listed freezes at 1:12 and the device is 5s from it at 1:07.
+	if holds[0] < time.Minute+6*time.Second || holds[0] > time.Minute+9*time.Second {
+		t.Errorf("held at %v, want about 1m07s, as the device came within the low-water mark of what it can fetch", holds[0])
+	}
+	// Listing at 3x from 2:00, what is listed is the high-water mark ahead of the device held at 1:07 some 5s on.
+	if releases[0] < 2*time.Minute+4*time.Second || releases[0] > 2*time.Minute+7*time.Second {
+		t.Errorf("released at %v, want about 2m05s, as what the device can fetch was the high-water mark ahead again", releases[0])
+	}
 }
 
 // A device held for the whole pause budget with the read still behind is starved.
@@ -904,4 +979,5 @@ type makingFor struct {
 }
 
 func (m makingFor) Progress() media.Progress { return m.making(time.Since(m.start)) }
-func (makingFor) Err() error                 { return nil }
+
+func (makingFor) Err() error { return nil }

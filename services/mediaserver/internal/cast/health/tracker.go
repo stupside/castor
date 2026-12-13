@@ -106,6 +106,9 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 			h.fill = h.Position.Seconds() / since.Seconds()
 		}
 	}
+	if p := t.m.Published; p != nil {
+		h.published, h.publishedKnown = p(), true
+	}
 	if h.paced() {
 		t.kept = now
 	}

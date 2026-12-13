@@ -37,6 +37,15 @@ type captionDelivery struct {
 	// master and captions are empty until the writer publishes its first fragment.
 	master, captions string
 	vtt              map[string]string
+	// published is how far into the media the playlist lists, on the transcript's clock.
+	published time.Duration
+}
+
+// reach is how far into the media a device can fetch: a fragment is listed once its captions settle, after it is made.
+func (c *captionDelivery) reach() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.published
 }
 
 func (c *captionDelivery) serve(w http.ResponseWriter, r *http.Request) bool {

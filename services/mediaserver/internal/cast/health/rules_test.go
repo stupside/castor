@@ -42,6 +42,18 @@ func TestVerdicts(t *testing.T) {
 		{"a silent producer while an unholdable device has media is not stalled", Playing, Vitals{Landed: 8 << 20, handed: 4 << 20, sinceGrowth: past, Position: 45 * time.Minute, played: 15 * time.Minute}, healthy},
 		{"a silent producer once an unholdable device played it out is stalled", Playing, Vitals{Landed: 8 << 20, handed: 4 << 20, sinceGrowth: past, Position: 15 * time.Minute, played: 16 * time.Minute}, Stalled},
 		{"a holdable device about to outrun its read is lean", Playing, Vitals{holdable: true, Landed: 8 << 20, handed: 4 << 20, Position: 10 * time.Minute, played: 10*time.Minute - lowWater + time.Second}, Lean},
+		{
+			"a read far ahead of a device that can fetch little of it is lean",
+			Playing,
+			Vitals{holdable: true, Landed: 8 << 20, handed: 4 << 20, Position: 10 * time.Minute, published: 10*time.Minute - 20*time.Second, publishedKnown: true, played: 10*time.Minute - 20*time.Second - lowWater + time.Second},
+			Lean,
+		},
+		{
+			"a read as far ahead of a device that can fetch all of it is healthy",
+			Playing,
+			Vitals{holdable: true, Landed: 8 << 20, handed: 4 << 20, Position: 10 * time.Minute, played: 10*time.Minute - 20*time.Second - lowWater + time.Second},
+			healthy,
+		},
 		{"the first reading of a read the device asked for again is not held, whatever it has made", Playing, Vitals{holdable: true, restarted: true, Landed: 8 << 20, handed: 4 << 20, Position: 10 * time.Minute, played: 10*time.Minute - lowWater + time.Second}, healthy},
 		{"a holdable device with the cushion ahead is healthy", Playing, Vitals{holdable: true, Landed: 8 << 20, handed: 4 << 20, Position: 10 * time.Minute, played: 9 * time.Minute}, healthy},
 		{"a holdable device that fetched nothing yet is not held", Playing, Vitals{holdable: true, Landed: 8 << 20, Position: 10 * time.Minute, played: 10 * time.Minute}, healthy},
@@ -91,11 +103,32 @@ func TestVerdicts(t *testing.T) {
 			return v
 		}(), healthy},
 		{"a cast that has run well with room above it is roomy", Playing, roomy(), Roomy},
-		{"a cast with no room above it is left as it is", Playing, func() Vitals { v := roomy(); v.room = false; return v }(), healthy},
-		{"a cast that has not run well long enough is not lifted", Playing, func() Vitals { v := roomy(); v.sinceChange = liftAfter - time.Second; return v }(), healthy},
-		{"a cast whose device took less than it played is not lifted", Playing, func() Vitals { v := roomy(); v.took = v.played - time.Second; return v }(), healthy},
-		{"a cast whose device keeps a thin buffer is lifted", Playing, func() Vitals { v := roomy(); v.took = v.played + time.Second; return v }(), Roomy},
-		{"a held device is released, not lifted", Playing, func() Vitals { v := roomy(); v.paused = true; v.sincePause = time.Second; return v }(), Replenished},
+		{"a cast with no room above it is left as it is", Playing, func() Vitals {
+			v := roomy()
+			v.room = false
+			return v
+		}(), healthy},
+		{"a cast that has not run well long enough is not lifted", Playing, func() Vitals {
+			v := roomy()
+			v.sinceChange = liftAfter - time.Second
+			return v
+		}(), healthy},
+		{"a cast whose device took less than it played is not lifted", Playing, func() Vitals {
+			v := roomy()
+			v.took = v.played - time.Second
+			return v
+		}(), healthy},
+		{"a cast whose device keeps a thin buffer is lifted", Playing, func() Vitals {
+			v := roomy()
+			v.took = v.played + time.Second
+			return v
+		}(), Roomy},
+		{"a held device is released, not lifted", Playing, func() Vitals {
+			v := roomy()
+			v.paused = true
+			v.sincePause = time.Second
+			return v
+		}(), Replenished},
 		{"an intake the span does not cover yet is no verdict", Playing, Vitals{holdable: true, Landed: 8 << 20, handed: 48_000_000, weight: 800_000, Position: 3 * time.Minute, played: 58 * time.Second, intake: 1}, healthy},
 		{"a device held longer than it played, past the crawl mark, is starved", Playing, Vitals{holdable: true, paused: true, Landed: 8 << 20, handed: 4 << 20, Position: 3 * time.Minute, played: crawlAfter, held: crawlAfter + time.Second, sincePause: time.Second}, Starved},
 		{"a device held longer than it played before the crawl mark is one outage, not a crawl", Playing, Vitals{holdable: true, paused: true, Landed: 8 << 20, handed: 4 << 20, Position: time.Minute, played: time.Minute, held: 70 * time.Second, sincePause: time.Second}, healthy},
@@ -192,14 +225,17 @@ type said struct {
 }
 
 func (s *said) Enabled(context.Context, slog.Level) bool { return true }
+
 func (s *said) Handle(_ context.Context, r slog.Record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.records = append(s.records, r)
 	return nil
 }
+
 func (s *said) WithAttrs([]slog.Attr) slog.Handler { return s }
-func (s *said) WithGroup(string) slog.Handler      { return s }
+
+func (s *said) WithGroup(string) slog.Handler { return s }
 
 func TestAReasonThatHoldsIsSaidOnceHoweverItsMeasurementMoves(t *testing.T) {
 	records := &said{}

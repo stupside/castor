@@ -218,8 +218,21 @@ func TestAWedgeIsBlamedOnTheEncoderMakingTheDeliveryWhenItWedged(t *testing.T) {
 func TestThePlayingWatchReadsTheDevicesPlayhead(t *testing.T) {
 	dev := &fakeDevice{}
 	read := feed{buffered: &buffered{reader: &pull{}}}
-	if m := playingMonitor(read, delivery{output: &adjustable{}}, nil, 6_000_000, 0, dev); m.Playhead != health.Playhead(dev) {
+	if m := playingMonitor(read, delivery{output: &adjustable{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, dev); m.Playhead != health.Playhead(dev) {
 		t.Errorf("monitored with playhead %v, want the device's", m.Playhead)
+	}
+}
+
+// The playing watch is told how far a device can fetch where the delivery lists after it makes, which is how a device is held before it reaches the end of what is listed.
+func TestThePlayingWatchIsToldHowFarTheDeliveryListsMedia(t *testing.T) {
+	read := feed{buffered: &buffered{reader: &pull{}}}
+	listing := &fakeMechanism{published: func() time.Duration { return 42 * time.Second }}
+	m := playingMonitor(read, delivery{output: &adjustable{}, sink: listing}, nil, 6_000_000, 0, &fakeDevice{})
+	if m.Published == nil || m.Published() != 42*time.Second {
+		t.Errorf("monitored without the delivery's listing, want its 42s")
+	}
+	if m := playingMonitor(read, delivery{output: &adjustable{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, &fakeDevice{}); m.Published != nil {
+		t.Error("monitored with a listing for a delivery that states none")
 	}
 }
 
@@ -227,7 +240,7 @@ func TestThePlayingWatchReadsTheDevicesPlayhead(t *testing.T) {
 func TestThePlayingWatchStartsFromTheRateTheDeliveryIsMadeAt(t *testing.T) {
 	lighter := &adjustable{ceiling: 3_000_000}
 	read := feed{buffered: &buffered{reader: &pull{}}}
-	if m := playingMonitor(read, delivery{output: lighter, rate: lighter}, nil, 6_000_000, 0, &fakeDevice{}); m.Asked != 3_000_000 {
+	if m := playingMonitor(read, delivery{output: lighter, rate: lighter, sink: &fakeMechanism{}}, nil, 6_000_000, 0, &fakeDevice{}); m.Asked != 3_000_000 {
 		t.Errorf("asked %s, want the 3 Mbit/s the delivery is made at", m.Asked)
 	}
 }

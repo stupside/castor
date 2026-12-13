@@ -19,6 +19,7 @@ import (
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
+	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
 	"github.com/stupside/castor/services/mediaserver/internal/testhttp"
 )
 
@@ -110,6 +111,27 @@ func TestTheAudienceIsTheFragmentsTheDeviceFetched(t *testing.T) {
 			t.Errorf("the stream began at %v, want its start", audience.Began())
 		}
 	})
+}
+
+// A playlist ffmpeg writes lists as it makes, so a device can fetch all that is made; the one castor writes lists after the captions settle.
+func TestOnlyThePlaylistCastorWritesStatesHowFarADeviceCanFetch(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		captions *output.Captions
+		states   bool
+	}{
+		{"ffmpeg's own playlist", nil, false},
+		{"castor's captioned playlist", &output.Captions{Cues: &subtitle.Cues{}}, true},
+	} {
+		srv, err := newSegments(output.Opening{}, t.TempDir(), tt.captions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stated := srv.Artifact().Published != nil; stated != tt.states {
+			t.Errorf("%s: states how far a device can fetch = %t, want %t", tt.name, stated, tt.states)
+		}
+		_ = srv.Close()
+	}
 }
 
 // The grace is seeded at open, so a device coming late for the tail segments still has its window.
@@ -309,7 +331,8 @@ func (l *lanListener) Addr() net.Addr { return l.addr }
 
 type lanAddr string
 
-func (lanAddr) Network() string  { return "lan" }
+func (lanAddr) Network() string { return "lan" }
+
 func (a lanAddr) String() string { return string(a) }
 
 func TestProducerCancellationKeepsPublishedSegmentsAvailable(t *testing.T) {
