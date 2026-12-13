@@ -36,8 +36,10 @@ type Origin struct {
 	// It is unset for files.
 	LiveSince time.Time
 
-	mu       sync.Mutex
-	requests []Request
+	mu         sync.Mutex
+	requests   []Request
+	published  Published
+	firstMedia time.Time
 }
 
 // Requests returns every fetch so far, in arrival order.
@@ -95,7 +97,7 @@ func Start(t *testing.T, ffmpeg string, s Stream, behaviours []Behaviour) *Origi
 		handler = b.Wrap(handler, published)
 	}
 
-	o := &Origin{Stream: s}
+	o := &Origin{Stream: s, published: published}
 	if initial > 0 {
 		o.LiveSince = published.Since.Add(-initial)
 	}
@@ -105,16 +107,33 @@ func Start(t *testing.T, ffmpeg string, s Stream, behaviours []Behaviour) *Origi
 	return o
 }
 
+// LiveEdgeAt caps a late handoff at the first successful media fetch.
+// A relay may have read the entire stream before handing it to the device.
+func (o *Origin) LiveEdgeAt(handoff time.Time) time.Duration {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.firstMedia.IsZero() && o.firstMedia.Before(handoff) {
+		handoff = o.firstMedia
+	}
+	return handoff.Sub(o.LiveSince)
+}
+
 // record reserves the trace entry on arrival, then fills completion separately.
 func (o *Origin) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		o.mu.Lock()
+		arrived := time.Now()
 		index := len(o.requests)
 		o.requests = append(o.requests, Request{Path: r.URL.Path, UserAgent: r.UserAgent(), Referer: r.Referer()})
 		o.mu.Unlock()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		defer func() {
 			o.mu.Lock()
+			if !o.LiveSince.IsZero() && r.Method == http.MethodGet && rec.status/100 == 2 && o.published.IsSegment(r) {
+				if o.firstMedia.IsZero() || arrived.Before(o.firstMedia) {
+					o.firstMedia = arrived
+				}
+			}
 			o.requests[index].Status = rec.status
 			o.requests[index].Completed = time.Now()
 			o.mu.Unlock()

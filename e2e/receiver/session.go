@@ -437,7 +437,16 @@ func (s *Session) measure(tape string) (Measured, bool) {
 		return Measured{}, false
 	}
 	if s.setup.Live && !s.setup.Viewer.WillStop() {
-		played.Source, err = timecode.Read(s.ctx, s.setup.Tools.FFmpeg, tape)
+		ctx, cancel := context.WithTimeout(s.ctx, 2*time.Minute)
+		defer cancel()
+		if played.AudioPackets > 0 {
+			played.AudioEnd, _, err = packetTimes(ctx, s.setup.Tools.FFprobe, tape, "a:0")
+			if err != nil {
+				s.Problem("measuring live audio: %v", err)
+				return Measured{}, false
+			}
+		}
+		played.Source, err = timecode.Read(ctx, s.setup.Tools.FFmpeg, tape)
 		if err != nil {
 			s.Problem("reading the live recording: %v", err)
 			return Measured{}, false

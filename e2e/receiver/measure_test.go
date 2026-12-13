@@ -23,7 +23,7 @@ func TestSilentToolFailureCannotCertifyTheTape(t *testing.T) {
 		}
 	})
 	t.Run("picture times", func(t *testing.T) {
-		if _, err := longestFreeze(t.Context(), failed, "tape"); err == nil {
+		if _, _, err := packetTimes(t.Context(), failed, "tape", "v:0"); err == nil {
 			t.Fatal("an unsuccessful probe certified uninterrupted playback")
 		}
 	})

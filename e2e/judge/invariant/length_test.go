@@ -40,3 +40,28 @@ func TestLiveJoinDoesNotExcuseLostMedia(t *testing.T) {
 		})
 	}
 }
+
+func TestFullVideoCannotMaskTruncatedLiveAudio(t *testing.T) {
+	begin := time.Unix(100, 0)
+	e := judge.Evidence{
+		Origin: &origin.Origin{Stream: origin.Stream{Seconds: 20}, LiveSince: begin},
+		Viewer: receiver.ToTheEnd{},
+		Received: receiver.Received{
+			HandedAt: begin.Add(4 * time.Second),
+			Played: receiver.Measured{
+				Source:       timecode.Span{Last: 19750 * time.Millisecond},
+				Duration:     20 * time.Second,
+				VideoEnd:     22 * time.Second,
+				AudioPackets: 900,
+				AudioEnd:     21 * time.Second,
+			},
+		},
+	}
+	if got := (PlayedOut{}).Judge(e); len(got) != 1 {
+		t.Fatalf("missing second of audio, got %v", got)
+	}
+	e.Received.Played.AudioEnd += time.Second
+	if got := (PlayedOut{}).Judge(e); len(got) != 0 {
+		t.Errorf("complete audio: %v", got)
+	}
+}

@@ -45,6 +45,9 @@ type Measured struct {
 	// VideoStart and AudioStart are each track's first timestamp; their gap is how far out of sync playback opens.
 	VideoStart time.Duration
 	AudioStart time.Duration
+	// Compare packet ends directly. A container duration may include the starting offset.
+	VideoEnd time.Duration
+	AudioEnd time.Duration
 	// DecodeErrors is what a full decode of the tape complained about.
 	DecodeErrors []string
 	// LongestFreeze is the longest stretch between consecutive pictures, where a viewer sees the image stop.
@@ -120,7 +123,7 @@ func measure(ffmpeg, ffprobe, tape string) (Measured, error) {
 	if m.Tallest, m.Last, err = keyframeHeights(ctx, ffprobe, tape); err != nil {
 		return Measured{}, err
 	}
-	if m.LongestFreeze, err = longestFreeze(ctx, ffprobe, tape); err != nil {
+	if m.VideoEnd, m.LongestFreeze, err = packetTimes(ctx, ffprobe, tape, "v:0"); err != nil {
 		return Measured{}, err
 	}
 	m.DecodeErrors, m.Combed = decode(ctx, ffmpeg, tape, m.VideoPackets > 0)
@@ -141,29 +144,44 @@ func keyframeHeights(ctx context.Context, ffprobe, tape string) (tallest, last i
 	return tallest, last, nil
 }
 
-// longestFreeze walks the pictures in the order they were written, keeping the widest step forward past every one before it.
-func longestFreeze(ctx context.Context, ffprobe, tape string) (time.Duration, error) {
-	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-select_streams", "v:0",
-		"-show_entries", "packet=pts_time", "-of", "csv=p=0", tape).Output()
+// packetTimes walks one track in mux order. B-frames can arrive out of
+// order, so only a new high timestamp advances the presentation clock.
+func packetTimes(ctx context.Context, ffprobe, tape, track string) (end, longest time.Duration, err error) {
+	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-select_streams", track,
+		"-show_entries", "packet=pts_time,duration_time", "-of", "json", tape).Output()
 	if err != nil {
-		return 0, fmt.Errorf("reading the tape's picture times: %w", err)
+		return 0, 0, fmt.Errorf("reading %s packet times: %w", track, err)
 	}
-	var longest, reached time.Duration
+	var report struct {
+		Packets []struct {
+			Start    string `json:"pts_time"`
+			Duration string `json:"duration_time"`
+		} `json:"packets"`
+	}
+	if err := json.Unmarshal(out, &report); err != nil {
+		return 0, 0, err
+	}
+
+	var reached time.Duration
 	started := false
-	for f := range strings.FieldsSeq(string(out)) {
-		if f = strings.TrimSuffix(f, ","); f == "N/A" {
+	for _, packet := range report.Packets {
+		if packet.Start == "" || packet.Start == "N/A" {
 			continue
 		}
-		at := seconds(f)
+		at := seconds(packet.Start)
 		switch {
-		// A clock that jumps back is a new run of timestamps, not a picture shown twice.
 		case !started || at < reached-time.Second:
+			// A clock reset starts a new run.
 			reached, started = at, true
 		case at > reached:
-			longest, reached = max(longest, at-reached), at
+			longest = max(longest, at-reached)
+			reached = at
+		default:
+			continue
 		}
+		end = at + seconds(packet.Duration)
 	}
-	return longest, nil
+	return end, longest, nil
 }
 
 // decode plays the whole tape through ffmpeg, keeping what it complains about and whether idet sees combing.

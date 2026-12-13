@@ -27,9 +27,12 @@ func (PlayedOut) Judge(e judge.Evidence) []string {
 		// Check startup separately. A slow handoff can move the join point,
 		// but it never excuses loss or replay after the first picture.
 		start = p.Source.First
-		edge := e.Received.HandedAt.Sub(e.Origin.LiveSince)
+		edge := e.Origin.LiveEdgeAt(e.Received.HandedAt)
 		if start >= duration || start > edge+judge.DurationSlack {
-			failures = append(failures, fmt.Sprintf("live playback started at %v, edge at handoff %v, duration %v", start, edge, duration))
+			failures = append(failures, fmt.Sprintf("live playback started at %v, edge at join %v, duration %v", start, edge, duration))
+		}
+		if p.AudioPackets > 0 && p.VideoEnd-p.AudioEnd > freezeSlack {
+			failures = append(failures, fmt.Sprintf("live audio ended at %v, video ends at %v", p.AudioEnd, p.VideoEnd))
 		}
 		if p.Source.MaxStep > freezeSlack {
 			failures = append(failures, fmt.Sprintf("live picture sequence jumped by %v", p.Source.MaxStep))

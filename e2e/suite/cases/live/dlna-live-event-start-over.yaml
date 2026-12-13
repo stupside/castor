@@ -16,3 +16,4 @@ receiver:
         audio: {aac: 2}
 expect:
   delivery: served
+  frames: complete
