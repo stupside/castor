@@ -55,8 +55,6 @@ type Plan interface {
 	Format() container.Format
 	EncoderFormat() container.Format
 	Pace(burning bool) fetch.Pace
-	// Splices is whether encoders can take over one after another in what it serves.
-	Splices() bool
 	Reserve(dir string) (func() error, error)
 	Prepare(Opening, string) (Prepared, error)
 }
@@ -141,7 +139,6 @@ func (f Factory) Selections(caps media.Capabilities, captions *Captions, live bo
 
 // Artifact is what a delivery hands the device, which the watch that opens it waits on.
 type Artifact struct {
-	Published func() time.Duration
 	// Path names the local artifact for probing without issuing receiver requests.
 	Path string
 	// Subject names it in a log line and in a fault ("the stream output", "the HLS playlist").
@@ -150,14 +147,18 @@ type Artifact struct {
 	// Landed is the artifact's size once a device can start on it, zero until then.
 	Landed func() (int64, error)
 
+	// Published is how far into the media a device can fetch, nil where it can fetch all that is made.
+	Published func() time.Duration
+
 	Grace time.Duration
 }
 
 // Opening is everything a delivery mechanism is opened with.
 type Opening struct {
-	Live    bool
-	Format  container.Format
-	Headers map[string]string
+	Live     bool
+	Format   container.Format
+	Headers  map[string]string
+	Sidecars []media.Caption
 
 	// IdleGrace is how long an idle device is waited for before the delivery counts as done.
 	IdleGrace time.Duration

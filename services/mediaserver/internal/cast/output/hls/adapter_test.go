@@ -14,6 +14,9 @@ func TestRollingOutputsNeverOutrunReceiverPlayback(t *testing.T) {
 		if !ok {
 			t.Fatal("supported envelope refused")
 		}
+		if plan.Format().Cuts != nil {
+			t.Fatal("rolling output offered to join encoder streams")
+		}
 		for _, burn := range []bool{false, true} {
 			pace := plan.Pace(burn)
 			if pace.Realtime != 1 || pace.Catchup > 1 {

@@ -107,7 +107,7 @@ func (s *preparation) produce(work string, f feed, opts encodePlan, burn burnRen
 		IdleGrace:     idleGrace,
 		WriteDeadline: writeDeadline,
 	}
-	splices := f.buffered != nil && f.buffered.reader.index != nil && burn == nil && opts.delivery.Plan.Splices()
+	splices := f.buffered != nil && f.buffered.reader.index != nil && burn == nil && opts.delivery.Plan.Format().Cuts != nil
 	var rungs *ladder
 	// Another rung carries the read on from its clock, so only a read keeping the source's clock gets one.
 	if splices && f.buffered.reader.timeline {

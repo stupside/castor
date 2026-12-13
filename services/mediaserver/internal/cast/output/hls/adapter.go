@@ -49,7 +49,9 @@ func format() container.Format {
 		}, Output: "stream.m3u8"},
 	}
 }
+
 func (hlsPlan) Format() container.Format { return format() }
+
 func (p hlsPlan) EncoderFormat() container.Format {
 	if p.captions == nil {
 		return p.Format()
@@ -61,8 +63,6 @@ func (p hlsPlan) EncoderFormat() container.Format {
 	return f
 }
 
-func (hlsPlan) Splices() bool { return false }
-
 func (p hlsPlan) Pace(burn bool) fetch.Pace {
 	// Every rolling rendition stays at receiver speed, including burn-in.
 	if p.captions != nil || burn {
@@ -70,7 +70,9 @@ func (p hlsPlan) Pace(burn bool) fetch.Pace {
 	}
 	return fetch.Pace{Realtime: 1, Burst: CaptionSegmentDuration * captionWindowSegments}
 }
+
 func (hlsPlan) Reserve(dir string) (func() error, error) { return Reserve(dir) }
+
 func (p hlsPlan) Prepare(o output.Opening, dir string) (output.Prepared, error) {
 	o.Format = p.Format()
 	srv, err := newSegments(o, dir, p.captions)
