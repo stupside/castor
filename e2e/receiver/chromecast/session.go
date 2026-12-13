@@ -39,49 +39,57 @@ type request struct {
 	MediaSessionID int `json:"mediaSessionId"`
 }
 
-// handlers answer each namespace#type a sender sends; the reply goes back under the request's id.
-func (c *castSession) handlers() map[string]func(msg *pb.CastMessage, req request) map[string]any {
-	return map[string]func(*pb.CastMessage, request) map[string]any{
-		"urn:x-cast:com.google.cast.tp.heartbeat#PING": func(*pb.CastMessage, request) map[string]any {
+// reply dispatches by namespace because receiver and media commands share names.
+func (c *castSession) reply(msg *pb.CastMessage, req request) map[string]any {
+	switch msg.GetNamespace() {
+	case "urn:x-cast:com.google.cast.tp.heartbeat":
+		if req.Type == "PING" {
 			return map[string]any{"type": "PONG"}
-		},
-		nsReceiver + "#LAUNCH": func(*pb.CastMessage, request) map[string]any {
+		}
+	case nsReceiver:
+		switch req.Type {
+		case "LAUNCH":
 			c.launched = true
-			return c.receiverStatus()
-		},
-		nsReceiver + "#GET_STATUS": func(*pb.CastMessage, request) map[string]any { return c.receiverStatus() },
-		nsReceiver + "#STOP": func(*pb.CastMessage, request) map[string]any {
+		case "STOP":
 			c.session.Stop()
 			c.launched = false
-			return c.receiverStatus()
-		},
-		nsMedia + "#STOP": func(*pb.CastMessage, request) map[string]any {
+		case "GET_STATUS":
+		default:
+			return nil
+		}
+		return c.receiverStatus()
+	case nsMedia:
+		switch req.Type {
+		case "STOP":
 			c.session.Stop()
 			return c.mediaStatus(c.content, "IDLE", "CANCELLED")
-		},
-		nsMedia + "#GET_STATUS": func(*pb.CastMessage, request) map[string]any {
+		case "GET_STATUS":
 			if c.content == "" {
 				return map[string]any{"type": "MEDIA_STATUS", "status": []any{}}
 			}
 			return c.status()
-		},
-		nsMedia + "#LOAD": func(msg *pb.CastMessage, req request) map[string]any {
-			content, sender := req.Media.ContentID, msg.GetSourceId()
-			// The receiver plays one hand-off, so it refuses another as it refuses a stream it cannot fetch.
-			if c.cors.refuses(c.session.Context(), content, req.Media.ContentType) || !c.session.Hand(content, req.Media.ContentType) {
-				c.send(mediaTransportID, sender, nsMedia, c.mediaStatus(content, "IDLE", "ERROR"))
-				return map[string]any{"type": "LOAD_FAILED"}
-			}
-			c.content = content
-			for _, track := range req.Media.Tracks {
-				c.fetchCaption(track.ContentID)
-			}
-			c.session.Go(func() { c.report(sender, content) })
-			return c.mediaStatus(content, "BUFFERING", "")
-		},
-		nsMedia + "#PAUSE": func(_ *pb.CastMessage, req request) map[string]any { return c.transport(req, true) },
-		nsMedia + "#PLAY":  func(_ *pb.CastMessage, req request) map[string]any { return c.transport(req, false) },
+		case "LOAD":
+			return c.load(msg.GetSourceId(), req)
+		case "PAUSE", "PLAY":
+			return c.transport(req, req.Type == "PAUSE")
+		}
 	}
+	return nil
+}
+
+func (c *castSession) load(sender string, req request) map[string]any {
+	content := req.Media.ContentID
+	if c.cors.refuses(c.session.Context(), content, req.Media.ContentType) || !c.session.Hand(content, req.Media.ContentType) {
+		c.send(mediaTransportID, sender, nsMedia, c.mediaStatus(content, "IDLE", "ERROR"))
+		return map[string]any{"type": "LOAD_FAILED"}
+	}
+
+	c.content = content
+	for _, track := range req.Media.Tracks {
+		c.fetchCaption(track.ContentID)
+	}
+	c.session.Go(func() { c.report(sender, content) })
+	return c.mediaStatus(content, "BUFFERING", "")
 }
 
 // transport pauses or resumes the media session, answering with the state it is now in.
@@ -108,7 +116,6 @@ func (c *castSession) status() map[string]any {
 }
 
 func (c *castSession) serve() {
-	handlers := c.handlers()
 	for {
 		var length uint32
 		if err := binary.Read(c.conn, binary.BigEndian, &length); err != nil {
@@ -129,11 +136,10 @@ func (c *castSession) serve() {
 			continue
 		}
 		// Connection-namespace CONNECT/CLOSE need no answer.
-		handle, ok := handlers[msg.GetNamespace()+"#"+req.Type]
-		if !ok {
+		reply := c.reply(&msg, req)
+		if reply == nil {
 			continue
 		}
-		reply := handle(&msg, req)
 		reply["requestId"] = req.RequestID
 		c.send(msg.GetDestinationId(), msg.GetSourceId(), msg.GetNamespace(), reply)
 	}

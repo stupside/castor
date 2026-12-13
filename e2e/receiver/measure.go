@@ -66,23 +66,26 @@ type streamFacts struct {
 	} `json:"side_data_list"`
 }
 
-// takers fold each stream into the measurement: the tallest picture, as a device's player settles on it, and the first sound.
-var takers = map[string]func(m *Measured, s streamFacts){
-	"video": func(m *Measured, s streamFacts) {
+// include keeps the tallest picture and the first sound track on the tape.
+func (m *Measured) include(s streamFacts) {
+	switch s.Type {
+	case "video":
 		if m.Video != "" && s.Height <= m.Height {
 			return
 		}
-		m.Video, m.Width, m.Height, m.Depth, m.Chroma = s.Codec, s.Width, s.Height, depth(s), chroma(s.PixFmt)
-		m.Level, m.FieldOrder, m.Transfer, m.Rotation = s.Level, s.FieldOrder, s.Transfer, rotation(s)
+		m.Video, m.Width, m.Height = s.Codec, s.Width, s.Height
+		m.Depth, m.Chroma = depth(s), chroma(s.PixFmt)
+		m.Level, m.FieldOrder = s.Level, s.FieldOrder
+		m.Transfer, m.Rotation = s.Transfer, rotation(s)
 		m.VideoPackets, m.VideoStart = atoi(s.Packets), seconds(s.StartTime)
-	},
-	"audio": func(m *Measured, s streamFacts) {
+
+	case "audio":
 		if m.Audio != "" {
 			return
 		}
 		m.Audio, m.Channels, m.SampleRate = s.Codec, s.Channels, atoi(s.SampleRate)
 		m.AudioPackets, m.AudioStart = atoi(s.Packets), seconds(s.StartTime)
-	},
+	}
 }
 
 // measure counts packets rather than trusting headers, since a stream header survives a muxer that dropped every packet.
@@ -104,12 +107,12 @@ func measure(ffmpeg, ffprobe, tape string) (Measured, error) {
 	if err := json.Unmarshal(out, &report); err != nil {
 		return Measured{}, err
 	}
+
 	m := Measured{Duration: seconds(report.Format.Duration)}
 	for _, s := range report.Streams {
-		if take, ok := takers[s.Type]; ok {
-			take(&m, s)
-		}
+		m.include(s)
 	}
+
 	if m.Tallest, m.Last, err = keyframeHeights(ctx, ffprobe, tape); err != nil {
 		return Measured{}, err
 	}
