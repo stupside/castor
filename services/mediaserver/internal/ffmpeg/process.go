@@ -254,7 +254,7 @@ func (p *Process) exitStatus() (status int, signaled bool) {
 	ws, ok := state.Sys().(syscall.WaitStatus)
 	if !ok || !ws.Signaled() {
 		// Windows has no signals: its kill is exit code 1, told from a failure only by castor having sent it.
-		if runtime.GOOS == "windows" && p.stopped.Load() {
+		if runtime.GOOS == "windows" && p.stopped.Load() && state.ExitCode() == 1 {
 			return noExitStatus, false
 		}
 		return state.ExitCode(), false
