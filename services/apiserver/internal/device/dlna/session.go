@@ -55,8 +55,8 @@ func (s *session) name() string {
 var _ device.Device = (*session)(nil)
 
 const (
-	transportLockedRetries = 5
-	transportLockedDelay   = 300 * time.Millisecond
+	transportLockedAttempts = 5
+	transportLockedDelay    = 300 * time.Millisecond
 )
 
 // Play hands over one video resource, announcing the caption to show beside it when there is one.
@@ -77,13 +77,11 @@ func (s *session) Play(ctx context.Context, playback device.Playback) error {
 		CurrentURI         string
 		CurrentURIMetaData string
 	}{"0", playback.URL.String(), metadata}
-	set := func() error {
-		return retryTransportLocked(ctx, func() error { return s.action(ctx, "SetAVTransportURI", setURI) })
-	}
-	err = set()
+	set := func() error { return s.action(ctx, "SetAVTransportURI", setURI) }
+	err = retryTransportLocked(ctx, set)
 	// A renderer may refuse a new stream while paused, so it is stopped first.
 	if upnpError(err, transitionUnavailable) && s.stop(ctx) == nil {
-		err = set()
+		err = retryTransportLocked(ctx, set)
 	}
 	if err != nil {
 		return fmt.Errorf("setting transport URI: %w", err)
@@ -94,23 +92,7 @@ func (s *session) Play(ctx context.Context, playback device.Playback) error {
 	}
 	s.played.Store(&handed{uri: playback.URL.String(), before: before})
 
-	play := &struct {
-		InstanceID string
-		Speed      string
-	}{"0", "1"}
-	if err := retryTransportLocked(ctx, func() error {
-		return s.action(ctx, "Play", play)
-	}); err != nil {
-		// A renderer may start playing without acknowledging Play before its deadline.
-		// Do not tear down that stream, or resend Play, if its state confirms the handover.
-		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-			if s.playingStream(ctx, playback.URL) {
-				slog.InfoContext(ctx, "device confirmed playback after Play timed out", "device", s.name())
-				return nil
-			}
-			// A cancel during the confirmation is seen only here.
-			err = errors.Join(err, context.Cause(ctx))
-		}
+	if err := s.startPlayback(ctx, playback.URL); err != nil {
 		return fmt.Errorf("starting playback: %w", err)
 	}
 	return nil
@@ -120,12 +102,22 @@ func (s *session) Play(ctx context.Context, playback device.Playback) error {
 func (s *session) playingStream(ctx context.Context, streamURL *url.URL) bool {
 	ctx, cancel := context.WithTimeout(ctx, actionTimeout)
 	defer cancel()
-	info, err := s.transportInfo(ctx)
-	if err != nil || info.CurrentTransportState != statePlaying {
-		return false
-	}
+	state, err := s.playState(ctx, streamURL, false)
+	return err == nil && state == statePlaying
+}
+
+func (s *session) holdsURI(ctx context.Context, streamURL *url.URL) error {
 	uri, err := s.currentURI(ctx)
-	return err == nil && uri == streamURL.String() && ctx.Err() == nil
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	if uri != streamURL.String() {
+		return errors.New("renderer holds a different URI")
+	}
+	return nil
 }
 
 // currentURI is the stream the renderer holds now, whoever handed it.
@@ -157,7 +149,7 @@ func (s *session) Pause(ctx context.Context) error {
 }
 
 func (s *session) Resume(ctx context.Context) error {
-	if err := s.action(ctx, "Play", &struct{ InstanceID, Speed string }{"0", "1"}); err != nil {
+	if err := s.sendPlay(ctx); err != nil {
 		return fmt.Errorf("resuming playback: %w", err)
 	}
 	return nil
@@ -165,9 +157,12 @@ func (s *session) Resume(ctx context.Context) error {
 
 func retryTransportLocked(ctx context.Context, do func() error) error {
 	var err error
-	for attempt := range transportLockedRetries {
+	for attempt := 1; ; attempt++ {
+		if cause := context.Cause(ctx); cause != nil {
+			return errors.Join(err, cause)
+		}
 		err = do()
-		if !upnpError(err, transportLocked) {
+		if !upnpError(err, transportLocked) || attempt == transportLockedAttempts {
 			return err
 		}
 		slog.DebugContext(ctx, "transport locked, retrying action", "attempt", attempt+1)
@@ -177,7 +172,6 @@ func retryTransportLocked(ctx context.Context, do func() error) error {
 		case <-time.After(transportLockedDelay):
 		}
 	}
-	return err
 }
 
 // AVTransport error codes.
@@ -213,11 +207,12 @@ const idlePolls = 15
 type transportState string
 
 const (
-	statePlaying   transportState = "PLAYING"
-	statePaused    transportState = "PAUSED_PLAYBACK"
-	stateRecording transportState = "RECORDING"
-	stateStopped   transportState = "STOPPED"
-	stateNoMedia   transportState = "NO_MEDIA_PRESENT"
+	statePlaying       transportState = "PLAYING"
+	statePaused        transportState = "PAUSED_PLAYBACK"
+	stateRecording     transportState = "RECORDING"
+	stateStopped       transportState = "STOPPED"
+	stateTransitioning transportState = "TRANSITIONING"
+	stateNoMedia       transportState = "NO_MEDIA_PRESENT"
 )
 
 func (t transportState) active() bool {
