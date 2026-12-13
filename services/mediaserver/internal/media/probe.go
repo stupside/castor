@@ -137,3 +137,13 @@ func (r Reach) String() string {
 		return "unproven"
 	}
 }
+
+// DefaultAudioIndex is the first audio track marked as default, or track zero when none is marked.
+func DefaultAudioIndex(tracks []AudioTrack) int {
+	for i, track := range tracks {
+		if track.Default {
+			return i
+		}
+	}
+	return 0
+}

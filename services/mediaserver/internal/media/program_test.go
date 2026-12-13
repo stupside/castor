@@ -59,3 +59,34 @@ func TestProgramBindingsIncludeReplayHeaders(t *testing.T) {
 		t.Fatal("same URL with different replay headers was treated as the same measured input")
 	}
 }
+
+func TestSelfFetchableRequiresTheMeasuredDefaultAudio(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tracks []AudioTrack
+		index  int
+		want   bool
+	}{
+		{"unmeasured first track", nil, 0, true},
+		{"unmeasured later track", nil, 1, false},
+		{"no default", []AudioTrack{{}, {}}, 0, true},
+		{"first track overridden", []AudioTrack{{}, {Default: true}}, 0, false},
+		{"later default", []AudioTrack{{}, {Default: true}}, 1, true},
+		{"multiple defaults", []AudioTrack{{Default: true}, {Default: true}}, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := Program{
+				Inputs:     []Input{{ID: PrimaryInputID, URL: &url.URL{Scheme: "https", Host: "example.test"}}},
+				Tracks:     []TrackRef{{Input: PrimaryInputID, Kind: TrackAudio, Index: tc.index}},
+				ClockInput: PrimaryInputID,
+				EndPolicy:  EndAtLongest,
+			}
+			if tc.tracks != nil {
+				p.SetMeasurement(ProbeInfo{AudioTracks: tc.tracks})
+			}
+			if got := p.SelfFetchable(); got != tc.want {
+				t.Errorf("SelfFetchable() = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}

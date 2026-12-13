@@ -233,8 +233,17 @@ func (p Program) SelfFetchable() bool {
 	if p.NeedsTrackSelection {
 		return false
 	}
-	if slices.ContainsFunc(p.Tracks, func(track TrackRef) bool { return track.Index != 0 }) {
-		return false
+	for _, track := range p.Tracks {
+		// A receiver follows the container's default even when track zero was selected.
+		index := 0
+		if track.Kind == TrackAudio {
+			if info, measured := p.Measurement(); measured {
+				index = DefaultAudioIndex(info.AudioTracks)
+			}
+		}
+		if track.Index != index {
+			return false
+		}
 	}
 	input := p.Inputs[0]
 	return len(input.Headers) == 0 && !input.RequiresRelaxedInput
