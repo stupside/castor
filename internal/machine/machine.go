@@ -32,86 +32,109 @@ var ErrRefused = errors.New("refused")
 // Machine is a state machine whose every state and event is typed.
 type Machine[S, E Name] struct {
 	fsm    *fsm.FSM
-	states map[string]S
+	states labels[S]
+	events labels[E]
 	trace  *telemetry.MachineTrace
 }
 
-// New is the machine name, starting at initial and over at any of terminal, running after[e] once e is taken; it panics on a table that cannot mean what its author wrote.
-func New[S, E Name](name string, initial S, terminal []S, edges []Edge[S, E], after map[E]func(context.Context)) *Machine[S, E] {
-	m := &Machine[S, E]{states: map[string]S{}}
-	events := map[string]E{}
-	spellEvent := func(e E) string {
-		if known, ok := events[e.String()]; ok && known != e {
-			panic(fmt.Sprintf("machine %s: two events are spelled %q", name, e))
-		}
-		events[e.String()] = e
-		return e.String()
+// labels keeps the engine's string identifiers in one-to-one correspondence
+// with the typed values supplied by the caller.
+type labels[T Name] map[string]T
+
+func (l labels[T]) register(machine, kind string, value T) string {
+	label := value.String()
+	if previous, ok := l[label]; ok && previous != value {
+		panic(fmt.Sprintf("machine %s: two %s are spelled %q", machine, kind, label))
 	}
-	m.spell(name, initial)
+	l[label] = value
+	return label
+}
+
+func (l labels[T]) contains(value T) bool {
+	known, ok := l[value.String()]
+	return ok && known == value
+}
+
+// New builds a machine and rejects ambiguous or unreachable transitions.
+func New[S, E Name](
+	name string,
+	initial S,
+	terminal []S,
+	edges []Edge[S, E],
+	after map[E]func(context.Context),
+) *Machine[S, E] {
+	m := &Machine[S, E]{states: make(labels[S]), events: make(labels[E])}
+	m.states.register(name, "states", initial)
 	ends := make([]string, len(terminal))
 	for i, s := range terminal {
-		ends[i] = m.spell(name, s)
+		ends[i] = m.states.register(name, "states", s)
 	}
-	taken := map[string]bool{}
+
+	type transition struct {
+		from S
+		on   E
+	}
+
+	taken := make(map[transition]bool, len(edges))
 	moves := make(fsm.Events, len(edges))
 	for i, edge := range edges {
-		on := spellEvent(edge.On)
+		on := m.events.register(name, "events", edge.On)
 		from := make([]string, len(edge.From))
 		for j, s := range edge.From {
-			from[j] = m.spell(name, s)
+			from[j] = m.states.register(name, "states", s)
 			if slices.Contains(ends, from[j]) {
 				panic(fmt.Sprintf("machine %s: %s leaves the terminal state %s", name, on, from[j]))
 			}
-			if taken[on+"\x00"+from[j]] {
+
+			key := transition{from: s, on: edge.On}
+			if taken[key] {
 				panic(fmt.Sprintf("machine %s: %s is taken twice from %s", name, on, from[j]))
 			}
-			taken[on+"\x00"+from[j]] = true
+			taken[key] = true
 		}
-		moves[i] = fsm.EventDesc{Name: on, Src: from, Dst: m.spell(name, edge.To)}
+		moves[i] = fsm.EventDesc{Name: on, Src: from, Dst: m.states.register(name, "states", edge.To)}
 	}
-	m.requireReached(name, initial.String(), edges)
+
+	m.requireReached(name, initial, edges)
+
 	m.trace = telemetry.Track(name, ends...)
-	callbacks := fsm.Callbacks{"after_event": func(ctx context.Context, e *fsm.Event) { m.trace.Moved(ctx, e.Event, e.Src, e.Dst) }}
+	callbacks := fsm.Callbacks{
+		"after_event": func(ctx context.Context, e *fsm.Event) {
+			m.trace.Moved(ctx, e.Event, e.Src, e.Dst)
+		},
+	}
 	for e, run := range after {
-		if _, ok := events[e.String()]; !ok {
+		if !m.events.contains(e) {
 			// The engine would drop it without a word.
 			panic(fmt.Sprintf("machine %s: no edge takes %s, so nothing would run after it", name, e))
 		}
 		callbacks["after_"+e.String()] = func(ctx context.Context, _ *fsm.Event) { run(ctx) }
 	}
+
 	m.fsm = fsm.NewFSM(initial.String(), moves, callbacks)
 	return m
 }
 
-// spell records s under its spelling, the one a state keeps for as long as the machine lives.
-func (m *Machine[S, E]) spell(name string, s S) string {
-	if known, ok := m.states[s.String()]; ok && known != s {
-		panic(fmt.Sprintf("machine %s: two states are spelled %q", name, s))
-	}
-	m.states[s.String()] = s
-	return s.String()
-}
-
 // requireReached panics on a state some edge or terminal list names that no chain of events reaches from the initial state.
-func (m *Machine[S, E]) requireReached(name, initial string, edges []Edge[S, E]) {
-	reached := map[string]bool{initial: true}
+func (m *Machine[S, E]) requireReached(name string, initial S, edges []Edge[S, E]) {
+	reached := map[S]bool{initial: true}
 	for grew := true; grew; {
 		grew = false
 		for _, edge := range edges {
-			if reached[edge.To.String()] {
+			if reached[edge.To] {
 				continue
 			}
 			for _, from := range edge.From {
-				if reached[from.String()] {
-					reached[edge.To.String()] = true
+				if reached[from] {
+					reached[edge.To] = true
 					grew = true
 					break
 				}
 			}
 		}
 	}
-	for spelled := range m.states {
-		if !reached[spelled] {
+	for spelled, state := range m.states {
+		if !reached[state] {
 			panic(fmt.Sprintf("machine %s: no event reaches the state %s", name, spelled))
 		}
 	}
@@ -119,6 +142,10 @@ func (m *Machine[S, E]) requireReached(name, initial string, edges []Edge[S, E])
 
 // Fire takes e: staying put is no error, a state that does not take e is ErrRefused, and cancellation never aborts a move.
 func (m *Machine[S, E]) Fire(ctx context.Context, e E) error {
+	if !m.events.contains(e) {
+		return fmt.Errorf("%s in %s: %w", e, m.State(), ErrRefused)
+	}
+
 	err := m.fsm.Event(context.WithoutCancel(ctx), e.String())
 	if stayed, ok := errors.AsType[fsm.NoTransitionError](err); ok {
 		return stayed.Err
@@ -151,8 +178,8 @@ func (m *Machine[S, E]) FireOrFail(ctx context.Context, e, fail E) error {
 	return err
 }
 
-func (m *Machine[S, E]) Is(s S) bool  { return m.fsm.Is(s.String()) }
-func (m *Machine[S, E]) Can(e E) bool { return m.fsm.Can(e.String()) }
+func (m *Machine[S, E]) Is(s S) bool  { return m.State() == s }
+func (m *Machine[S, E]) Can(e E) bool { return m.events.contains(e) && m.fsm.Can(e.String()) }
 func (m *Machine[S, E]) State() S     { return m.states[m.fsm.Current()] }
 
 // End ends the trace of a machine its owner is done with before any terminal state.

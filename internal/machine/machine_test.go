@@ -186,3 +186,21 @@ func TestFireOrFailStopsTheMachineItsNormalWayWhereTheEventIsRefused(t *testing.
 		t.Errorf("starting a job = %v, want nothing wrong", err)
 	}
 }
+
+func TestEventWithSameLabelCannotTriggerAnotherTransition(t *testing.T) {
+	edges := []machine.Edge[doorState, alike]{{On: 0, From: []doorState{closed}, To: open}}
+	m := machine.New("door", closed, nil, edges, nil)
+	if m.Can(1) {
+		t.Error("unregistered event advertised as available")
+	}
+	if err := m.Fire(t.Context(), 1); !errors.Is(err, machine.ErrRefused) || !m.Is(closed) {
+		t.Errorf("unregistered event moved door to %v, error %v", m.State(), err)
+	}
+
+	defer func() {
+		if recover() == nil {
+			t.Error("registered a callback for an unregistered event")
+		}
+	}()
+	machine.New("door", closed, nil, edges, map[alike]func(context.Context){1: func(context.Context) {}})
+}
