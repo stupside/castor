@@ -1,4 +1,4 @@
-package execute
+package output_test
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -45,7 +46,7 @@ type mechanism struct {
 // opened builds a sink the way a cast does, for the format named.
 func opened(t *testing.T, contentType string) (*testSink, *io.PipeWriter) {
 	t.Helper()
-	selected, err := testOutputs().Select(chromecastLike(contentType), nil, false)
+	selected, err := outputtest.Factory().Select(outputtest.ChromecastLike(contentType), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,14 +85,14 @@ func relayed(t *testing.T) (*testSink, *io.PipeWriter) {
 		sp.CloseWrite(err)
 	}()
 	t.Cleanup(func() { _ = pw.Close(); <-drained })
-	selected, err := testOutputs().Select(chromecastLike(media.MPEGTS), nil, false)
+	selected, err := outputtest.Factory().Select(outputtest.ChromecastLike(media.MPEGTS), nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sink := selected.Plan.(output.Relayer).ServeSpool(output.Opening{
 		Format: encoding.SpoolFormat, IdleGrace: 50 * time.Millisecond, WriteDeadline: 300 * time.Millisecond,
 	}, sp)
-	pub, err := (loopback{}).Publish(t.Context(), sink.Handler())
+	pub, err := (outputtest.Loopback{}).Publish(t.Context(), sink.Handler())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +232,7 @@ func (s *testSink) Settled() error                 { return s.Output.Settled(mad
 func (s *testSink) Close() error                   { return s.close() }
 func publishOutputFixture(t *testing.T, prepared output.Prepared, reader io.ReadCloser) *testSink {
 	t.Helper()
-	pub, err := (loopback{}).Publish(t.Context(), prepared.Output.Handler())
+	pub, err := (outputtest.Loopback{}).Publish(t.Context(), prepared.Output.Handler())
 	if err != nil {
 		t.Fatal(err)
 	}
