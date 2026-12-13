@@ -32,11 +32,15 @@ func (s shape) Identity() source.Identity {
 	}
 	return source.Identity{ContentType: media.HLS}
 }
-func (shape) Recognize(string) bool  { return false }
+
+func (shape) Recognize(string) bool { return false }
+
 func (shape) InputArgs(int) []string { return nil }
+
 func (s shape) Timeline(source.Client, media.Input, media.TrackKind) timeline.Reading {
 	return timeline.Reading{Source: s.timeline, Decoder: timeline.IdentityDecoder{}, DirectFallback: s.directFallback}
 }
+
 func (shape) Resolve(context.Context, source.Env, source.Subject) (source.Resolution, error) {
 	return source.Resolution{}, nil
 }
@@ -113,6 +117,7 @@ type closingOrigin struct {
 func (o *closingOrigin) Window(context.Context) (timeline.Window, error) {
 	return timeline.Window{Segments: []timeline.Segment{{URI: "https://origin.example/0.ts", Duration: time.Second}}, Closed: true}, nil
 }
+
 func (o *closingOrigin) Read(ctx context.Context, _ string, _ timeline.Range) (io.ReadCloser, error) {
 	close(o.started)
 	<-ctx.Done()
@@ -177,6 +182,7 @@ func (o *closingWindow) Window(ctx context.Context) (timeline.Window, error) {
 	<-o.release
 	return timeline.Window{}, context.Cause(ctx)
 }
+
 func TestServerCloseJoinsPlaylistHandler(t *testing.T) {
 	origin := &closingWindow{closingOrigin{started: make(chan struct{}), cancelled: make(chan struct{}), release: make(chan struct{})}}
 	server := serving(t, origin, nil)
@@ -284,6 +290,11 @@ func TestInspectionCancellationJoinsOriginBeforeReturning(t *testing.T) {
 				resp, err := http.DefaultClient.Do(req)
 				if err == nil {
 					_ = resp.Body.Close()
+				}
+				// The loopback response can beat cancellation to the inspector. Make
+				// that outcome deterministic while still exercising the origin join.
+				if ctx.Err() != nil {
+					err = nil
 				}
 				return media.ProbeInfo{}, media.ReachUnproven, err
 			})
