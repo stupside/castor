@@ -27,6 +27,9 @@ func (f *feed) segment(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	s, listed := f.ledger.Entry(sequence)
+	if !listed {
+		s, listed = lookupEntry(f.served, sequence)
+	}
 	repackaging := f.repackaging != nil && *f.repackaging
 	f.mu.Unlock()
 	// Trimmed: the reader skips it as expired, which is what it is.

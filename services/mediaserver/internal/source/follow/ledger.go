@@ -160,12 +160,16 @@ func (l *ledger) rebase(w timeline.Window) *timeline.Start {
 
 // Entry is the retained segment published under sequence; sequences run unbroken, so it is found by position.
 func (l *ledger) Entry(sequence int64) (timeline.Segment, bool) {
-	if len(l.entries) == 0 {
+	return lookupEntry(l.entries, sequence)
+}
+
+func lookupEntry(entries []entry, sequence int64) (timeline.Segment, bool) {
+	if len(entries) == 0 {
 		return timeline.Segment{}, false
 	}
-	i := sequence - l.entries[0].sequence
-	if i < 0 || i >= int64(len(l.entries)) {
+	i := sequence - entries[0].sequence
+	if i < 0 || i >= int64(len(entries)) {
 		return timeline.Segment{}, false
 	}
-	return l.entries[i].Segment, true
+	return entries[i].Segment, true
 }

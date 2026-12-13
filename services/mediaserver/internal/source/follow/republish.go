@@ -30,6 +30,9 @@ func (r Republisher) Republish(parent context.Context, program media.Program) (m
 	if err != nil {
 		return media.Program{}, nil, err
 	}
+	for _, feed := range reading.feeds {
+		feed.work.Go(feed.follow)
+	}
 	return reading.program, reading.close, nil
 }
 

@@ -15,7 +15,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/source/timeline"
 )
 
-// feed is one source's ledger, merged each time its playlist is asked for; castor reads every resource it lists.
+// feed is one source's ledger, following publication independently of reader requests.
 type feed struct {
 	name      string
 	source    timeline.Source
@@ -24,11 +24,15 @@ type feed struct {
 
 	// refreshing serialises origin reads, so a slow reload never holds up a segment the reader asks for meanwhile.
 	refreshing sync.Mutex
+	nextRead   time.Time
+	requested  chan struct{}
 
 	mu        sync.Mutex
 	unwrapped media.SegmentEncodings
 	ledger    ledger
 	current   playlistResult
+	// Keep the last served window addressable while the origin moves on.
+	served []entry
 	// repackaging is decided once, before the first render, since a playlist cannot take back a MAP it has named.
 	repackaging *bool
 	carriage    map[timeline.Map]bool
@@ -57,19 +61,85 @@ type playlistResult struct {
 
 // newFeed follows source under name; repackage, when set, serves fMP4 as MPEG-TS.
 func newFeed(ctx context.Context, name string, reading timeline.Reading, repackage Repackage) *feed {
-	return &feed{name: name, source: reading.Source, decoder: reading.Decoder, repackage: repackage, carriage: map[timeline.Map]bool{}, slots: map[int64]*slot{}, reached: -1, life: ctx}
+	return &feed{
+		name:      name,
+		source:    reading.Source,
+		decoder:   reading.Decoder,
+		repackage: repackage,
+		requested: make(chan struct{}, 1),
+		carriage:  make(map[timeline.Map]bool),
+		slots:     make(map[int64]*slot),
+		reached:   -1,
+		life:      ctx,
+	}
 }
 
 // refresh reads and merges one window, returning its published result before another reload can replace it.
 func (f *feed) refresh(ctx context.Context) (playlistResult, error) {
 	f.refreshing.Lock()
 	defer f.refreshing.Unlock()
-	f.mu.Lock()
-	closed := f.ledger.Closed()
-	f.mu.Unlock()
-	if closed {
+
+	// Reuse a fresh sample instead of requesting the same window twice.
+	sampled := f.served != nil && f.current.err == nil && time.Now().Before(f.nextRead)
+	if f.ledger.Closed() && f.served == nil {
 		return f.result(), nil
 	}
+	if !sampled && !f.ledger.Closed() {
+		if err := f.readWindow(ctx, false); err != nil {
+			return f.result(), err
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.current = playlistResult{body: f.ledger.Render(f.view)}
+	f.served = nil
+	f.pruneResources()
+	return f.current, nil
+}
+
+// follow observes short-lived windows even while the reader is busy with
+// earlier segments. Only playback needs this, never a one-off inspection.
+func (f *feed) follow() {
+	// Stay idle until the first reader request. A new request can change
+	// the segment cadence, so recalculate the deadline even while waiting.
+	var due <-chan time.Time
+	for {
+		select {
+		case <-f.life.Done():
+			return
+		case <-f.requested:
+		case <-due:
+		}
+
+		f.refreshing.Lock()
+		if f.life.Err() == nil && !f.ledger.Closed() && f.current.err == nil && !time.Now().Before(f.nextRead) {
+			_ = f.readWindow(f.life, true)
+		}
+		if f.ledger.Closed() || f.life.Err() != nil {
+			f.refreshing.Unlock()
+			return
+		}
+
+		// Only a reader request may retry an explicit refusal.
+		due = nil
+		if f.current.err == nil {
+			due = time.After(time.Until(f.nextRead))
+		}
+		f.refreshing.Unlock()
+	}
+}
+
+// readWindow is serialized by refreshing. Sample twice per segment so a
+// reset cannot hide the previous window between two ordinary reader polls.
+func (f *feed) readWindow(ctx context.Context, background bool) error {
+	defer func() {
+		last, ok := f.ledger.last()
+		delay := time.Second
+		if ok && last.Duration > 0 {
+			delay = max(250*time.Millisecond, last.Duration/2)
+		}
+		f.nextRead = time.Now().Add(delay)
+	}()
 	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	w, err := f.source.Window(ctx)
@@ -82,18 +152,22 @@ func (f *feed) refresh(ctx context.Context) (playlistResult, error) {
 			f.current = playlistResult{err: err}
 			f.mu.Unlock()
 		}
-		return f.result(), err
+		return err
 	}
 	f.mu.Lock()
+	if background && f.served == nil {
+		f.served = append([]entry{}, f.ledger.entries...)
+	}
 	merged := f.ledger.Merge(w)
-	f.current = playlistResult{body: f.ledger.Render(f.view)}
-	f.pruneResources()
+	if background && f.reached >= 0 {
+		f.pump()
+	}
 	f.mu.Unlock()
 	if merged.Restarts > 0 || merged.Gaps > 0 {
 		slog.WarnContext(ctx, "the origin's timeline broke; castor marked a seam and carried on",
 			"input", f.name, "restarts", merged.Restarts, "gaps", merged.Gaps)
 	}
-	return f.result(), nil
+	return nil
 }
 
 // startTries is how often a feed's first window is asked for: an origin's passing failure must not cost the link.
@@ -182,6 +256,11 @@ func (f *feed) view(s timeline.Segment, sequence int64) timeline.Segment {
 
 func (f *feed) playlist(w http.ResponseWriter, r *http.Request) {
 	result, err := f.refresh(r.Context())
+	select {
+	case f.requested <- struct{}{}:
+	default:
+	}
+
 	switch {
 	case result.err != nil:
 		http.Error(w, result.err.Error(), refusal(result.err))

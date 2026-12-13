@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -128,6 +129,179 @@ func TestAFeedStartsThroughAPassingFailureButNotARefusal(t *testing.T) {
 		gone := &scripted{replies: []reply{{err: &timeline.Failure{Status: http.StatusGone, Err: errors.New("expired")}}, {window: listed("a", 0, 3)}}}
 		if err := testFeed(t.Context(), "primary", gone, nil).start(); err == nil || gone.asked != 1 {
 			t.Errorf("start = %v after %d reads, want the origin's 410 at once", err, gone.asked)
+		}
+	})
+}
+
+// A reset removes the final pre-reset segment from the origin before a
+// reader busy decoding its previous playlist has asked for another one.
+type resettingOrigin struct {
+	scripted
+	began time.Time
+}
+
+func (o *resettingOrigin) Window(context.Context) (timeline.Window, error) {
+	switch elapsed := time.Since(o.began); {
+	case elapsed < time.Second:
+		return listed("old", 0, 5), nil
+	case elapsed < 2*time.Second:
+		return listed("old", 1, 6), nil
+	default:
+		w := listed("new", 0, 0)
+		w.Closed = true
+		return w, nil
+	}
+}
+
+func TestFollowKeepsTheLastSegmentBeforeAnEncoderReset(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		f := testFeed(ctx, "live", &resettingOrigin{began: time.Now()}, nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+
+		f.requested <- struct{}{}
+		f.work.Go(f.follow)
+		time.Sleep(2500 * time.Millisecond)
+		if _, err := f.refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		f.wait()
+
+		last, ok := f.ledger.Entry(6)
+		if !ok || !strings.HasSuffix(last.URI, "old006.ts") || !f.ledger.Closed() || f.ledger.next != 8 {
+			t.Fatalf("last segment %q, next %d, closed %t", last.URI, f.ledger.next, f.ledger.Closed())
+		}
+	})
+}
+
+func TestFollowDoesNotRetryARefusalWithoutAReader(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		refused := &timeline.Failure{Status: http.StatusForbidden, Err: errors.New("expired")}
+		source := &scripted{replies: []reply{
+			{window: listed("a", 0, 3)},
+			{err: refused},
+			{window: listed("a", 1, 4)},
+		}}
+		f := testFeed(ctx, "live", source, nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		f.requested <- struct{}{}
+		f.work.Go(f.follow)
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		if source.asked != 2 || !errors.Is(f.result().err, refused) {
+			t.Fatalf("reads %d, refusal %v", source.asked, f.result().err)
+		}
+		if result, err := f.refresh(ctx); err != nil || result.err != nil {
+			t.Fatalf("reader failed to recover: %v, %v", err, result.err)
+		}
+		cancel()
+		f.wait()
+	})
+}
+
+func TestFollowJoinsPendingReloadOnShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		o := &closingWindow{closingOrigin{
+			started: make(chan struct{}), cancelled: make(chan struct{}), release: make(chan struct{}),
+		}}
+		f := testFeed(ctx, "live", o, nil)
+		f.requested <- struct{}{}
+		f.work.Go(f.follow)
+		<-o.started
+		cancel()
+		<-o.cancelled
+		done := make(chan struct{})
+		go func() {
+			f.wait()
+			close(done)
+		}()
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Error("shutdown returned before origin cleanup")
+		default:
+		}
+		close(o.release)
+		<-done
+	})
+}
+
+func TestSamplingPreservesOnlyTheLastServedWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		source := &stored{
+			window: listed("a", 0, 0),
+			resources: map[string][]byte{
+				"https://origin.example/a000.ts": []byte("first"),
+				"https://origin.example/a001.ts": []byte("second"),
+			},
+		}
+		f := testFeed(ctx, "live", source, nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		source.window = listed("a", 1, 1)
+		source.window.Closed = true
+		f.requested <- struct{}{}
+		f.work.Go(f.follow)
+		f.wait()
+
+		getFirst := func() *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodGet, "/live/0", nil)
+			r.SetPathValue("sequence", "0")
+			w := httptest.NewRecorder()
+			f.segment(w, r)
+			return w
+		}
+		if w := getFirst(); w.Code != http.StatusOK || w.Body.String() != "first" {
+			t.Fatalf("previously served segment: %d %q", w.Code, w.Body)
+		}
+		if result, err := f.refresh(ctx); err != nil || !strings.Contains(string(result.body), "live/1") {
+			t.Fatalf("new window: %q, %v", result.body, err)
+		}
+		if w := getFirst(); w.Code != http.StatusNotFound {
+			t.Errorf("expired segment: %d", w.Code)
+		}
+		cancel()
+		f.wait()
+	})
+}
+
+func TestReaderShortensTheSamplingInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first := listed("a", 0, 0)
+		first.Segments[0].Duration = 10 * time.Second
+		source := &scripted{replies: []reply{
+			{window: first},
+			{window: listed("a", 1, 1)},
+			{window: listed("a", 2, 2)},
+		}}
+		f := testFeed(ctx, "live", source, nil)
+		request := func() {
+			f.playlist(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+		}
+		request()
+		f.work.Go(f.follow)
+		time.Sleep(100 * time.Millisecond)
+		request()
+		time.Sleep(600 * time.Millisecond)
+		cancel()
+		f.wait()
+		if source.asked != 3 {
+			t.Fatalf("got %d reads, want a sample before the short segment disappears", source.asked)
 		}
 	})
 }
