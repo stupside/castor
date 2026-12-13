@@ -23,10 +23,9 @@ import (
 
 func TestEveryCaseCastsWhatItsReceiverCanPlay(t *testing.T) {
 	tools := findTools(t)
-	files, err := filepath.Glob("cases/*.yaml")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no cases found in cases/ (%v)", err)
-	}
+	files := caseFiles(t)
+	castor := buildCastor(t)
+
 	for _, file := range files {
 		t.Run(strings.TrimSuffix(filepath.Base(file), ".yaml"), func(t *testing.T) {
 			t.Parallel()
@@ -43,7 +42,7 @@ func TestEveryCaseCastsWhatItsReceiverCanPlay(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s: %v", file, err)
 					}
-					cast(t, tools, p, layout)
+					cast(t, castor, tools, p, layout)
 				})
 			}
 		})
@@ -61,7 +60,7 @@ const (
 var casting = semaphore.NewWeighted(int64(max(1, runtime.NumCPU()/2)))
 
 // cast runs one case under one layout and judges what the receiver played.
-func cast(t *testing.T, tools receiver.Tools, p plan, layout topology) {
+func cast(t *testing.T, castor binary, tools receiver.Tools, p plan, layout topology) {
 	if err := casting.Acquire(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +76,8 @@ func cast(t *testing.T, tools receiver.Tools, p plan, layout topology) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
-	out, castErr := layout.Cast(t, ctx, p.carrier, doc, invocation.Args)
+	launch := layout.Launch(t, installation{binary: castor, carrier: p.carrier}, doc)
+	out, castErr := castor.Cast(ctx, launch, invocation.Args)
 	// Read now: waiting on the receiver below can outlast the deadline castor itself met.
 	exited, killed := time.Now(), ctx.Err() != nil
 	t.Cleanup(func() {

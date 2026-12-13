@@ -12,8 +12,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/stupside/castor/e2e/settings"
 )
 
 const (
@@ -51,15 +49,12 @@ type server struct {
 }
 
 // start runs `castor <command>` under doc, stops it when the test ends, and logs its output if the test failed.
-func start(t *testing.T, carrier settings.Carrier, doc map[string]any, command string) *server {
+func (i installation) start(t *testing.T, doc map[string]any, command string) *server {
 	t.Helper()
-	launch, err := carrier.Carry(t, doc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	launch := i.launch(t, doc)
 	s := &server{name: command, exited: make(chan struct{})}
 	// Not the test's context: a server is interrupted first, at cleanup, so its casts let go of their devices.
-	cmd := castor.command(context.Background(), launch, []string{command}, &s.out)
+	cmd := i.command(context.Background(), launch, []string{command}, &s.out)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

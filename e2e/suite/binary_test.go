@@ -3,8 +3,6 @@ package suite
 import (
 	"bytes"
 	"context"
-	"flag"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -50,29 +48,14 @@ func (b binary) command(ctx context.Context, launch settings.Launch, args []stri
 	return cmd
 }
 
-// castor is the binary TestMain builds, the same main package a user runs.
-var castor binary
-
-func TestMain(m *testing.M) {
-	flag.Parse()
-	if testing.Short() {
-		os.Exit(m.Run())
+// buildCastor builds one binary for the real casts. Its directory lives until
+// the parent test and all parallel topology subtests have finished.
+func buildCastor(t *testing.T) binary {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "castor")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", path, "github.com/stupside/castor/cmd/castor")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building castor: %v\n%s", err, out)
 	}
-	dir, err := os.MkdirTemp("", "castor-e2e")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	bin := filepath.Join(dir, "castor")
-	build := exec.Command("go", "build", "-o", bin, "github.com/stupside/castor/cmd/castor")
-	build.Stdout, build.Stderr = os.Stderr, os.Stderr
-	if err := build.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "building castor: %v\n", err)
-		os.RemoveAll(dir)
-		os.Exit(1)
-	}
-	castor = binary(bin)
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
+	return binary(path)
 }
