@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/compose"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
@@ -30,18 +32,18 @@ func captionedAttempt(t *testing.T, caps media.Capabilities, languages []string)
 	published := []source.Caption{{URL: &url.URL{Scheme: "http", Host: "origin.test", Path: "/subs/en.vtt"}, Language: "en", Name: "English"}}
 	client := textPages{"/subs/en.vtt": "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhello\n"}
 	s := testPreparation(t.Context(),
-		Cast{Outputs: testOutputs(), Device: &fakeDevice{caps: caps}, Publisher: loopback{}, Captions: &Captions{Languages: languages, Client: client}},
+		Cast{Outputs: outputtest.Factory(), Device: &fakeDevice{caps: caps}, Publisher: outputtest.Loopback{}, Captions: &Captions{Languages: languages, Client: client}},
 		recovery.Attempt{
 			Program:   media.Program{Inputs: []media.Input{{ID: media.PrimaryInputID, URL: &url.URL{Scheme: "http", Host: "origin.test", Path: "/v.m3u8"}}}},
 			Rendition: source.Rendition{Captions: published},
 		})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	return s
 }
 
 func TestTheSourcesCaptionIsServedToADeviceThatShowsThem(t *testing.T) {
 	s := captionedAttempt(t, media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionSRT}}}}, []string{"en"})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	s.caption = s.fetchCaption()
 	shown := s.shownCaptions()
 	if len(shown) != 1 || shown[0].Format != media.CaptionSRT || !shown[0].Default {
@@ -74,13 +76,13 @@ func TestNoCaptionIsShownWhenTheDeviceTakesNoneOrTheLanguageIsAbsent(t *testing.
 
 func TestTheSourcesCaptionsReplaceTheTranscription(t *testing.T) {
 	s := captionedAttempt(t, media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionVTT}}}}, []string{"en"})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	s.subtitles = func(context.Context) Transcript {
 		t.Error("transcription started beside the source's own captions")
 		return nil
 	}
 	s.caption = s.fetchCaption()
-	if burn := s.transcription(t.Context(), facts{}, media.Program{}); burn != nil {
+	if burn := s.transcription(t.Context(), inspection.Facts{}, media.Program{}); burn != nil {
 		t.Errorf("burn = %v, want none", burn)
 	}
 }
@@ -94,7 +96,7 @@ func TestBrokenPreferredCaptionTriesTheNextLanguage(t *testing.T) {
 		"/subs/en.vtt": "broken captions",
 		"/subs/fr.vtt": "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nbonjour\n",
 	}
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	s.caption = s.fetchCaption()
 	shown := s.shownCaptions()
 	if len(shown) != 1 || shown[0].Language != "fr" {
@@ -103,7 +105,7 @@ func TestBrokenPreferredCaptionTriesTheNextLanguage(t *testing.T) {
 }
 
 func TestUnusableSourceCaptionsSelectTheTranscriptionPipeline(t *testing.T) {
-	s := captionedAttempt(t, chromecastLike(media.MP4), []string{"en"})
+	s := captionedAttempt(t, outputtest.ChromecastLike(media.MP4), []string{"en"})
 	s.attempt.Program = programFromStream(t, handoffStream())
 	s.subtitles = func(context.Context) Transcript { return nil }
 	if got := s.compose(); got != compose.ReadOnce {
@@ -117,7 +119,7 @@ func TestUnusableSourceCaptionsSelectTheTranscriptionPipeline(t *testing.T) {
 }
 
 func TestRequestedSubtitlesWithoutPublishedTracksNeedPCM(t *testing.T) {
-	s := captionedAttempt(t, chromecastLike(media.MP4), []string{"en"})
+	s := captionedAttempt(t, outputtest.ChromecastLike(media.MP4), []string{"en"})
 	s.attempt.Program = programFromStream(t, handoffStream())
 	s.attempt.Rendition.Captions = nil
 	s.subtitles = func(context.Context) Transcript { return nil }
@@ -133,7 +135,7 @@ func TestRequestedSubtitlesWithoutPublishedTracksNeedPCM(t *testing.T) {
 }
 
 func TestSourceSidecarPinsCompatiblePlaybackEnvelopes(t *testing.T) {
-	caps := chromecastLike(media.MP4)
+	caps := outputtest.ChromecastLike(media.MP4)
 	// The direct source uses MP4, but only the HLS envelope accepts WebVTT.
 	caps.Formats[0].Captions = nil
 	hls := caps.Formats[0]
@@ -142,7 +144,7 @@ func TestSourceSidecarPinsCompatiblePlaybackEnvelopes(t *testing.T) {
 	caps.Formats = append(caps.Formats, hls)
 	s := captionedAttempt(t, caps, []string{"en"})
 	s.attempt.Program = programFromStream(t, handoffStream())
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	if got := s.compose(); got != compose.Handoff {
 		t.Fatalf("uncaptioned control = %s, want handoff", got)
 	}

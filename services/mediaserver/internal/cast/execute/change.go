@@ -1,11 +1,13 @@
 package execute
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
+	"sync"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
@@ -64,7 +66,13 @@ func (sp stageSpec) begin(ctx, life context.Context, from *pull, offset func() i
 }
 
 // moveTo starts reading rung from a little before the next cut of the read being left, so that it has the keyframe to meet it at.
-func (sp stageSpec) moveTo(ctx, life context.Context, from *pull, offset func() int64, rung source.Rendition, ceiling media.Bitrate) (*change, error) {
+func (sp stageSpec) moveTo(
+	ctx, life context.Context,
+	from *pull,
+	offset func() int64,
+	rung source.Rendition,
+	ceiling media.Bitrate,
+) (*change, error) {
 	select {
 	case <-from.Done():
 		return nil, errors.New("the read is complete")
@@ -90,7 +98,12 @@ func (sp stageSpec) moveTo(ctx, life context.Context, from *pull, offset func() 
 }
 
 // arrive waits for the rung's first keyframe and plans the encode over what it carries.
-func (sp stageSpec) arrive(ctx, life context.Context, from, to *pull, rung source.Rendition, ceiling media.Bitrate) (*change, error) {
+func (sp stageSpec) arrive(
+	ctx, life context.Context,
+	from, to *pull,
+	rung source.Rendition,
+	ceiling media.Bitrate,
+) (*change, error) {
 	waiting, cancel := context.WithTimeout(ctx, cutWait)
 	_, err := to.index.Wait(waiting, 0)
 	cancel()
@@ -126,7 +139,7 @@ func (c *change) cut(ctx context.Context, offset int64) (splice.Cut, *stage, err
 			// The rung is cut in at the picture, but not at the sound the one it replaces has already given the device.
 			var skip splice.Trimmer
 			if next, ok := c.from.index.SoundAfter(old.Offset); ok {
-				skip = spoolFraming().Trimmer(meet.Tables, next)
+				skip = encoding.SpoolFormat.Cuts.Trimmer(meet.Tables, next)
 			}
 			st, err := cutStage(ctx, c.life, c.to, c.spec, c.opts, meet, skip)
 			return old, st, err
@@ -166,4 +179,36 @@ func (c *change) abandon() {
 	if c.moved() {
 		c.to.stop()
 	}
+}
+
+const (
+	// firstWarmth is how long an encoder is thought to take to make its first byte before one has been seen.
+	firstWarmth = 2 * time.Second
+
+	// cutAttempts is how many cuts, each taken further on, a change tries before it gives up.
+	cutAttempts = 4
+)
+
+// warmth is how long this delivery's encoders took to make their first byte, which is how far ahead of the one running a cut must be taken.
+type warmth struct {
+	mu   sync.Mutex
+	took time.Duration
+}
+
+func (w *warmth) note(d time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.took = max(d, (w.took+d)/2)
+}
+
+// margin is how far past the running encoder a cut goes: a new encoder's warm-up, four times more after each miss.
+func (w *warmth) margin(src *pull, attempt int) int64 {
+	w.mu.Lock()
+	took := cmp.Or(w.took, firstWarmth)
+	w.mu.Unlock()
+	rate := int64(leadFloor / 2)
+	if made := src.Progress(); made.Position > 0 && made.Bytes > 0 {
+		rate = int64(float64(made.Bytes) / made.Position.Seconds())
+	}
+	return max(cutMargin, int64(took.Seconds()*1.5*float64(rate))) << (2 * attempt)
 }

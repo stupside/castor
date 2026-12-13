@@ -16,9 +16,7 @@ import (
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/fetch"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
-	hlsoutput "github.com/stupside/castor/services/mediaserver/internal/cast/output/hls"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output/progressive"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder/software"
@@ -28,7 +26,6 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 	"github.com/stupside/castor/services/mediaserver/internal/source/dash"
 	"github.com/stupside/castor/services/mediaserver/internal/source/hls"
-	"github.com/stupside/castor/services/mediaserver/internal/testhttp"
 )
 
 // fakeDevice plays what it is handed, kept in handed; if drain is set, it fetches the served stream and keeps it in served.
@@ -60,35 +57,11 @@ func finished(t *testing.T) *ffmpeg.Process {
 	return proc
 }
 
-// loopback serves deliveries where these tests' devices reach them.
-type loopback struct{}
-
-func (loopback) Publish(ctx context.Context, h http.Handler) (output.Publication, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return nil, err
-	}
-	return testhttp.Publish(ctx, smallSends{ln}, h), nil
-}
-
-// socketBuffer keeps kernel buffering small, so handed bytes match what the device read on any OS.
-const socketBuffer = 64 << 10
-
-type smallSends struct{ net.Listener }
-
-func (l smallSends) Accept() (net.Conn, error) {
-	c, err := l.Listener.Accept()
-	if tc, ok := c.(*net.TCPConn); ok {
-		_ = tc.SetWriteBuffer(socketBuffer)
-	}
-	return c, err
-}
-
-// reader is a device client whose socket holds no more than socketBuffer.
+// reader is a device client whose socket holds no more than outputtest.SocketBuffer.
 var reader = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 	c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 	if tc, ok := c.(*net.TCPConn); ok {
-		_ = tc.SetReadBuffer(socketBuffer)
+		_ = tc.SetReadBuffer(outputtest.SocketBuffer)
 	}
 	return c, err
 }}}
@@ -127,25 +100,6 @@ func (d *fakeDevice) AwaitEnd(ctx context.Context) error {
 }
 
 func (d *fakeDevice) Capabilities() media.Capabilities { return d.caps }
-
-func chromecastLike(accepts ...string) media.Capabilities {
-	caps := media.Capabilities{SelfFetch: true}
-	for _, contentType := range accepts {
-		transport := media.TransportMP4
-		switch contentType {
-		case media.HLS:
-			transport = media.TransportHLS
-		case media.MPEGTS:
-			transport = media.TransportMPEGTS
-		case media.MKV:
-			transport = media.TransportMKV
-		case media.WebM:
-			transport = media.TransportWebM
-		}
-		caps.Formats = append(caps.Formats, media.FormatSupport{Transport: transport, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}})
-	}
-	return caps
-}
 
 func dlnaLike() media.Capabilities {
 	return media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMPEGTS, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}
@@ -271,15 +225,15 @@ var formats = source.Formats{hls.Format{}, dash.Format{}}
 // realCast is a cast on dev over the real ffmpeg tools, served where these tests' devices reach it.
 func realCast(dev Device, ffmpegPath, ffprobePath string) Cast {
 	return Cast{
-		Outputs:    testOutputs(),
+		Outputs:    outputtest.Factory(),
 		FFmpegPath: ffmpegPath,
 		Binary:     ffmpeg.Inspect(ffmpegPath),
-		Encoders:   encoder.Best(ffmpegPath, nil, software.Family{Preset: software.Veryfast}),
+		Encoders:   encoder.NewPool(ffmpegPath, nil, software.Family{Preset: software.Veryfast}),
 		Probes:     probe.FFprobe(ffprobePath),
 		Timelines:  direct{},
 		InputArgs:  formats.InputArgs,
 		Device:     dev,
-		Publisher:  loopback{},
+		Publisher:  outputtest.Loopback{},
 		MaxHeight:  1080,
 	}
 }
@@ -374,7 +328,6 @@ func programFromStream(t *testing.T, stream *source.Stream) media.Program {
 	return program
 }
 
-func (*fakeDevice) Pause(context.Context) error  { return nil }
-func (*fakeDevice) Resume(context.Context) error { return nil }
+func (*fakeDevice) Pause(context.Context) error { return nil }
 
-func testOutputs() output.Factory { return output.Factory{progressive.Adapter{}, hlsoutput.Adapter{}} }
+func (*fakeDevice) Resume(context.Context) error { return nil }

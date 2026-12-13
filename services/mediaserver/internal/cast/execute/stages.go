@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
@@ -39,14 +40,14 @@ type stage struct {
 	src  *pull
 	opts encoding.EncodeOptions
 	// made is the encoder's raw output; out buffers it.
-	made *awaited
+	made *production.Output
 	out  *bufio.Reader
 	// passed is the bytes of its output the delivery took.
 	passed int64
 }
 
 func newStage(proc *ffmpeg.Process, in *splice.Cursor, src *pull, opts encoding.EncodeOptions) *stage {
-	made := &awaited{Reader: proc.Stdout}
+	made := &production.Output{Reader: proc.Stdout}
 	return &stage{proc: proc, in: in, src: src, opts: opts, made: made, out: bufio.NewReaderSize(made, 64<<10)}
 }
 
@@ -64,9 +65,9 @@ func (f *stage) close() {
 
 // stageSpec is how a delivery makes its stages: what each is to do over a read for a ceiling on the rate, and how it is started on an input.
 type stageSpec struct {
-	plan  func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error)
-	probe func(src *pull) media.ProbeInfo
-	spawn func(opts encoding.EncodeOptions, in io.Reader) (*ffmpeg.Process, error)
+	plan    func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error)
+	probe   func(src *pull) media.ProbeInfo
+	encoder production.Encoder
 	// ladder moves the read between the source's rungs, nil where it has one.
 	ladder *ladder
 	warm   *warmth
@@ -77,6 +78,7 @@ type stages struct {
 	ctx    context.Context
 	reader *pull
 	spec   stageSpec
+	out    splice.Joiner
 	// from is where in the attempt's program the first encoder begins, which the chain's weight is counted from.
 	from   time.Duration
 	handed func() int64
@@ -104,10 +106,31 @@ type stages struct {
 }
 
 // startStages starts the chain at first, from where in the program it begins, writing what it makes through write.
-func startStages(parent context.Context, reader *pull, first *stage, from time.Duration, handed func() int64, spec stageSpec, write func(context.Context, io.Reader) error) *stages {
+func startStages(
+	parent context.Context,
+	reader *pull,
+	first *stage,
+	from time.Duration,
+	handed func() int64,
+	spec stageSpec,
+	write func(context.Context, io.Reader) error,
+) *stages {
 	ctx, cancel := context.WithCancel(parent)
-	f := &stages{ctx: ctx, reader: reader, spec: spec, from: from, handed: handed, cur: first, done: make(chan struct{}), taken: media.Trail{Span: takeSpan}}
-	f.stop = func() { cancel(); f.killAll() }
+	f := &stages{
+		ctx:    ctx,
+		reader: reader,
+		spec:   spec,
+		from:   from,
+		handed: handed,
+		cur:    first,
+		done:   make(chan struct{}),
+		taken:  media.Trail{Span: takeSpan},
+	}
+	f.out = first.opts.Format.Cuts.Joiner(first.out)
+	f.stop = func() {
+		cancel()
+		f.killAll()
+	}
 	stopped := context.AfterFunc(ctx, f.killAll)
 	go func() {
 		defer close(f.done)
@@ -145,7 +168,7 @@ func (f *stages) release() {
 func (f *stages) results() error {
 	var err error
 	for _, each := range f.all() {
-		err = errors.Join(err, encoderResult(f.ctx, each.proc, onHardware(each.opts.Video), true))
+		err = errors.Join(err, production.Result(f.ctx, each.proc, production.HardwareEncoder(each.opts.Video), true))
 	}
 	return err
 }
@@ -159,7 +182,7 @@ func (f *stages) Read(p []byte) (int, error) {
 		f.mu.Lock()
 		cur := f.cur
 		f.mu.Unlock()
-		n, err := cur.out.Read(p)
+		n, err := f.out.Read(p)
 		if n > 0 {
 			cur.passed += int64(n)
 			f.passed.Add(int64(n))
@@ -182,6 +205,7 @@ func (f *stages) advance() bool {
 	f.retired = append(f.retired, f.cur)
 	f.base += f.cur.passed
 	_ = f.cur.in.Close()
+	f.out.Next(f.next.out)
 	f.cur, f.next = f.next, nil
 	return true
 }
@@ -218,7 +242,14 @@ func (f *stages) Switch(ctx context.Context, ceiling media.Bitrate) (int64, erro
 				f.discard(superseded)
 			}
 			change.done()
-			slog.InfoContext(ctx, "the delivery is cut to a new encoder", append([]any{"at", cut.PTS.Round(time.Millisecond), "offset", cut.Offset, "ceiling", ceiling.String()}, change.attrs()...)...)
+			slog.InfoContext(ctx, "the delivery is cut to a new encoder", append([]any{
+				"at",
+				cut.PTS.Round(time.Millisecond),
+				"offset",
+				cut.Offset,
+				"ceiling",
+				ceiling.String(),
+			}, change.attrs()...)...)
 			return 0, nil
 		}
 		f.discard(next)
@@ -270,12 +301,19 @@ func (f *stages) cutIn(cur *stage, at int64, next *stage) (superseded *stage, st
 }
 
 // cutStage starts an encoder on src's buffer from cut, less what skip drops, and waits for its first byte; life ends it, ctx the wait.
-func cutStage(ctx, life context.Context, src *pull, spec stageSpec, opts encoding.EncodeOptions, cut splice.Cut, skip splice.Trimmer) (*stage, error) {
+func cutStage(
+	ctx, life context.Context,
+	src *pull,
+	spec stageSpec,
+	opts encoding.EncodeOptions,
+	cut splice.Cut,
+	skip splice.Trimmer,
+) (*stage, error) {
 	in, err := splice.Open(life, src.spool, cut.Offset, cut.Tables, skip)
 	if err != nil {
 		return nil, fmt.Errorf("reading the buffer from the cut: %w", err)
 	}
-	proc, err := spec.spawn(opts, in)
+	proc, err := spec.encoder.Start(life, opts, in, nil)
 	if err != nil {
 		_ = in.Close()
 		return nil, err
@@ -283,15 +321,18 @@ func cutStage(ctx, life context.Context, src *pull, spec stageSpec, opts encodin
 	next := newStage(proc, in, src, opts)
 	began := time.Now()
 	made := make(chan error, 1)
-	go func() { _, err := next.out.Peek(1); made <- err }()
+	go func() {
+		_, err := next.out.Peek(1)
+		made <- err
+	}()
 	select {
 	case err := <-made:
 		if err != nil {
 			next.kill()
-			failed := encoderResult(life, proc, onHardware(opts.Video), true)
+			failed := production.Result(life, proc, production.HardwareEncoder(opts.Video), true)
 			// A cut that fails is only logged, never a cast's fault, so it quotes the lines its encoder's failure leaves to the fault.
-			if own, ok := errors.AsType[*encoderFailed](failed); ok {
-				failed = quoting(failed, own.lines)
+			if own, ok := errors.AsType[*production.Failure](failed); ok {
+				failed = own.WithLines()
 			}
 			return nil, fmt.Errorf("the encoder made nothing at the cut: %w", errors.Join(err, failed))
 		}
@@ -339,7 +380,7 @@ func (f *stages) Fed() bool {
 		return false
 	default:
 		cur := f.current()
-		return cur.made.waiting() && cur.in.Behind()
+		return cur.made.Waiting() && cur.in.Behind()
 	}
 }
 
@@ -359,6 +400,10 @@ func (f *stages) Evidence() []string {
 	return cur.proc.Evidence().Lines
 }
 
-func (f *stages) onHardware() bool { return onHardware(f.current().opts.Video) }
+func (f *stages) HardwareEncoder() string { return production.HardwareEncoder(f.current().opts.Video) }
 
-func (f *stages) Close() error { f.stop(); <-f.done; return f.err }
+func (f *stages) Close() error {
+	f.stop()
+	<-f.done
+	return f.err
+}

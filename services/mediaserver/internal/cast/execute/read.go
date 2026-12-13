@@ -10,6 +10,7 @@ import (
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/codec"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -42,21 +43,21 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		stop()
 		return nil, err
 	}
-	facts := measure(ctx, "the source this cast buffers", s.Probes.Source(program, source.ProbeInputs()))
-	program = aligned(program, facts.probe.InputStarts)
+	facts := inspection.Measure(ctx, "the source this cast buffers", s.Probes.Source(program, source.ProbeInputs()))
+	program = inspection.Align(program, facts.Probe.InputStarts)
 	if source, err = encoding.NewProgramSource(program, s.attempt.Fetch, s.Binary, s.InputArgs); err != nil {
 		stop()
 		return nil, err
 	}
 
 	floor, err := codec.Floor(ctx, codec.Inputs{
-		Probe:     facts.probe,
-		Measured:  facts.measured,
+		Probe:     facts.Probe,
+		Measured:  facts.Complete,
 		Into:      encoding.SpoolFormat,
 		Decode:    s.attempt.Decode,
 		MaxHeight: s.MaxHeight,
 		Spliced:   program.Seamed(),
-		Encoders:  s.Encoders,
+		Encoders:  s.bestEncoder,
 		Software:  s.attempt.Software,
 	})
 	if err != nil {
@@ -75,7 +76,7 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		live:       live,
 		ffmpegPath: s.FFmpegPath,
 		source:     source,
-		probe:      facts.probe,
+		probe:      facts.Probe,
 		spoolPath:  filepath.Join(work, "spool"+encoding.SpoolFormat.Extension),
 		floor:      floor,
 		pcmRate:    pcmRate,
@@ -92,23 +93,23 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 	if transcript != nil {
 		transcribing.Go(func() { transcript.Run(ctx, reader.pcm) })
 	}
-	s.releases.push(reader.spool.Close)
-	s.releases.worker(stop, func() error {
+	s.scope.Push(reader.spool.Close)
+	s.scope.Worker(stop, func() error {
 		err := reader.joined()
 		transcribing.Wait()
 		return err
 	})
 	var videoOffset *time.Duration
-	if track, ok := program.Track(media.TrackVideo); ok && facts.probe.VideoStartOffset != nil {
-		offset := *facts.probe.VideoStartOffset + program.Offsets[track.Input]
+	if track, ok := program.Track(media.TrackVideo); ok && facts.Probe.VideoStartOffset != nil {
+		offset := *facts.Probe.VideoStartOffset + program.Offsets[track.Input]
 		videoOffset = &offset
 	}
-	expected := facts.probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks())
+	expected := facts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks())
 	return &buffered{reader: reader, transcript: transcript, expected: expected, captionVideoOffset: videoOffset, live: live}, nil
 }
 
 // transcription reads sound once; native subtitles and burn-in consume the same cues.
-func (s *preparation) transcription(ctx context.Context, facts facts, program media.Program) Transcript {
+func (s *preparation) transcription(ctx context.Context, facts inspection.Facts, program media.Program) Transcript {
 	if s.subtitles == nil {
 		return nil
 	}
@@ -116,7 +117,7 @@ func (s *preparation) transcription(ctx context.Context, facts facts, program me
 		slog.InfoContext(ctx, "no transcribed subtitles for this cast: the source's own captions are shown")
 		return nil
 	}
-	if !facts.sounds(program) {
+	if !facts.HasAudio(program) {
 		slog.InfoContext(ctx, "no subtitles for this cast: nothing shows the source carries sound")
 		return nil
 	}

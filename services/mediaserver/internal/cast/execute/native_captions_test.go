@@ -14,6 +14,7 @@ import (
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/hls"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
@@ -28,8 +29,8 @@ func TestGeneratedNativeCaptionsCopyVideoAndServeAnHLSRendition(t *testing.T) {
 	}
 	s, buf := bufferedCast(t, ffmpegPath, ffprobePath)
 	s.FFmpegPath = ffmpegPath
-	s.Publisher = loopback{}
-	s.capabilities = chromecastLike(media.HLS, media.MP4)
+	s.Publisher = outputtest.Loopback{}
+	s.capabilities = outputtest.ChromecastLike(media.HLS, media.MP4)
 	s.capabilities.Formats[0].Transport = media.TransportHLSWebVTT
 	offset := time.Duration(0)
 	buf.captionVideoOffset = &offset
@@ -84,10 +85,10 @@ func TestGeneratedNativeCaptionsCopyVideoAndServeAnHLSRendition(t *testing.T) {
 }
 
 func TestStaticVTTSupportDoesNotSelectProgressiveSubtitleDelivery(t *testing.T) {
-	caps := chromecastLike(media.HLS, media.MP4)
+	caps := outputtest.ChromecastLike(media.HLS, media.MP4)
 	caps.Formats[0].Captions = []media.CaptionFormat{media.CaptionVTT}
-	s := testPreparation(t.Context(), Cast{Outputs: testOutputs(), Device: &fakeDevice{caps: caps}}, recovery.Attempt{})
-	t.Cleanup(func() { _ = s.releases.release() })
+	s := testPreparation(t.Context(), Cast{Outputs: outputtest.Factory(), Device: &fakeDevice{caps: caps}}, recovery.Attempt{})
+	t.Cleanup(func() { _ = s.scope.Release() })
 	offset := time.Duration(0)
 	f := feed{buffered: &buffered{transcript: &fakeTranscript{}, captionVideoOffset: &offset}}
 	if _, ok := s.nativeOutput(f); ok {
@@ -119,10 +120,10 @@ func getCaptionArtifact(t *testing.T, ctx context.Context, u *url.URL) string {
 }
 
 func TestNativeCaptionsRequireVideoInsideFirstFragment(t *testing.T) {
-	caps := chromecastLike(media.HLS, media.MP4)
+	caps := outputtest.ChromecastLike(media.HLS, media.MP4)
 	caps.Formats[0].Transport = media.TransportHLSWebVTT
-	s := testPreparation(t.Context(), Cast{Outputs: testOutputs(), Device: &fakeDevice{caps: caps}}, recovery.Attempt{})
-	t.Cleanup(func() { _ = s.releases.release() })
+	s := testPreparation(t.Context(), Cast{Outputs: outputtest.Factory(), Device: &fakeDevice{caps: caps}}, recovery.Attempt{})
+	t.Cleanup(func() { _ = s.scope.Release() })
 	for _, tt := range []struct {
 		name   string
 		offset *time.Duration
@@ -152,7 +153,7 @@ func TestSixSecondVideoDelaySelectsBurnBeforeEncoding(t *testing.T) {
 		t.Fatalf("ffmpeg: %v %s", err, out)
 	}
 	s, buf := bufferedCast(t, ffmpegPath, ffprobePath)
-	s.capabilities = chromecastLike(media.HLS, media.MP4)
+	s.capabilities = outputtest.ChromecastLike(media.HLS, media.MP4)
 	s.capabilities.Formats[0].Transport = media.TransportHLSWebVTT
 	info, _, err := s.Probes.File(path).Probe(t.Context())
 	if err != nil {

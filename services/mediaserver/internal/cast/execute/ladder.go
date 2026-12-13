@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 )
@@ -78,7 +80,7 @@ func (l *ladder) open(ctx context.Context, rung source.Rendition, at time.Durati
 	l.opened++
 	path := filepath.Join(l.work, fmt.Sprintf("spool-rung-%d%s", l.opened, encoding.SpoolFormat.Extension))
 	l.mu.Unlock()
-	return l.s.readAt(ctx, l.s.releases, resolved.Program, at, from, path, nil)
+	return l.s.readAt(ctx, l.s.scope, resolved.Program, at, from, path, nil)
 }
 
 // program is what the cast reads now: the rung it is on, resolved again.
@@ -94,7 +96,15 @@ func (l *ladder) program(ctx context.Context) (media.Program, error) {
 }
 
 // readAt starts reading program from at into spool on the clock of from, released with rel; a known probe of the program spares measuring it again.
-func (s *preparation) readAt(ctx context.Context, rel *releases, program media.Program, at time.Duration, from *pull, spool string, known *media.ProbeInfo) (_ *pull, err error) {
+func (s *preparation) readAt(
+	ctx context.Context,
+	rel *teardown.Scope,
+	program media.Program,
+	at time.Duration,
+	from *pull,
+	spool string,
+	known *media.ProbeInfo,
+) (_ *pull, err error) {
 	program.Start = at
 	followed, unfollow, err := s.follow(program)
 	if err != nil {
@@ -113,13 +123,13 @@ func (s *preparation) readAt(ctx context.Context, rel *releases, program media.P
 	if known != nil {
 		probe = *known
 	} else {
-		measured := measure(ctx, "the source this cast reads again", s.Probes.Source(followed, read.ProbeInputs()))
-		if !measured.measured {
+		measured := inspection.Measure(ctx, "the source this cast reads again", s.Probes.Source(followed, read.ProbeInputs()))
+		if !measured.Complete {
 			return nil, fmt.Errorf("the source could not be measured to read it again")
 		}
-		probe = measured.probe
+		probe = measured.Probe
 	}
-	followed = aligned(followed, probe.InputStarts)
+	followed = inspection.Align(followed, probe.InputStarts)
 	if read, err = encoding.NewProgramSource(followed, s.attempt.Fetch, s.Binary, s.InputArgs); err != nil {
 		return nil, err
 	}
@@ -135,11 +145,11 @@ func (s *preparation) readAt(ctx context.Context, rel *releases, program media.P
 	if err != nil {
 		return nil, err
 	}
-	rel.push(pulled.spool.Close)
-	rel.worker(pulled.stop, pulled.joined)
+	rel.Push(pulled.spool.Close)
+	rel.Worker(pulled.stop, pulled.joined)
 	// The timeline serves only this read, so it is given back once another read replaces it, not with rel.
 	unfollowed := make(chan error, 1)
 	go func() { <-pulled.done; unfollowed <- unfollow() }()
-	rel.worker(nil, func() error { return <-unfollowed })
+	rel.Worker(nil, func() error { return <-unfollowed })
 	return pulled, nil
 }

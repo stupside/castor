@@ -5,20 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"slices"
-	"strings"
 
 	"github.com/stupside/castor/internal/telemetry"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/codec"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/container"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/fetch"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
-	"github.com/stupside/castor/services/mediaserver/internal/ffmpeg"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
@@ -28,6 +24,7 @@ type encodePlan struct {
 	delivery output.Selection
 	// captioned is a delivery that carries the generated captions in its own playlist.
 	captioned bool
+	sidecars  []media.Caption
 }
 
 // encode decides codecs within the envelope accepted by the output adapter.
@@ -64,43 +61,51 @@ func (s *preparation) encode(f feed, burn burnRenderer) (encodePlan, error) {
 			continue
 		}
 		return encodePlan{delivery: selected, captioned: captions != nil,
-			Input: input, Format: into, Probe: facts.probe,
+			Input: input, Format: into, Probe: facts.Probe,
 			Video: decided.Video, Audio: decided.Audio}, nil
 	}
 	return encodePlan{}, fmt.Errorf("no usable playback envelope: %w", planningErr)
 }
 
 // input is what the encoder reads from f, measured where it reads it: the spool as it grows, or the source itself.
-func (s *preparation) input(f feed, ceiling fetch.Pace) (facts, encoding.EncodeInput, error) {
+func (s *preparation) input(f feed, ceiling fetch.Pace) (inspection.Facts, encoding.EncodeInput, error) {
 	if f.buffered != nil {
 		return s.bufferedFacts(f.buffered.reader), encoding.FromPipe(ceiling), nil
 	}
 	policies := s.attempt.Fetch.Encoding(f.program, ceiling)
 	source, err := encoding.NewProgramSource(f.program, policies, s.Binary, s.InputArgs)
 	if err != nil {
-		return facts{}, encoding.EncodeInput{}, err
+		return inspection.Facts{}, encoding.EncodeInput{}, err
 	}
-	measured := measure(s.ctx, "the source this remux reads", s.Probes.Source(f.program, source.ProbeInputs()))
-	if source, err = encoding.NewProgramSource(aligned(f.program, measured.probe.InputStarts), policies, s.Binary, s.InputArgs); err != nil {
-		return facts{}, encoding.EncodeInput{}, err
+	measured := inspection.Measure(s.ctx, "the source this remux reads", s.Probes.Source(f.program, source.ProbeInputs()))
+	if source, err = encoding.NewProgramSource(inspection.Align(f.program, measured.Probe.InputStarts), policies, s.Binary, s.InputArgs); err != nil {
+		return inspection.Facts{}, encoding.EncodeInput{}, err
 	}
 	return measured, encoding.FromSource(source), nil
 }
 
-func (s *preparation) bufferedFacts(src *pull) facts {
-	return measure(s.ctx, "the local buffer this encode reads", s.Probes.File(src.spool.ProbePath()))
+func (s *preparation) bufferedFacts(src *pull) inspection.Facts {
+	return inspection.Measure(s.ctx, "the local buffer this encode reads", s.Probes.File(src.spool.ProbePath()))
 }
 
-func (s *preparation) decide(caps media.Capabilities, into container.Format, facts facts, burnIn string, spliced bool, ceiling media.Bitrate, keepAudio media.Codec) (codec.Plan, error) {
+func (s *preparation) decide(
+	caps media.Capabilities,
+	into container.Format,
+	facts inspection.Facts,
+	burnIn string,
+	spliced bool,
+	ceiling media.Bitrate,
+	keepAudio media.Codec,
+) (codec.Plan, error) {
 	decided, err := codec.Served(s.ctx, codec.Inputs{
-		Caps: caps, Probe: facts.probe, Measured: facts.measured, Into: into, MaxHeight: s.MaxHeight,
+		Caps: caps, Probe: facts.Probe, Measured: facts.Complete, Into: into, MaxHeight: s.MaxHeight,
 		// A playlist's own bit_rate is not the media's, so the rate its rung declares stands in.
-		MaxBitrate: ceiling, Rate: cmp.Or(media.Bitrate(facts.probe.BitRate), s.attempt.Rendition.Bitrate),
+		MaxBitrate: ceiling, Rate: cmp.Or(media.Bitrate(facts.Probe.BitRate), s.attempt.Rendition.Bitrate),
 		Spliced: spliced, KeepAudio: keepAudio,
 		// Attempt's evidence: axis a reader already died copying not handed to second process to copy again.
 		Decode:   s.attempt.Decode,
 		BurnIn:   burnIn,
-		Encoders: s.Encoders,
+		Encoders: s.bestEncoder,
 		Software: s.attempt.Software,
 	})
 	if err != nil {
@@ -110,9 +115,9 @@ func (s *preparation) decide(caps media.Capabilities, into container.Format, fac
 	slog.InfoContext(s.ctx, "encode decision",
 		"video_codec", decided.Video.Name(),
 		"audio_codec", decided.Audio.Name(),
-		"source_video_codec", string(facts.probe.VideoCodec),
-		"source_audio_codec", string(facts.probe.AudioCodec),
-		"source_video", fmt.Sprintf("%s/%d/%d-bit", facts.probe.VideoProfile, facts.probe.VideoLevel, facts.probe.VideoBitDepth),
+		"source_video_codec", string(facts.Probe.VideoCodec),
+		"source_audio_codec", string(facts.Probe.AudioCodec),
+		"source_video", fmt.Sprintf("%s/%d/%d-bit", facts.Probe.VideoProfile, facts.Probe.VideoLevel, facts.Probe.VideoBitDepth),
 	)
 	logRefusals(s.ctx, decided)
 	observePlan(s.ctx, decided)
@@ -156,63 +161,3 @@ func deviceVideo(caps media.Capabilities) []string {
 	}
 	return slices.Compact(out)
 }
-
-// startEncoder runs opts in dir, reading tail where it reads a pipe (nil where it reads the source).
-func (s *preparation) startEncoder(opts encoding.EncodeOptions, tail io.Reader, step func(media.Progress), dir string) (*ffmpeg.Process, error) {
-	cmd, err := encoding.EncodeArgs(opts)
-	if err != nil {
-		return nil, fmt.Errorf("building encode args: %w", err)
-	}
-
-	slog.DebugContext(s.ctx, "encoder ffmpeg command", "path", s.FFmpegPath, "args", cmd.Args)
-
-	proc, err := ffmpeg.Start(s.ctx, s.FFmpegPath, cmd, ffmpeg.Options{Stdin: tail, WorkDir: dir, Progress: step})
-	if err != nil {
-		return nil, fmt.Errorf("starting transcode: %w", err)
-	}
-	return proc, nil
-}
-
-// onHardware is whether a hardware encoder makes video's picture.
-func onHardware(video codec.Track[codec.VideoEncode]) bool {
-	encode, ok := video.Encode()
-	return ok && encode.Encoder.Hardware
-}
-
-// encoderResult is how proc ended.
-func encoderResult(ctx context.Context, proc *ffmpeg.Process, hardware, buffered bool) error {
-	err := cmp.Or(proc.Wait(), proc.SilentFailure())
-	if ctx.Err() == nil && errors.Is(err, storage.ErrSpoolExpired) {
-		return fmt.Errorf("encoder input expired: %w", err)
-	}
-	err = teardown.Failures(ctx, err)
-	evidence := proc.Evidence()
-	if err == nil || evidence.ExitStatus < 0 {
-		return nil
-	}
-	err = fmt.Errorf("encoder: %w", err)
-	// An ffmpeg reading the source exits on the source's failure as on its own, so only a hardware encode is retried on its exit.
-	if evidence.ExitStatus > 0 && (buffered || evidence.Signaled || hardware) {
-		// The cast's fault quotes the encoder's lines itself.
-		return &encoderFailed{err: err, hardware: hardware, lines: evidence.Lines}
-	}
-	return quoting(err, evidence.Lines)
-}
-
-// quoting is err followed by the encoder's last lines, where no fault quotes them beside it.
-func quoting(err error, lines []string) error {
-	if err == nil || len(lines) == 0 {
-		return err
-	}
-	return fmt.Errorf("%w: %s", err, strings.Join(lines[max(0, len(lines)-4):], " | "))
-}
-
-// encoderFailed is an encode failing on its own account.
-type encoderFailed struct {
-	err      error
-	hardware bool
-	lines    []string
-}
-
-func (e *encoderFailed) Error() string { return e.err.Error() }
-func (e *encoderFailed) Unwrap() error { return e.err }

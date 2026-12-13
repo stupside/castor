@@ -31,7 +31,7 @@ func passingFFmpeg(t *testing.T) string {
 }
 
 func TestACancelledTestEncodeIsNotRemembered(t *testing.T) {
-	proven := &provenEncoders{ffmpegPath: passingFFmpeg(t), slots: map[string]*proof{}}
+	proven := NewPool(passingFFmpeg(t), nil)
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if works, _ := proven.available(cancelled, softwareH264); works {
@@ -50,7 +50,7 @@ func TestACancelledTestEncodeIsNotRemembered(t *testing.T) {
 }
 
 func TestASoftwareAskNeverGetsAHardwareEncoder(t *testing.T) {
-	best := Best(passingFFmpeg(t), nil, listed{hardwareH264}, listed{softwareH264})
+	best := NewPool(passingFFmpeg(t), nil, listed{hardwareH264}, listed{softwareH264}).Best
 	if e, _ := best(t.Context(), media.CodecH264, false); !e.Hardware {
 		t.Fatalf("an ask allowing hardware got %s, want a hardware encoder", e.Name)
 	}
@@ -62,10 +62,10 @@ func TestASoftwareAskNeverGetsAHardwareEncoder(t *testing.T) {
 func TestADeclaredEncoderIsTriedFirstAndAnotherNeverDeclaredIsNotTried(t *testing.T) {
 	bin := passingFFmpeg(t)
 	families := []Family{listed{declaredOnlyH264, hardwareH264}}
-	if e, _ := Best(bin, []Encoder{declaredOnlyH264}, families...)(t.Context(), media.CodecH264, false); e.Name != declaredOnlyH264.Name {
+	if e, _ := NewPool(bin, []Encoder{declaredOnlyH264}, families...).Best(t.Context(), media.CodecH264, false); e.Name != declaredOnlyH264.Name {
 		t.Errorf("with %s declared, got %s", declaredOnlyH264.Name, e.Name)
 	}
-	if e, _ := Best(bin, nil, families...)(t.Context(), media.CodecH264, false); e.Name != hardwareH264.Name {
+	if e, _ := NewPool(bin, nil, families...).Best(t.Context(), media.CodecH264, false); e.Name != hardwareH264.Name {
 		t.Errorf("with nothing declared, got %s, want the family's own hardware encoder", e.Name)
 	}
 }
@@ -77,5 +77,40 @@ func TestAnEncoderReadsALevelAsItsSpellingSaysAndAsGivenWhereItHasNone(t *testin
 	}
 	if got := (Encoder{}).Level("4.1"); got != "4.1" {
 		t.Errorf("a level with no spelling is %q, want 4.1", got)
+	}
+}
+
+func TestConcurrentRetirementDoesNotAffectOtherPoolsOrSoftware(t *testing.T) {
+	bin := passingFFmpeg(t)
+	software := softwareH264
+	software.Name = hardwareH264.Name
+	newPool := func() *Pool { return NewPool(bin, nil, listed{hardwareH264, software}) }
+	pool := newPool()
+	results := make(chan bool, 8)
+	for range cap(results) {
+		go func() { results <- pool.Retire(hardwareH264.Name) }()
+	}
+	var retired int
+	for range cap(results) {
+		if <-results {
+			retired++
+		}
+	}
+	if retired != 1 {
+		t.Errorf("retired %d times, want once", retired)
+	}
+	if got, ok := pool.Best(t.Context(), media.CodecH264, false); !ok || got.Hardware {
+		t.Errorf("after retirement got %+v, want the software encoder", got)
+	}
+	if got, ok := newPool().Best(t.Context(), media.CodecH264, false); !ok || !got.Hardware {
+		t.Errorf("fresh backend got %+v, want the hardware encoder", got)
+	}
+}
+
+func TestAbsentEncoderPoolOffersNothing(t *testing.T) {
+	for _, pool := range []*Pool{nil, {}} {
+		if _, ok := pool.Best(t.Context(), media.CodecH264, false); ok || pool.Retire("absent") {
+			t.Error("empty pool offered or retired an encoder")
+		}
 	}
 }

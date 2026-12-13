@@ -3,8 +3,9 @@ package execute
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
-	"github.com/stupside/castor/services/mediaserver/internal/media"
+	"github.com/stupside/castor/internal/telemetry"
 )
 
 // presentationReadiness records the evidence preparation acquired before a
@@ -50,7 +51,7 @@ func (p presentation) stream() Stream {
 	switch {
 	case p.source:
 		return Source{ContentType: p.contentType, Runtime: p.runtime, Live: p.live}
-	case p.contentType == media.HLS:
+	case p.segments != "":
 		return Playlist{Runtime: p.runtime, Segments: p.segments, Live: p.live, EmbeddedCaptions: p.embeddedCaptions}
 	}
 	served := Served{ContentType: p.contentType, Live: p.live}
@@ -59,3 +60,25 @@ func (p presentation) stream() Stream {
 	}
 	return served
 }
+
+// hand points the device at p.
+func hand(ctx context.Context, dev Device, p Playback) (err error) {
+	ctx, finish := telemetry.Start(ctx, telemetry.Play)
+	defer func() { finish(err) }()
+	_, source := p.Stream.(Source)
+	slog.InfoContext(ctx, "starting playback", "host", p.URL.Host, "stream", p.Stream)
+	if err := dev.Play(ctx, p); err != nil {
+		return &playRefused{err: err, source: source}
+	}
+	return nil
+}
+
+// playRefused is the device's own refusal of the URL it was handed.
+type playRefused struct {
+	err    error
+	source bool
+}
+
+func (e *playRefused) Error() string { return "starting playback: " + e.err.Error() }
+
+func (e *playRefused) Unwrap() error { return e.err }

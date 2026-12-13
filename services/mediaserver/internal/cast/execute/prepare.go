@@ -13,6 +13,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
 )
@@ -30,16 +31,28 @@ type preparation struct {
 	capabilities media.Capabilities
 	ctx          context.Context
 	attempt      recovery.Attempt
-	releases     *releases
+	scope        *teardown.Scope
 	failures     chan<- error
 	subtitles    Subtitles
 	// caption is the source caption fetched once, nil where none can be shown.
 	caption *fetchedCaption
 }
 
-func newPreparation(ctx context.Context, c Cast, a recovery.Attempt, releases *releases, failures chan<- error) *preparation {
-	p := &preparation{Machinery: c.Machinery, Publisher: c.Publisher, Timelines: c.Timelines,
-		Captions: c.Captions, MaxHeight: c.MaxHeight, MaxBitrate: c.MaxBitrate, Resolver: c.Resolver, ctx: ctx, attempt: a, releases: releases, failures: failures}
+func newPreparation(ctx context.Context, c Cast, a recovery.Attempt, scope *teardown.Scope, failures chan<- error) *preparation {
+	p := &preparation{
+		Machinery:  c.Machinery,
+		Publisher:  c.Publisher,
+		Timelines:  c.Timelines,
+		Captions:   c.Captions,
+		MaxHeight:  c.MaxHeight,
+		MaxBitrate: c.MaxBitrate,
+		Resolver:   c.Resolver,
+		ctx:        ctx,
+		attempt:    a,
+		scope:      scope,
+		failures:   failures,
+	}
+
 	if c.Device != nil {
 		p.capabilities = c.Device.Capabilities()
 	}
@@ -84,49 +97,68 @@ type plannedPresentation struct {
 	options encodePlan
 }
 
-func (s *preparation) inspectPresentation() (p inspectedPresentation, err error) {
+func (s *preparation) inspectPresentation() (inspectedPresentation, error) {
 	if err := s.ctx.Err(); err != nil {
-		return p, err
+		return inspectedPresentation{}, err
 	}
+
 	s.caption = s.fetchCaption()
 	if err := s.ctx.Err(); err != nil {
-		return p, err
+		return inspectedPresentation{}, err
 	}
-	p.kind = s.compose()
-	p.runtime, p.live, p.reached.began = s.attempt.Runtime(), s.attempt.Live(), s.attempt.Program.Start
-	p.captions = s.shownCaptions()
+
+	p := inspectedPresentation{
+		kind:     s.compose(),
+		runtime:  s.attempt.Runtime(),
+		live:     s.attempt.Live(),
+		reached:  ran{began: s.attempt.Program.Start},
+		captions: s.shownCaptions(),
+	}
 	if p.kind == compose.Handoff {
 		primary, _ := s.attempt.Program.PrimaryInput()
 		p.target, p.contentType, p.source = primary.URL, primary.ContentType, true
 		return p, nil
 	}
+
 	work, program, err := s.prepare()
 	if err != nil {
 		return p, err
 	}
 	p.work = work
-	p.feed = feed{program: program}
-	if p.kind == compose.ReadOnce {
-		buf, err := s.read(work, program)
-		if err != nil {
-			return p, err
-		}
-		p.reached.reached, p.reached.reader = health.Reading, buf.reader
-		if err := gate(s.ctx, buf); err != nil {
-			return p, err
-		}
-		ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
-		err = encoding.ValidateTracks(ctx, s.Probes.File(buf.reader.spool.ProbePath()), buf.expected, buf.reader.Done())
-		cancel()
-		if err != nil {
-			return p, fmt.Errorf("validating buffered read: %w", err)
-		}
-		p.feed = feed{buffered: buf}
-		if _, native := s.nativeOutput(p.feed); buf.transcript != nil && !native {
-			p.burn = subtitle.NewCueFile(work, buf.transcript.Cues())
-		}
+	if p.kind != compose.ReadOnce {
+		p.feed = feed{program: program}
+		return p, nil
+	}
+
+	buf, err := s.read(work, program)
+	if err != nil {
+		return p, err
+	}
+	p.reached.reached, p.reached.reader = health.Reading, buf.reader
+	if err := s.validateRead(buf); err != nil {
+		return p, err
+	}
+
+	p.feed = feed{buffered: buf}
+	if _, native := s.nativeOutput(p.feed); buf.transcript != nil && !native {
+		p.burn = subtitle.NewCueFile(work, buf.transcript.Cues())
 	}
 	return p, nil
+}
+
+func (s *preparation) validateRead(buf *buffered) error {
+	if err := gate(s.ctx, buf); err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+	defer cancel()
+
+	probe := s.Probes.File(buf.reader.spool.ProbePath())
+	if err := encoding.ValidateTracks(ctx, probe, buf.expected, buf.reader.Done()); err != nil {
+		return fmt.Errorf("validating buffered read: %w", err)
+	}
+	return nil
 }
 
 func (s *preparation) planPresentation(inspected inspectedPresentation) (plannedPresentation, error) {
@@ -138,10 +170,12 @@ func (s *preparation) planPresentation(inspected inspectedPresentation) (planned
 		p.readiness = sourceEligible
 		return p, nil
 	}
+
 	opts, err := s.encode(p.feed, p.burn)
 	if err != nil {
 		return p, err
 	}
+	opts.sidecars = p.captions
 	p.options = opts
 	return p, nil
 }
@@ -151,10 +185,12 @@ func (s *preparation) producePresentation(planned plannedPresentation) (presenta
 	if err := s.ctx.Err(); err != nil {
 		return p, err
 	}
+
 	d, err := s.produce(planned.work, p.feed, planned.options, planned.burn)
 	if err != nil {
 		return p, err
 	}
+
 	p.delivery = &d
 	p.reached.reached = health.Opening
 	if err := awaitArtifact(s.ctx, d); err != nil {
@@ -163,6 +199,7 @@ func (s *preparation) producePresentation(planned plannedPresentation) (presenta
 	if err := s.validateOutput(d, planned.options, p.feed); err != nil {
 		return p, err
 	}
+
 	p.target, p.contentType, p.segments = d.URL(), planned.options.Format.ContentType, planned.options.Format.Segments
 	p.embeddedCaptions = planned.options.captioned
 	p.readiness = outputValidated
@@ -175,12 +212,12 @@ func (s *preparation) prepare() (string, media.Program, error) {
 	if err != nil {
 		return "", media.Program{}, fmt.Errorf("creating work directory: %w", err)
 	}
-	s.releases.push(func() error { return os.RemoveAll(work) })
+	s.scope.Push(func() error { return os.RemoveAll(work) })
 	program, unfollow, err := s.follow(s.attempt.Program)
 	if err != nil {
 		return "", media.Program{}, err
 	}
-	s.releases.push(unfollow)
+	s.scope.Push(unfollow)
 	return work, program, nil
 }
 
@@ -223,4 +260,38 @@ type timelineUnreadable struct{ err error }
 func (e *timelineUnreadable) Error() string {
 	return "following the source's timeline: " + e.err.Error()
 }
+
 func (e *timelineUnreadable) Unwrap() error { return e.err }
+
+type preparer interface {
+	inspectPresentation() (inspectedPresentation, error)
+	planPresentation(inspectedPresentation) (plannedPresentation, error)
+	producePresentation(plannedPresentation) (presentation, error)
+}
+
+// A single worker owns the pending result during each phase. The coordinator
+// reads it only after receiving the completion event or joining the worker.
+type preparationJob struct {
+	newPreparer func() preparer
+	builder     preparer
+	pending     plannedPresentation
+}
+
+func (j *preparationJob) inspect() error {
+	j.builder = j.newPreparer()
+	result, err := j.builder.inspectPresentation()
+	j.pending.inspectedPresentation = result
+	return err
+}
+
+func (j *preparationJob) plan() error {
+	result, err := j.builder.planPresentation(j.pending.inspectedPresentation)
+	j.pending = result
+	return err
+}
+
+func (j *preparationJob) produce() error {
+	result, err := j.builder.producePresentation(j.pending)
+	j.pending.presentation = result
+	return err
+}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
@@ -31,7 +32,7 @@ func seekable(t *testing.T, caps media.Capabilities) (presentation, context.Cont
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	t.Cleanup(cancel)
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Origin: source.Origin{Duration: time.Minute}, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.preparePresentation()
 	if err != nil {
 		t.Fatalf("preparing: %v", err)
@@ -155,5 +156,59 @@ func TestASeekTheDeviceGaveUpOnChangesNothing(t *testing.T) {
 	}
 	if began := p.delivery.sink.Audience().Began(); began != 0 {
 		t.Errorf("the stream began again at %v for a seek the device gave up on", began)
+	}
+}
+
+type refusingContinuation struct {
+	served
+	paths []string
+}
+
+func (r *refusingContinuation) Continue(_ int64, next *storage.Spool) bool {
+	r.paths = append(r.paths, next.Path())
+	return false
+}
+
+func TestRefusedContinuationsReleaseTheirSpoolsWhileTheStreamKeepsPlaying(t *testing.T) {
+	p, ctx := prepared(t, dlnaLike())
+	a := p.delivery.rate.(*adjustable)
+	refused := &refusingContinuation{served: a.stream}
+	a.stream = refused
+	if _, err := a.Switch(ctx, 1_200_000); !errors.Is(err, errCutMissed) {
+		t.Fatalf("switch: %v, want missed cut", err)
+	}
+	if len(refused.paths) == 0 {
+		t.Fatal("no continuation was attempted")
+	}
+	for _, path := range refused.paths {
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("refused spool %s remains open: %v", path, err)
+		}
+	}
+}
+
+type cancellingTimeline struct {
+	cancel  context.CancelFunc
+	failure error
+}
+
+func (c cancellingTimeline) Republish(_ context.Context, program media.Program) (media.Program, func() error, error) {
+	c.cancel()
+	return program, func() error { return c.failure }, nil
+}
+
+func TestCancelledSeekPreservesIndependentCleanupFailure(t *testing.T) {
+	p, ctx := seekable(t, dlnaLike())
+	a := p.delivery.rate.(*adjustable)
+	request, cancel := context.WithCancel(ctx)
+	defer cancel()
+	failure := errors.New("failed to release the seek's timeline")
+	a.s.Timelines = cancellingTimeline{cancel: cancel, failure: failure}
+	err := a.Seek(request, 30*time.Second)
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, failure) {
+		t.Fatalf("seek returned %v, want cancellation and the cleanup error", err)
+	}
+	if a.run != nil {
+		t.Error("cancelled seek replaced the playing stream")
 	}
 }

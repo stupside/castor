@@ -12,19 +12,41 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
-// Best is the best working encoder per codec on ffmpegPath, declared ones first and hardware first unless software; each is proven once.
-func Best(ffmpegPath string, declared []Encoder, families ...Family) func(ctx context.Context, codec media.Codec, software bool) (Encoder, bool) {
-	proven := &provenEncoders{ffmpegPath: ffmpegPath, declared: declared, families: families, slots: map[string]*proof{}}
-	return proven.best
-}
-
-type provenEncoders struct {
+// Pool holds one backend's encoder candidates and the results of testing them.
+type Pool struct {
 	ffmpegPath string
 	declared   []Encoder
 	families   []Family
 
-	mu    sync.Mutex
-	slots map[string]*proof
+	mu      sync.Mutex
+	slots   map[string]*proof
+	retired map[string]bool
+}
+
+func NewPool(ffmpegPath string, declared []Encoder, families ...Family) *Pool {
+	return &Pool{
+		ffmpegPath: ffmpegPath,
+		declared:   declared,
+		families:   families,
+		slots:      make(map[string]*proof),
+		retired:    make(map[string]bool),
+	}
+}
+
+// Retire excludes a hardware encoder from later selections and reports whether it was newly retired.
+func (p *Pool) Retire(name string) bool {
+	if p == nil || name == "" {
+		return false
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.retired == nil || p.retired[name] {
+		return false
+	}
+	p.retired[name] = true
+	return true
 }
 
 // proof is one encoder's test, held per encoder so a slow test blocks only askers of that same encoder.
@@ -35,7 +57,7 @@ type proof struct {
 }
 
 // candidates is the declared encoders, then every family's that is not declared-only.
-func (p *provenEncoders) candidates() []Encoder {
+func (p *Pool) candidates() []Encoder {
 	out := slices.Clone(p.declared)
 	for _, family := range p.families {
 		for _, e := range family.Encoders() {
@@ -47,12 +69,18 @@ func (p *provenEncoders) candidates() []Encoder {
 	return out
 }
 
-func (p *provenEncoders) best(ctx context.Context, codec media.Codec, software bool) (Encoder, bool) {
+// Best tries declared encoders first within each pass, preferring hardware unless software was requested.
+func (p *Pool) Best(ctx context.Context, codec media.Codec, software bool) (Encoder, bool) {
+	if p == nil {
+		return Encoder{}, false
+	}
+
 	all := p.candidates()
 	passes := []bool{true, false}
 	if software {
 		passes = passes[1:]
 	}
+
 	for _, hardware := range passes {
 		for _, e := range all {
 			if e.Codec != codec || e.Hardware != hardware {
@@ -72,9 +100,13 @@ func (p *provenEncoders) best(ctx context.Context, codec media.Codec, software b
 }
 
 // available reports whether e works, and whether this call ran the test encode that proved it.
-func (p *provenEncoders) available(ctx context.Context, e Encoder) (works, ran bool) {
+func (p *Pool) available(ctx context.Context, e Encoder) (works, ran bool) {
 	key := strings.Join(slices.Concat([]string{e.Name}, e.InitArgs, e.Filters, e.Flags), "\x00")
 	p.mu.Lock()
+	if e.Hardware && p.retired[e.Name] {
+		p.mu.Unlock()
+		return false, false
+	}
 	slot := p.slots[key]
 	if slot == nil {
 		slot = &proof{}

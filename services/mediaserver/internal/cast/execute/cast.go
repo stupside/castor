@@ -8,15 +8,21 @@ import (
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/codec"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
+	"github.com/stupside/castor/services/mediaserver/internal/encoder"
 	"github.com/stupside/castor/services/mediaserver/internal/ffmpeg"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/probe"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
 )
+
+// Encoders selects a working video encoder and can withdraw a failed one from later casts.
+type Encoders interface {
+	Best(ctx context.Context, codec media.Codec, software bool) (encoder.Encoder, bool)
+	Retire(name string) bool
+}
 
 // Machinery is what every attempt of every cast runs on.
 type Machinery struct {
@@ -28,13 +34,21 @@ type Machinery struct {
 	Binary     ffmpeg.Binary
 
 	// Encoders is the host's encoder lookup, bound to that binary.
-	Encoders codec.Encoders
+	Encoders Encoders
 
 	// Probes measures what an attempt reads: its source program, or its local buffer.
 	Probes probe.FFprobe
 
 	// InputArgs is how ffmpeg opens an input, as its source format says.
 	InputArgs encoding.InputArgs
+}
+
+// A host without encoders can still copy compatible tracks.
+func (m *Machinery) bestEncoder(ctx context.Context, codec media.Codec, software bool) (encoder.Encoder, bool) {
+	if m.Encoders == nil {
+		return encoder.Encoder{}, false
+	}
+	return m.Encoders.Best(ctx, codec, software)
 }
 
 // Cast is what one cast's attempts run with, on the machinery every cast shares.
@@ -119,7 +133,7 @@ type Runtime struct {
 	TimeSeek bool
 }
 
-// Playlist is an HLS playlist castor serves, which the device seeks within by its segments.
+// Playlist is a segmented presentation castor serves, which the device seeks within by its segments.
 type Playlist struct {
 	// Runtime is zero where the source declared none.
 	Runtime time.Duration
@@ -131,8 +145,10 @@ type Playlist struct {
 	EmbeddedCaptions bool
 }
 
-func (s Source) Length() time.Duration   { return s.Runtime }
+func (s Source) Length() time.Duration { return s.Runtime }
+
 func (p Playlist) Length() time.Duration { return p.Runtime }
+
 func (s Served) Length() time.Duration {
 	if s.Runtime == nil {
 		return 0

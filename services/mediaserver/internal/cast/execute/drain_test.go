@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/attempt"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -28,10 +29,10 @@ func (m *settling) Wait(ctx context.Context, _ <-chan struct{}) error {
 func TestADeviceThatTookTheWholeStreamPlaysItOutBeforeTheCastEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newCoordinator(t.Context(), Cast{Device: observedDevice{wait: blocking}}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, playingBack)
+		reachAttemptState(t, c.machine, attempt.PlayingBack)
 		played := make(chan struct{})
-		c.launch(deliverySettled, func() error { return nil })
-		c.launch(playbackEnded, func() error {
+		c.launch(attempt.DeliverySettled, func() error { return nil })
+		c.launch(attempt.PlaybackEnded, func() error {
 			select {
 			case <-played:
 			case <-c.ctx.Done():
@@ -40,7 +41,7 @@ func TestADeviceThatTookTheWholeStreamPlaysItOutBeforeTheCastEnds(t *testing.T) 
 		})
 		go func() {
 			synctest.Wait()
-			if !c.machine.Is(draining) {
+			if !c.machine.Is(attempt.Draining) {
 				t.Errorf("the attempt is %s once the device took the whole stream, want draining", c.machine.State())
 			}
 			close(played)
@@ -49,7 +50,7 @@ func TestADeviceThatTookTheWholeStreamPlaysItOutBeforeTheCastEnds(t *testing.T) 
 		if _, err := c.finish(); err != nil {
 			t.Fatal(err)
 		}
-		if c.terminal == nil || c.terminal.event != playbackEnded {
+		if c.terminal == nil || c.terminal.event != attempt.PlaybackEnded {
 			t.Errorf("the cast ended on %v, want the device saying it ended", c.terminal)
 		}
 	})
@@ -58,15 +59,15 @@ func TestADeviceThatTookTheWholeStreamPlaysItOutBeforeTheCastEnds(t *testing.T) 
 func TestADeviceThatNeverSaysItEndedIsLetGoOnceWhatItHeldHasPlayed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newCoordinator(t.Context(), Cast{Device: observedDevice{wait: blocking}}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, playingBack)
-		c.launch(deliverySettled, func() error { return nil })
-		c.launch(playbackEnded, func() error { <-c.ctx.Done(); return nil })
+		reachAttemptState(t, c.machine, attempt.PlayingBack)
+		c.launch(attempt.DeliverySettled, func() error { return nil })
+		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
 		began := time.Now()
 		c.loop()
 		if _, err := c.finish(); err != nil {
 			t.Fatal(err)
 		}
-		if waited := time.Since(began); c.terminal == nil || c.terminal.event != drainElapsed || waited < drainMost {
+		if waited := time.Since(began); c.terminal == nil || c.terminal.event != attempt.DrainElapsed || waited < drainMost {
 			t.Errorf("the cast ended on %v after %v, want the drain to elapse after %v", c.terminal, waited, drainMost+drainGrace)
 		}
 	})
@@ -87,16 +88,16 @@ func TestADeviceItsViewerHoldsIsNotLetGoWhileHeld(t *testing.T) {
 		p := took(t, over)
 		d := delivery{sink: p.mech, output: p.buf.reader}
 		c := newCoordinator(t.Context(), Cast{Device: heldDevice{observedDevice: observedDevice{wait: blocking}, until: time.Now().Add(time.Hour)}}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, playingBack)
+		reachAttemptState(t, c.machine, attempt.PlayingBack)
 		c.presentation = presentation{delivery: &d, feed: feed{buffered: p.buf}}
-		c.launch(deliverySettled, func() error { return nil })
-		c.launch(playbackEnded, func() error { <-c.ctx.Done(); return nil })
+		c.launch(attempt.DeliverySettled, func() error { return nil })
+		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
 		began := time.Now()
 		c.loop()
 		if _, err := c.finish(); err != nil {
 			t.Fatal(err)
 		}
-		if waited := time.Since(began); c.terminal == nil || c.terminal.event != drainElapsed || waited < time.Hour {
+		if waited := time.Since(began); c.terminal == nil || c.terminal.event != attempt.DrainElapsed || waited < time.Hour {
 			t.Errorf("the cast ended on %v after %v, want the drain to outlast the viewer's hour-long pause", c.terminal, waited)
 		}
 	})
@@ -109,10 +110,10 @@ func TestASeekWhileTheDevicePlaysOutBringsTheCastBackToPlaying(t *testing.T) {
 		mech := &settling{}
 		d := delivery{sink: mech, output: p.buf.reader, sought: sought}
 		c := newCoordinator(t.Context(), Cast{Device: p.dev}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, playingBack)
+		reachAttemptState(t, c.machine, attempt.PlayingBack)
 		c.presentation = presentation{delivery: &d, feed: feed{buffered: p.buf}}
 		played := make(chan struct{})
-		c.launch(playbackEnded, func() error {
+		c.launch(attempt.PlaybackEnded, func() error {
 			select {
 			case <-played:
 			case <-c.ctx.Done():
@@ -124,12 +125,12 @@ func TestASeekWhileTheDevicePlaysOutBringsTheCastBackToPlaying(t *testing.T) {
 		c.watchSeeks(&d)
 		go func() {
 			synctest.Wait()
-			if !c.machine.Is(draining) {
+			if !c.machine.Is(attempt.Draining) {
 				t.Errorf("the attempt is %s once the device took the whole stream, want draining", c.machine.State())
 			}
 			sought <- struct{}{}
 			synctest.Wait()
-			if !c.machine.Is(playingBack) {
+			if !c.machine.Is(attempt.PlayingBack) {
 				t.Errorf("the attempt is %s after the device asked for the stream from elsewhere, want playing", c.machine.State())
 			}
 			// Well past what the device held when it first took the whole stream.
@@ -140,7 +141,7 @@ func TestASeekWhileTheDevicePlaysOutBringsTheCastBackToPlaying(t *testing.T) {
 		if _, err := c.finish(); err != nil {
 			t.Fatal(err)
 		}
-		if c.terminal == nil || c.terminal.event != playbackEnded {
+		if c.terminal == nil || c.terminal.event != attempt.PlaybackEnded {
 			t.Errorf("the cast ended on %v, want the device saying it ended, not the drain the seek called off", c.terminal)
 		}
 	})
@@ -175,15 +176,15 @@ func TestADeviceResumedAfterAPauseIsLetGoOnlyOnceItPlayedWhatItHeld(t *testing.T
 		// Resumed a second before the drain's third look, as a viewer would at any time.
 		resumed := time.Now().Add(3*(held+drainGrace) - time.Second)
 		c := newCoordinator(t.Context(), Cast{Device: resumedDevice{observedDevice: observedDevice{wait: blocking}, until: resumed}}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, playingBack)
+		reachAttemptState(t, c.machine, attempt.PlayingBack)
 		c.presentation = presentation{delivery: &d, feed: feed{buffered: p.buf}}
-		c.launch(deliverySettled, func() error { return nil })
-		c.launch(playbackEnded, func() error { <-c.ctx.Done(); return nil })
+		c.launch(attempt.DeliverySettled, func() error { return nil })
+		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
 		c.loop()
 		if _, err := c.finish(); err != nil {
 			t.Fatal(err)
 		}
-		if c.terminal == nil || c.terminal.event != drainElapsed || time.Now().Before(resumed.Add(held)) {
+		if c.terminal == nil || c.terminal.event != attempt.DrainElapsed || time.Now().Before(resumed.Add(held)) {
 			t.Errorf("the cast ended on %v at %v after the resume, want it to play the %v it held first", c.terminal, time.Since(resumed), held)
 		}
 	})
@@ -212,13 +213,13 @@ func TestADeviceCastorHeldPlaysOutOnceTheWholeStreamWasTaken(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 		c := newCoordinator(ctx, Cast{Device: dev}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, playingBack)
+		reachAttemptState(t, c.machine, attempt.PlayingBack)
 		c.presentation = presentation{delivery: &d, feed: feed{buffered: p.buf}}
-		c.launch(deliverySettled, func() error { return nil })
-		c.launch(playbackEnded, func() error { <-c.ctx.Done(); return nil })
+		c.launch(attempt.DeliverySettled, func() error { return nil })
+		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
 		c.loop()
 		_, _ = c.finish()
-		if !dev.resumed.Load() || c.terminal == nil || c.terminal.event != drainElapsed {
+		if !dev.resumed.Load() || c.terminal == nil || c.terminal.event != attempt.DrainElapsed {
 			t.Errorf("the cast ended on %v with the device resumed %v, want castor's hold lifted and the drain to elapse", c.terminal, dev.resumed.Load())
 		}
 	})

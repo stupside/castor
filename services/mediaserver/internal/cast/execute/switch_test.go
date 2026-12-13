@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/splice/mpegts"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
@@ -79,7 +81,7 @@ func switched(t *testing.T, caps media.Capabilities, ceiling media.Bitrate) (ser
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.preparePresentation()
 	if err != nil {
 		t.Fatalf("preparing: %v", err)
@@ -115,6 +117,20 @@ func checkSwitchedStream(t *testing.T, served []byte, ceiling media.Bitrate) {
 	file := filepath.Join(t.TempDir(), "served.ts")
 	if err := os.WriteFile(file, served, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	var sounds []time.Duration
+	mpegts.Framing{}.Scanner().Scan(served, func(e splice.Event) {
+		if e.Kind == splice.Sound {
+			sounds = append(sounds, e.PTS)
+		}
+	})
+	if len(sounds) < 2 {
+		t.Fatal("switched stream did not contain consecutive audio PES packets")
+	}
+	for i := 1; i < len(sounds); i++ {
+		if sounds[i] <= sounds[i-1] {
+			t.Fatalf("audio PTS at PES %d went from %s to %s", i, sounds[i-1], sounds[i])
+		}
 	}
 	perSecond, jump := bitrates(t, ffprobePath, file)
 	if jump > 0.5 {
@@ -186,7 +202,7 @@ func prepared(t *testing.T, caps media.Capabilities) (presentation, context.Cont
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	t.Cleanup(cancel)
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.preparePresentation()
 	if err != nil {
 		t.Fatalf("preparing: %v", err)
@@ -241,7 +257,7 @@ func TestACastLightenedThenLiftedIsOneStream(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.preparePresentation()
 	if err != nil {
 		t.Fatal(err)
@@ -361,7 +377,7 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.preparePresentation()
 	if err != nil {
 		t.Fatal(err)

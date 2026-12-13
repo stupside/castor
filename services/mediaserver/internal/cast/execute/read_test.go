@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stupside/castor/services/mediaserver/internal/cast/compose"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
@@ -78,7 +80,7 @@ func TestASilentSourceRunsNoBurnInAtAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.releases.push(unfollow)
+	s.scope.Push(unfollow)
 	buf, err := s.read(t.TempDir(), followed)
 	if err != nil {
 		t.Fatalf("starting the read: %v", err)
@@ -108,16 +110,16 @@ func TestReleasingAReadStopsItsTranscriptionBeforeTheWorkDirGoes(t *testing.T) {
 
 	// Stands for the workspace, acquired before the read and so released after it.
 	var running int64
-	s.releases.push(func() error { running = burn.attached.Load() - burn.ended.Load(); return nil })
+	s.scope.Push(func() error { running = burn.attached.Load() - burn.ended.Load(); return nil })
 	followed, unfollow, err := s.follow(program)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.releases.push(unfollow)
+	s.scope.Push(unfollow)
 	if _, err := s.read(t.TempDir(), followed); err != nil {
 		t.Fatalf("starting the read: %v", err)
 	}
-	if err := s.releases.release(); err != nil {
+	if err := s.scope.Release(); err != nil {
 		t.Fatal(err)
 	}
 	if burn.attached.Load() != 1 || running != 0 {
@@ -137,7 +139,7 @@ func TestReleasingAReadStopsItWhileItsSourceStillAnswers(t *testing.T) {
 		t.Fatalf("starting the read: %v", err)
 	}
 	released := make(chan error, 1)
-	go func() { released <- s.releases.release() }()
+	go func() { released <- s.scope.Release() }()
 	select {
 	case <-released:
 	case <-time.After(10 * time.Second):
@@ -181,7 +183,7 @@ func TestABurnInIsFedAndAwaitedByTheCastThatRunsIt(t *testing.T) {
 func readingAttempt(t *testing.T, c Cast, a recovery.Attempt) *preparation {
 	t.Helper()
 	s := testPreparation(t.Context(), c, a)
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	return s
 }
 
@@ -223,7 +225,7 @@ func TestReadOwnsPCMInterruption(t *testing.T) {
 		t.Fatal("PCM did not start")
 	}
 	released := make(chan error, 1)
-	go func() { released <- s.releases.release() }()
+	go func() { released <- s.scope.Release() }()
 	select {
 	case <-buf.reader.Done():
 	case <-time.After(3 * time.Second):
@@ -244,8 +246,8 @@ func TestReadOwnsPCMInterruption(t *testing.T) {
 // testPreparation supplies the attempt-owned scope without a playback coordinator.
 func testPreparation(parent context.Context, c Cast, a recovery.Attempt) *preparation {
 	ctx, cancel := context.WithCancelCause(parent)
-	scope := &releases{ctx: ctx}
-	scope.interrupt(func() { cancel(nil) })
+	scope := teardown.NewScope(ctx)
+	scope.Interrupt(func() { cancel(nil) })
 	return newPreparation(ctx, c, a, scope, make(chan error, 1))
 }
 
@@ -267,4 +269,18 @@ func TestTheGeneratedCaptionsAreInTheLanguageTheTranscriptIsIn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Fixture tests exercise preparation without a device event loop. Production
+// advances these operations only through the attempt coordinator.
+func (s *preparation) preparePresentation() (presentation, error) {
+	inspected, err := s.inspectPresentation()
+	if err != nil {
+		return inspected.presentation, err
+	}
+	planned, err := s.planPresentation(inspected)
+	if err != nil || planned.kind == compose.Handoff {
+		return planned.presentation, err
+	}
+	return s.producePresentation(planned)
 }

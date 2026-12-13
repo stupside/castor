@@ -6,11 +6,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/testhttp"
@@ -30,7 +33,7 @@ func (d *captionPlayback) Play(_ context.Context, p Playback) error {
 func (d *captionPlayback) AwaitEnd(ctx context.Context) error { return d.wait(ctx) }
 
 func TestHandoffKeepsCaptionsAvailableUntilPlaybackEnds(t *testing.T) {
-	caps := chromecastLike(media.MP4)
+	caps := outputtest.ChromecastLike(media.MP4)
 	caps.Formats[0].Captions = []media.CaptionFormat{media.CaptionVTT}
 	s := captionedAttempt(t, caps, []string{"en"})
 	listener := &pipeListener{connections: make(chan net.Conn), done: make(chan struct{})}
@@ -115,13 +118,39 @@ func (l *pipeListener) dial(ctx context.Context, _, _ string) (net.Conn, error) 
 func TestHandoffPropagatesPlaybackFailureAndCancellation(t *testing.T) {
 	failed := errors.New("receiver decoder failed")
 	for _, ending := range []error{failed, context.Canceled} {
-		d := &captionPlayback{caps: chromecastLike(media.MP4)}
+		d := &captionPlayback{caps: outputtest.ChromecastLike(media.MP4)}
 		d.wait = func(context.Context) error { return ending }
 		s := newCoordinator(t.Context(), Cast{Device: d}, recovery.Attempt{Program: programFromStream(t, handoffStream())})
 		_, err := s.run()
-		_ = s.releases.release()
+		_ = s.scope.Release()
 		if !errors.Is(err, ending) {
 			t.Fatalf("got %v, want %v", err, ending)
 		}
+	}
+}
+
+func TestAProgramWithNoEndIsHandedAsAStreamWithNoEnd(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		p    presentation
+		want Stream
+	}{
+		{"a source", presentation{source: true, contentType: media.HLS, live: true}, Source{ContentType: media.HLS, Live: true}},
+		{
+			"a playlist in another format",
+			presentation{contentType: "application/example", segments: "video/example"},
+			Playlist{Segments: "video/example"},
+		},
+		{"a playlist", presentation{contentType: media.HLS, segments: media.MP4, live: true}, Playlist{Segments: media.MP4, Live: true}},
+		{"a served stream", presentation{contentType: media.MPEGTS, live: true}, Served{ContentType: media.MPEGTS, Live: true}},
+		{"a source with an end", presentation{source: true, contentType: media.MP4, runtime: time.Hour}, Source{ContentType: media.MP4, Runtime: time.Hour}},
+		{"a playlist with an end", presentation{contentType: media.HLS, segments: media.MP4, runtime: time.Hour}, Playlist{Runtime: time.Hour, Segments: media.MP4}},
+		{"a served stream with an end", presentation{contentType: media.MPEGTS, runtime: time.Hour}, Served{ContentType: media.MPEGTS, Runtime: &Runtime{Length: time.Hour}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.p.stream(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("stream = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

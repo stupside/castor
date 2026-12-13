@@ -1,7 +1,6 @@
 package execute
 
 import (
-	"context"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -10,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
-	"github.com/stupside/castor/services/mediaserver/internal/encoder"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
@@ -35,7 +34,7 @@ func TestEncodeTriesNextTransportWhenHostCannotEncodeForFirst(t *testing.T) {
 		{Transport: media.TransportHLS, Video: media.VideoSupport{Codec: media.CodecHEVC}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}},
 		{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}},
 	}}
-	s.Encoders = func(context.Context, media.Codec, bool) (encoder.Encoder, bool) { return encoder.Encoder{}, false }
+	s.Encoders = nil
 	opts, err := s.encode(feed{buffered: buf}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +116,7 @@ func TestALiveCastIsOfferedSegmentedBeforeWhatTheDeviceListsFirst(t *testing.T) 
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// The device lists MP4 first.
-			offered := testOutputs().Selections(chromecastLike(media.MP4, media.HLS), nil, tt.live)
+			offered := outputtest.Factory().Selections(outputtest.ChromecastLike(media.MP4, media.HLS), nil, tt.live)
 			if len(offered) != 2 || offered[0].Plan.Format().ContentType != tt.want {
 				t.Fatalf("offered %d deliveries, the first %v, want 2 and %s first", len(offered), offered[0].Plan.Format().ContentType, tt.want)
 			}

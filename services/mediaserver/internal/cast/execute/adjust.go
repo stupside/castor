@@ -2,6 +2,7 @@ package execute
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
@@ -39,7 +41,7 @@ type adjustable struct {
 	ceiling media.Bitrate
 	made    int
 	// run holds what the last seek started, released once another takes its place; nil before any seek.
-	run *releases
+	run *teardown.Scope
 }
 
 var (
@@ -53,16 +55,24 @@ type served interface {
 	output.Seekable
 }
 
-func newAdjustable(s *preparation, spec stageSpec, dir string, stream served, audience health.Audience, reader *pull, chain *stages) *adjustable {
+func newAdjustable(
+	s *preparation,
+	spec stageSpec,
+	dir string,
+	stream served,
+	audience health.Audience,
+	reader *pull,
+	chain *stages,
+) *adjustable {
 	a := &adjustable{s: s, spec: spec, dir: dir, stream: stream, audience: audience, reader: reader, sought: make(chan struct{}, 1), stages: chain, ceiling: s.MaxBitrate}
-	s.releases.push(func() error {
+	s.scope.Push(func() error {
 		a.mu.Lock()
 		run := a.run
 		a.mu.Unlock()
 		if run == nil {
 			return nil
 		}
-		return run.release()
+		return run.Release()
 	})
 	return a
 }
@@ -79,10 +89,14 @@ func (a *adjustable) unit() producer {
 
 // Done is closed once what makes the delivery now has ended; a change replaces it, so a watcher asks again.
 func (a *adjustable) Done() <-chan struct{} { return a.unit().Done() }
-func (a *adjustable) Err() error            { return a.unit().Err() }
-func (a *adjustable) Evidence() []string    { return a.unit().Evidence() }
-func (a *adjustable) Fed() bool             { return a.unit().Fed() }
-func (a *adjustable) onHardware() bool      { return a.unit().onHardware() }
+
+func (a *adjustable) Err() error { return a.unit().Err() }
+
+func (a *adjustable) Evidence() []string { return a.unit().Evidence() }
+
+func (a *adjustable) Fed() bool { return a.unit().Fed() }
+
+func (a *adjustable) HardwareEncoder() string { return a.unit().HardwareEncoder() }
 
 func (a *adjustable) chain() (*stages, int64) {
 	a.mu.Lock()
@@ -91,13 +105,13 @@ func (a *adjustable) chain() (*stages, int64) {
 }
 
 // scope is where what the delivery starts now is released: with the last seek's, else with the attempt.
-func (a *adjustable) scope() *releases {
+func (a *adjustable) scope() *teardown.Scope {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.run != nil {
 		return a.run
 	}
-	return a.s.releases
+	return a.s.scope
 }
 
 // Progress is what the read made until encoders carry it on, then the bytes of the stream as served and the media they hold.
@@ -165,7 +179,7 @@ func (a *adjustable) begin(ctx context.Context, ceiling media.Bitrate) (int64, e
 			change.abandon()
 			return 0, err
 		}
-		carried, err := a.spoolIn(a.scope(), change.opts.Format.Extension)
+		carried, err := a.newSpool(change.opts.Format.Extension)
 		if err != nil {
 			first.close()
 			change.abandon()
@@ -174,6 +188,10 @@ func (a *adjustable) begin(ctx context.Context, ceiling media.Bitrate) (int64, e
 		if !a.stream.Continue(cut.Offset, carried) {
 			// The device was written past the cut meanwhile.
 			first.close()
+			if err := carried.Close(); err != nil {
+				change.abandon()
+				return 0, fmt.Errorf("closing refused continuation: %w", err)
+			}
 			continue
 		}
 		a.mu.Lock()
@@ -192,7 +210,7 @@ func (a *adjustable) begin(ctx context.Context, ceiling media.Bitrate) (int64, e
 }
 
 // Seek makes the stream again from at, a position in the attempt's program, for a device that asked for it there, and has the output serve it.
-func (a *adjustable) Seek(ctx context.Context, at time.Duration) error {
+func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 	a.changing.Lock()
 	defer a.changing.Unlock()
 	// A device that gave up on a seek while a change held the delivery has asked again since.
@@ -210,7 +228,12 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) error {
 			return err
 		}
 	}
-	run := &releases{ctx: a.s.releases.ctx}
+	run := teardown.NewScope(a.s.ctx)
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, run.Release())
+		}
+	}()
 	a.mu.Lock()
 	a.made++
 	path := filepath.Join(a.dir, fmt.Sprintf("seek-%d%s", a.made, encoding.SpoolFormat.Extension))
@@ -218,14 +241,12 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) error {
 	a.mu.Unlock()
 	read, err := a.s.readAt(ctx, run, program, a.s.attempt.Program.Start+at, from, path, known)
 	if err != nil {
-		_ = run.release()
 		return err
 	}
 	waiting, cancel := context.WithTimeout(ctx, cutWait)
 	first, err := read.index.Wait(waiting, 0)
 	cancel()
 	if err != nil {
-		_ = run.release()
 		return fmt.Errorf("the read made no keyframe: %w", err)
 	}
 	origin, _ := a.reader.index.First()
@@ -235,12 +256,10 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) error {
 	var next *stages
 	if chain != nil {
 		if out, next, err = a.encodeFrom(ctx, run, read, first, ceiling); err != nil {
-			_ = run.release()
 			return err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		_ = run.release()
 		return err
 	}
 	// The output moves on before what it leaves stops, so no client takes that end for the stream's.
@@ -261,8 +280,8 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) error {
 	if left != nil {
 		// Released now, so the read it left does not outlive it, and joined with the attempt, which hears how that went.
 		released := make(chan error, 1)
-		go func() { released <- left.release() }()
-		a.s.releases.worker(nil, func() error { return <-released })
+		go func() { released <- left.Release() }()
+		a.s.scope.Worker(nil, func() error { return <-released })
 	}
 	select {
 	case a.sought <- struct{}{}:
@@ -273,7 +292,13 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) error {
 }
 
 // encodeFrom starts encoders over read from first, as the plan for ceiling says, writing a stream of their own released with rel.
-func (a *adjustable) encodeFrom(ctx context.Context, rel *releases, read *pull, first splice.Cut, ceiling media.Bitrate) (*storage.Spool, *stages, error) {
+func (a *adjustable) encodeFrom(
+	ctx context.Context,
+	rel *teardown.Scope,
+	read *pull,
+	first splice.Cut,
+	ceiling media.Bitrate,
+) (*storage.Spool, *stages, error) {
 	opts, err := a.spec.plan(read, ceiling)
 	if err != nil {
 		return nil, nil, fmt.Errorf("planning the cast for %s: %w", ceiling, err)
@@ -282,7 +307,7 @@ func (a *adjustable) encodeFrom(ctx context.Context, rel *releases, read *pull, 
 	if err != nil {
 		return nil, nil, err
 	}
-	out, err := a.spoolIn(rel, opts.Format.Extension)
+	out, err := a.newSpool(opts.Format.Extension)
 	if err != nil {
 		st.close()
 		return nil, nil, err
@@ -297,8 +322,8 @@ func (a *adjustable) workdir() error {
 	return nil
 }
 
-// spoolIn opens a buffer for a stream the delivery makes anew, released with rel.
-func (a *adjustable) spoolIn(rel *releases, extension string) (*storage.Spool, error) {
+// newSpool opens a buffer owned by the caller until startIn takes it.
+func (a *adjustable) newSpool(extension string) (*storage.Spool, error) {
 	a.mu.Lock()
 	a.made++
 	path := filepath.Join(a.dir, fmt.Sprintf("made-%d%s", a.made, extension))
@@ -307,12 +332,12 @@ func (a *adjustable) spoolIn(rel *releases, extension string) (*storage.Spool, e
 	if err != nil {
 		return nil, fmt.Errorf("opening the spool a stream is made in: %w", err)
 	}
-	rel.push(sp.Close)
 	return sp, nil
 }
 
 // startIn runs encoders from first, cut at pts, written to out and released with rel; they count the media from where the cast's first read began.
-func (a *adjustable) startIn(rel *releases, first *stage, out *storage.Spool, pts time.Duration) *stages {
+func (a *adjustable) startIn(rel *teardown.Scope, first *stage, out *storage.Spool, pts time.Duration) *stages {
+	rel.Push(out.Close)
 	write := func(ctx context.Context, from io.Reader) error {
 		_, err := io.Copy(out, from)
 		out.CloseWrite(err)
@@ -320,7 +345,7 @@ func (a *adjustable) startIn(rel *releases, first *stage, out *storage.Spool, pt
 	}
 	origin, _ := a.reader.index.First()
 	chain := startStages(a.s.ctx, a.reader, first, max(0, pts-origin), a.taken, a.spec, write)
-	rel.worker(chain.stop, func() error {
+	rel.Worker(chain.stop, func() error {
 		<-chain.Done()
 		return chain.Err()
 	})

@@ -1,16 +1,26 @@
 package execute
 
 import (
+	"context"
 	"errors"
+	"time"
 
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
+// diagnosis keeps the concrete encoder name local to execution.
+type diagnosis struct {
+	recovery.Evidence
+	hardware string
+}
+
 // evidence is what an attempt left behind, read from how far it ran and how it ended.
-func evidence(r ran, err error, cancelled bool) recovery.Evidence {
+func evidence(r ran, err error, cancelled bool) diagnosis {
+	var hardware string
 	e := recovery.Evidence{Reached: r.reached, Began: r.began, Cancelled: cancelled, Vitals: r.seen}
 	if err == nil {
 		e.Reached = health.Delivered
@@ -25,8 +35,8 @@ func evidence(r ran, err error, cancelled bool) recovery.Evidence {
 		e.Copied = p.copying()
 		e.Lines = p.Evidence()
 		// A hardware encode that exited on its own is retried in software: its exit cannot tell the encoder from the source.
-		if p.tail().onHardware() && e.ReadErr != nil && e.ReadExit > 0 {
-			e.EncodeErr, e.Hardware = e.ReadErr, true
+		if name := p.tail().HardwareEncoder(); name != "" && e.ReadErr != nil && e.ReadExit > 0 {
+			e.EncodeErr, hardware = e.ReadErr, name
 		}
 	}
 
@@ -36,8 +46,8 @@ func evidence(r ran, err error, cancelled bool) recovery.Evidence {
 	if unread, ok := errors.AsType[*timelineUnreadable](err); ok {
 		e.TimelineErr = unread.err
 	}
-	if failed, ok := errors.AsType[*encoderFailed](err); ok {
-		e.EncodeErr, e.Hardware, e.Lines = failed.err, failed.hardware, failed.lines
+	if failed, ok := errors.AsType[*production.Failure](err); ok {
+		e.EncodeErr, hardware, e.Lines = failed.Err, failed.Hardware, failed.Lines
 	}
 	if undelivered, ok := errors.AsType[*health.Undelivered](err); ok {
 		e.Undelivered = undelivered
@@ -58,5 +68,29 @@ func evidence(r ran, err error, cancelled bool) recovery.Evidence {
 	if errors.Is(err, storage.ErrSpoolLimit) || errors.Is(e.ReadErr, storage.ErrSpoolLimit) {
 		e.ResourceErr = storage.ErrSpoolLimit
 	}
+	e.Hardware = hardware != ""
+	return diagnosis{Evidence: e, hardware: hardware}
+}
+
+// withPlace asks the device where it got to when its encode failed in a delivery no watch placed the viewer in.
+func withPlace(ctx context.Context, dev Device, a recovery.Attempt, e recovery.Evidence) recovery.Evidence {
+	// A live program resumes at its edge, and a gone device has no place to say.
+	if ctx.Err() != nil || e.EncodeErr == nil || e.Reached < health.Playing || e.DeviceGone != nil || a.Live() {
+		return e
+	}
+	if _, placed := e.Vitals.Reached(); placed {
+		return e
+	}
+	// A device that has played says more than nothing; one that says nothing has not been watched.
+	if at, _, known := askPosition(ctx, dev); known && at > 0 {
+		e.Vitals = e.Vitals.WithHead(at)
+	}
 	return e
+}
+
+// askPosition is where dev says it plays, within askFor; known is false for a device that cannot say.
+func askPosition(ctx context.Context, dev Device) (at time.Duration, held, known bool) {
+	asking, cancel := context.WithTimeout(ctx, askFor)
+	defer cancel()
+	return dev.Position(asking)
 }

@@ -74,7 +74,12 @@ func ladderPlan(program media.Program) fetch.Plan {
 	return uniformFetchPlan(program, fetch.Policy{Deadline: testReadDeadline, SegmentRetries: 3, Pace: fetch.Pace{Realtime: 1, Burst: time.Minute, Catchup: 2}})
 }
 
-func (l *ladderOrigin) Resolve(_ context.Context, _ *source.Stream, chosen source.Rendition, _ media.Bitrate) (source.Resolution, error) {
+func (l *ladderOrigin) Resolve(
+	_ context.Context,
+	_ *source.Stream,
+	chosen source.Rendition,
+	_ media.Bitrate,
+) (source.Resolution, error) {
 	program, ok := l.programs[chosen.URL.String()]
 	if !ok {
 		return source.Resolution{}, fmt.Errorf("no such rung: %s", chosen.URL)
@@ -124,7 +129,12 @@ func frames(t *testing.T, ffprobePath, file string) (widths map[int]map[int]int,
 }
 
 // moved runs a cast of the ladder's heavy rung on caps, switches it to ceiling once its device has taken head bytes, and returns it with after bytes more.
-func moved(t *testing.T, caps media.Capabilities, head, after int, ceiling media.Bitrate) (served []byte, ladder *ladderOrigin, p presentation) {
+func moved(
+	t *testing.T,
+	caps media.Capabilities,
+	head, after int,
+	ceiling media.Bitrate,
+) (served []byte, ladder *ladderOrigin, p presentation) {
 	t.Helper()
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
 	ladder = serveLadder(t, ffmpegPath)
@@ -137,7 +147,7 @@ func moved(t *testing.T, caps media.Capabilities, head, after int, ceiling media
 		Try: 1, Program: program, Fetch: ladderPlan(program),
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	var err error
 	if p, err = s.preparePresentation(); err != nil {
 		t.Fatalf("preparing: %v", err)
@@ -227,7 +237,7 @@ func TestASeamedProgramIsNeverCarriedOnFromAnotherRung(t *testing.T) {
 		Try: 1, Program: program, Fetch: ladderPlan(program),
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.preparePresentation()
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +275,7 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 		Try: 1, Program: program, Fetch: ladderPlan(program),
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.preparePresentation()
 	if err != nil {
 		t.Fatal(err)
@@ -353,7 +363,7 @@ func TestAMoveToAnotherRungStillWaitingStands(t *testing.T) {
 		Try: 1, Program: program, Fetch: ladderPlan(program),
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
-	t.Cleanup(func() { _ = s.releases.release() })
+	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.preparePresentation()
 	if err != nil {
 		t.Fatal(err)

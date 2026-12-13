@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -37,7 +38,7 @@ func awaitArtifact(ctx context.Context, d delivery) error {
 // wedgedOn types a wedged verdict as the failure of the encode making the delivery when it wedged.
 func wedgedOn(err error, d delivery) error {
 	if f, ok := errors.AsType[*health.Fault](err); ok && f.Kind == health.Wedged {
-		return &encoderFailed{err: err, hardware: d.output.onHardware(), lines: d.output.Evidence()}
+		return &production.Failure{Err: err, Hardware: d.output.HardwareEncoder(), Lines: d.output.Evidence()}
 	}
 	return err
 }
@@ -51,17 +52,39 @@ func readMonitor(reader *pull, m health.Monitor) health.Monitor {
 }
 
 // playingMonitor judges a buffered cast by its read and encoder, and one reading its source by its encoder.
-func playingMonitor(f feed, d delivery, aud health.Audience, maxBitrate media.Bitrate, climb time.Duration, dev Device) health.Monitor {
-	m := health.Monitor{Subject: "the playing cast", Phase: health.Playing, Audience: aud, Playhead: dev, Published: d.sink.Artifact().Published, Served: d.output, Fed: d.output.Fed, Switchable: d.rate != nil, MaxBitrate: maxBitrate, Asked: maxBitrate, Climb: climb}
+func playingMonitor(
+	f feed,
+	d delivery,
+	aud health.Audience,
+	maxBitrate media.Bitrate,
+	climb time.Duration,
+	dev Device,
+) health.Monitor {
+	m := health.Monitor{
+		Subject:    "the playing cast",
+		Phase:      health.Playing,
+		Audience:   aud,
+		Playhead:   dev,
+		Published:  d.sink.Artifact().Published,
+		Served:     d.output,
+		Fed:        d.output.Fed,
+		Switchable: d.rate != nil,
+		MaxBitrate: maxBitrate,
+		Asked:      maxBitrate,
+		Climb:      climb,
+	}
+
 	if d.rate != nil {
 		// A watch begun again after a seek starts from the rate the delivery was changed to, not the cast's own.
 		m.Asked = d.rate.Ceiling()
 	}
+
 	if f.buffered != nil {
 		// Only a read that can get ahead of the device is worth holding the device for.
 		m.Holdable = !f.buffered.live
 		return readMonitor(f.buffered.reader, m)
 	}
+
 	m.Producer, m.Telemetry = d.output, d.output
 	m.Landed = d.sink.Artifact().Landed
 	return m

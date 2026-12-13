@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
@@ -97,8 +98,8 @@ func TestGeneratedCaptionsStayOnTheirSoundWhereverTheReadResumes(t *testing.T) {
 				t.Fatal(err)
 			}
 			s.FFmpegPath = ffmpegPath
-			s.Publisher = loopback{}
-			s.capabilities = chromecastLike(media.HLS, media.MP4)
+			s.Publisher = outputtest.Loopback{}
+			s.capabilities = outputtest.ChromecastLike(media.HLS, media.MP4)
 			s.capabilities.Formats[0].Transport = media.TransportHLSWebVTT
 			f := feed{buffered: buf}
 			opts, err := s.encode(f, nil)

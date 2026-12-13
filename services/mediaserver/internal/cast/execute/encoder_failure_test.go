@@ -2,9 +2,6 @@ package execute
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,13 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/codec"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder/software"
-	"github.com/stupside/castor/services/mediaserver/internal/ffmpeg"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 )
@@ -90,8 +85,10 @@ func (d *fetchingDevice) AwaitEnd(ctx context.Context) error {
 }
 
 func (d *fetchingDevice) Capabilities() media.Capabilities { return d.caps }
-func (*fetchingDevice) Pause(context.Context) error        { return nil }
-func (*fetchingDevice) Resume(context.Context) error       { return nil }
+
+func (*fetchingDevice) Pause(context.Context) error { return nil }
+
+func (*fetchingDevice) Resume(context.Context) error { return nil }
 
 // revisions hears the actions a cast revised with.
 type revisions struct {
@@ -100,14 +97,34 @@ type revisions struct {
 }
 
 func (*revisions) Attempting(int) {}
+
 func (r *revisions) Revising(action recovery.Action, _ string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.actions = append(r.actions, action)
 }
 
+// assumedHardware offers a specific encoder without testing it on the synthetic picture first.
+type assumedHardware struct {
+	Encoders
+	name  string
+	flags []string
+}
+
+func (h assumedHardware) Best(ctx context.Context, c media.Codec, soft bool) (encoder.Encoder, bool) {
+	if soft || c != media.CodecH264 {
+		return h.Encoders.Best(ctx, c, true)
+	}
+	return encoder.Encoder{Name: h.name, Codec: c, Hardware: true, Flags: h.flags}, true
+}
+
 // faultCast casts links through testdata/ffmpeg-fault, with hardwareName as the hardware H.264 encoder.
-func faultCast(t *testing.T, dev Device, hardwareName string, links ...*source.Stream) (actions []recovery.Action, ran []recovery.Attempt, outcomes []recovery.Outcome, err error) {
+func faultCast(
+	t *testing.T,
+	dev Device,
+	hardwareName string,
+	links ...*source.Stream,
+) (actions []recovery.Action, ran []recovery.Attempt, outcomes []recovery.Outcome, err error) {
 	t.Helper()
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
 	faulty, err := filepath.Abs("testdata/ffmpeg-fault")
@@ -115,12 +132,10 @@ func faultCast(t *testing.T, dev Device, hardwareName string, links ...*source.S
 		t.Fatal(err)
 	}
 	c := realCast(dev, faulty, ffprobePath)
-	inSoftware := encoder.Best(ffmpegPath, nil, software.Family{Preset: software.Veryfast})
-	c.Encoders = func(ctx context.Context, codec media.Codec, soft bool) (encoder.Encoder, bool) {
-		if soft || codec != media.CodecH264 {
-			return inSoftware(ctx, codec, true)
-		}
-		return encoder.Encoder{Name: hardwareName, Codec: media.CodecH264, Hardware: true, Flags: []string{"-pix_fmt", "yuv420p"}}, true
+	c.Encoders = assumedHardware{
+		encoder.NewPool(ffmpegPath, nil, software.Family{Preset: software.Veryfast}),
+		hardwareName,
+		[]string{"-pix_fmt", "yuv420p"},
 	}
 	var mu sync.Mutex
 	runner := runnerFunc(func(ctx context.Context, a recovery.Attempt) recovery.Outcome {
@@ -140,7 +155,12 @@ func faultCast(t *testing.T, dev Device, hardwareName string, links ...*source.S
 // linkOrigin resolves every link to its own program.
 type linkOrigin struct{ t *testing.T }
 
-func (o linkOrigin) Resolve(_ context.Context, s *source.Stream, _ source.Rendition, _ media.Bitrate) (source.Resolution, error) {
+func (o linkOrigin) Resolve(
+	_ context.Context,
+	s *source.Stream,
+	_ source.Rendition,
+	_ media.Bitrate,
+) (source.Resolution, error) {
 	return source.Resolution{Program: programFromStream(o.t, s)}, nil
 }
 
@@ -227,16 +247,19 @@ func (d *playheadDevice) AwaitEnd(ctx context.Context) error {
 func (d *playheadDevice) Position(context.Context) (time.Duration, bool, bool) {
 	return d.at, false, true
 }
+
 func (d *playheadDevice) Capabilities() media.Capabilities { return d.caps }
-func (*playheadDevice) Pause(context.Context) error        { return nil }
-func (*playheadDevice) Resume(context.Context) error       { return nil }
+
+func (*playheadDevice) Pause(context.Context) error { return nil }
+
+func (*playheadDevice) Resume(context.Context) error { return nil }
 
 // A playlist has no watch to keep where the viewer got to, so a failed attempt asks the device, and the retry resumes from its answer.
 func TestAHardwareEncodeThatDiedWhilePlayingAPlaylistIsMadeAgainInSoftwareFromWhereTheDeviceGot(t *testing.T) {
 	t.Parallel()
 	ffmpegPath, _ := requireFFmpegTools(t)
 	stream := sourceOf(t, generateFixture(t, ffmpegPath, "movie.ts", 60, []string{"-vf", "noise=alls=40:allf=t", "-c:v", "mpeg4", "-c:a", "aac", "-ac", "2", "-shortest", "-f", "mpegts"}))
-	dev := &playheadDevice{caps: chromecastLike(media.HLS), at: 25 * time.Second}
+	dev := &playheadDevice{caps: outputtest.ChromecastLike(media.HLS), at: 25 * time.Second}
 
 	actions, ran, outcomes, err := faultCast(t, dev, "h264_crash_late", stream)
 	if err != nil {
@@ -303,30 +326,6 @@ func mp4Only() media.Capabilities {
 	return media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}
 }
 
-func TestAnOutputTheReceiverRefusesIsTheEncodesOnlyWhereItEncodedWhatWasRefused(t *testing.T) {
-	hardware := codec.Encode(codec.VideoEncode{Encoder: encoder.Encoder{Name: "h264_videotoolbox", Hardware: true}})
-	sound := codec.Encode(codec.AudioEncode{Codec: media.CodecAAC})
-	refused := func(axes media.Axes) error { return fmt.Errorf("validating: %w", &encoding.Mismatch{Refused: axes}) }
-	for _, tt := range []struct {
-		name     string
-		err      error
-		opts     encoding.EncodeOptions
-		failed   bool
-		onDevice bool
-	}{
-		{"a picture made on hardware", refused(media.Axes{Video: true}), encoding.EncodeOptions{Video: hardware, Audio: codec.CopyAudio()}, true, true},
-		{"a picture copied as it was", refused(media.Axes{Video: true}), encoding.EncodeOptions{Video: codec.CopyVideo(), Audio: sound}, false, false},
-		{"a sound encoded beside a hardware picture", refused(media.Axes{Audio: true}), encoding.EncodeOptions{Video: hardware, Audio: sound}, true, false},
-		{"both halves", refused(media.Axes{Video: true, Audio: true}), encoding.EncodeOptions{Video: hardware, Audio: sound}, false, false},
-		{"a validation that ran out of time", fmt.Errorf("validating encoded output: %w", context.DeadlineExceeded), encoding.EncodeOptions{Video: hardware, Audio: sound}, false, false},
-	} {
-		failed, ok := errors.AsType[*encoderFailed](encodeFault(tt.err, tt.opts))
-		if ok != tt.failed || ok && failed.hardware != tt.onDevice {
-			t.Errorf("%s: encode failed %t (hardware %t), want %t (hardware %t)", tt.name, ok, ok && failed.hardware, tt.failed, tt.onDevice)
-		}
-	}
-}
-
 // A hardware encode's exit over the source cannot be told from the source's, so each link has software make it again before it is given up.
 func TestARemuxOfDeadLinksIsMadeAgainInSoftwareOnEachBeforeItIsGivenUp(t *testing.T) {
 	t.Parallel()
@@ -342,29 +341,5 @@ func TestARemuxOfDeadLinksIsMadeAgainInSoftwareOnEachBeforeItIsGivenUp(t *testin
 	want := []recovery.Action{recovery.SoftwareEncode, recovery.SwitchCandidate, recovery.SoftwareEncode}
 	if err == nil || !slices.Equal(actions, want) {
 		t.Fatalf("the cast ended on %v after revisions %v, want a refusal after %v", err, actions, want)
-	}
-}
-
-func TestAnExitOverTheSourceIsTheEncodesOnlyBySignalOrOnHardware(t *testing.T) {
-	for _, tt := range []struct {
-		name     string
-		script   string
-		hardware bool
-		buffered bool
-		own      bool
-	}{
-		{"an exit over castor's buffer", "exit 3", false, true, true},
-		{"an exit over the source", "exit 3", false, false, false},
-		{"an exit of a hardware encode over the source", "exit 3", true, false, true},
-		{"a signal of its own over the source", "kill -SEGV $$", false, false, true},
-	} {
-		proc, err := ffmpeg.Start(t.Context(), "/bin/sh", ffmpeg.Command{Args: []string{"-c", tt.script}}, ffmpeg.Options{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _ = io.Copy(io.Discard, proc.Stdout)
-		if _, own := errors.AsType[*encoderFailed](encoderResult(t.Context(), proc, tt.hardware, tt.buffered)); own != tt.own {
-			t.Errorf("%s: the encode's own failure %t, want %t", tt.name, own, tt.own)
-		}
 	}
 }

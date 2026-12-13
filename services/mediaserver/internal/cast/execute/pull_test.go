@@ -4,18 +4,22 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
-
 	"golang.org/x/sync/semaphore"
 
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/ffmpeg"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/probe"
+	"github.com/stupside/castor/services/mediaserver/internal/source"
 )
 
 // TestTheReadsFloorEncodeIsCappedAtTheCastsCeiling: an uncapped read encode falls below realtime.
@@ -33,7 +37,7 @@ func TestTheReadsFloorEncodeIsCappedAtTheCastsCeiling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.releases.push(unfollow)
+	s.scope.Push(unfollow)
 	buf, err := s.read(t.TempDir(), followed)
 	if err != nil {
 		t.Fatal(err)
@@ -152,11 +156,53 @@ func TestEncoderResultPreservesExpiredLiveInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = io.Copy(io.Discard, proc.Stdout)
-	err = encoderResult(t.Context(), proc, false, false)
+	err = production.Result(t.Context(), proc, "", false)
 	if !errors.Is(err, storage.ErrSpoolExpired) {
 		t.Fatalf("encoder erased expiry: %v", err)
 	}
 	if got := evidence(ran{}, err, false); !errors.Is(got.ResourceErr, storage.ErrSpoolExpired) {
 		t.Fatalf("lost expiry evidence: %+v", got)
+	}
+}
+
+func TestAReadWhoseHardwareEncodeExitedIsTakenForTheEncodesFailure(t *testing.T) {
+	ffmpegPath, ffprobePath := requireFFmpegTools(t)
+	origin := serveFixture(t, ffmpegPath)
+	gone := httptest.NewServer(http.HandlerFunc(http.NotFound))
+	t.Cleanup(gone.Close)
+	deadURL, _ := url.Parse(gone.URL + "/gone.mp4")
+
+	c := realCast(&fakeDevice{}, ffmpegPath, ffprobePath)
+	// libx264 refuses 4:4:4 in a baseline profile as a phone's encoder might refuse a picture.
+	c.Encoders = assumedHardware{c.Encoders, "libx264", []string{"-profile:v", "baseline", "-pix_fmt", "yuv444p"}}
+
+	for _, tt := range []struct {
+		name     string
+		stream   *source.Stream
+		software bool
+		blamed   bool
+		whole    bool
+	}{
+		{"a hardware encode that refuses the picture", origin.stream(), false, true, false},
+		{"the same read made in software", origin.stream(), true, false, true},
+		{"a hardware read of a dead link, which cannot be told from it", &source.Stream{URL: deadURL, ContentType: media.MP4}, false, true, false},
+		{"a software read of a dead link", &source.Stream{URL: deadURL, ContentType: media.MP4}, true, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			program := programFromStream(t, tt.stream)
+			s := readingAttempt(t, c, recovery.Attempt{Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline), Decode: media.Axes{Video: true}, Software: tt.software})
+			buf, err := s.read(t.TempDir(), program)
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-buf.reader.Done()
+			e := evidence(ran{reader: buf.reader}, buf.reader.Err(), false)
+			if blamed := e.EncodeErr != nil && e.Hardware; blamed != tt.blamed {
+				t.Errorf("the read ended on %v with encode error %v (hardware %t), want its encoder blamed %t", e.ReadErr, e.EncodeErr, e.Hardware, tt.blamed)
+			}
+			if whole := e.ReadErr == nil; whole != tt.whole {
+				t.Errorf("the read ended on %v, want it whole %t", e.ReadErr, tt.whole)
+			}
+		})
 	}
 }
