@@ -8,7 +8,11 @@ for a do
 	h264_crash) signal=SEGV a=libx264 ;;
 	h264_crash_late) signal=SEGV after=10 a=libx264 ;;
 	h264_hang) signal=STOP a=libx264 ;;
-	h264_mute) signal=STOP after=0 a=libx264 ;;
+	h264_mute)
+		# Stop before exec. A background signal can arrive after the first frame.
+		kill -STOP "$$"
+		a=libx264
+		;;
 	h264_paced) a=libx264 ;;
 	-i) [ -n "$paced" ] && set -- "$@" -readrate 1 ;;
 	esac
