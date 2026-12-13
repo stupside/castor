@@ -79,6 +79,54 @@ func TestOnlySelectedTracksAreMapped(t *testing.T) {
 	}
 }
 
+func TestOnlySeparateLiveInputsBoundTheShortestBuffer(t *testing.T) {
+	live := media.Input{ID: "video", URL: mustURL(t, "https://media.test/video"), Fetch: media.Fetch{Live: true}}
+	audio := media.Input{ID: "audio", URL: mustURL(t, "https://media.test/audio"), Fetch: media.Fetch{Live: true}}
+	file := media.Input{ID: "file", URL: mustURL(t, "https://media.test/file")}
+	other := media.Input{ID: "other", URL: mustURL(t, "https://media.test/other")}
+	separate := []media.Input{live, audio}
+
+	for _, tt := range []struct {
+		name    string
+		inputs  []media.Input
+		end     media.EndPolicy
+		unpaced media.InputID
+		buffer  string
+	}{
+		{"separate live inputs", separate, media.EndAtShortest, "", "0.1"},
+		{"unpaced audio", separate, media.EndAtShortest, audio.ID, ""},
+		{"one live input", []media.Input{live}, media.EndAtShortest, "", ""},
+		{"finite inputs", []media.Input{file, other}, media.EndAtShortest, "", ""},
+		{"mixed inputs", []media.Input{live, file}, media.EndAtShortest, "", ""},
+		{"play through the longer input", separate, media.EndAtLongest, "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			video, sound := tt.inputs[0].ID, tt.inputs[len(tt.inputs)-1].ID
+			program := mustProgram(t, media.Program{
+				Inputs: tt.inputs, EndPolicy: tt.end, ClockInput: video,
+				Tracks: []media.TrackRef{{Input: video, Kind: media.TrackVideo}, {Input: sound, Kind: media.TrackAudio}},
+			})
+			plan := fetch.ForProgram(program, time.Second)
+			if tt.unpaced != "" {
+				plan[tt.unpaced] = fetch.Policy{}
+			}
+
+			source := mustProgramSource(t, program, plan)
+			for name, args := range map[string][]string{
+				"pull":   mustPullArgs(t, copyingPull(source)),
+				"encode": mustEncodeArgs(t, EncodeOptions{Input: FromSource(source), Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: aacAudio}),
+			} {
+				if slices.Contains(args, "-shortest") != (tt.end == media.EndAtShortest) {
+					t.Errorf("%s: wrong end policy in %q", name, args)
+				}
+				if got := argValue(args, "-shortest_buf_duration"); got != tt.buffer {
+					t.Errorf("%s: shortest buffer = %q, want %q in %q", name, got, tt.buffer, args)
+				}
+			}
+		})
+	}
+}
+
 func TestOffsetsAndEndPolicyAreRendered(t *testing.T) {
 	program := mustProgram(t, media.Program{Inputs: []media.Input{
 		{ID: "video", URL: mustURL(t, "https://media.test/video.mp4"), ContentType: media.MP4},

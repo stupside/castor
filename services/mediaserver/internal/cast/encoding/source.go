@@ -61,10 +61,26 @@ func (s ProgramSource) inputs() iter.Seq2[media.InputID, sourceInput] {
 }
 
 func (s ProgramSource) outputArgs() []string {
-	if s.program.EndPolicy == media.EndAtShortest {
-		return []string{"-shortest"}
+	if s.program.EndPolicy != media.EndAtShortest {
+		return nil
 	}
-	return nil
+
+	args := []string{"-shortest"}
+	if len(s.program.Inputs) < 2 {
+		return args
+	}
+	for _, input := range s.program.Inputs {
+		if !input.Fetch.Live || s.plan[input.ID].Pace.Realtime <= 0 {
+			return args
+		}
+	}
+
+	// With video lookahead, -shortest can stall audio reads for its entire
+	// buffer. Even a one-second buffer lost segments at a live restart.
+	// At 100 ms both paced tracks kept up. Unpaced inputs need the default
+	// buffer to stop accurately at the shorter track.
+	const liveBuffer = 100 * time.Millisecond
+	return append(args, "-shortest_buf_duration", formatSeconds(liveBuffer))
 }
 
 // ProbeInputs is each input as ffprobe must open it to measure what this source's read will.
