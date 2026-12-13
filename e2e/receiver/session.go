@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stupside/castor/e2e/strategy"
+	"github.com/stupside/castor/e2e/timecode"
 )
 
 // Playback is where a session is, in the terms every device protocol reports.
@@ -39,11 +40,13 @@ type Setup struct {
 	Tools   Tools
 	Players strategy.Registry[Player]
 	Viewer  Viewer
+	Live    bool
 }
 
 // Received is one hand-off and what playing it produced.
 type Received struct {
-	URL string
+	URL      string
+	HandedAt time.Time
 	// ContentType is what castor declared the handed media to be.
 	ContentType string
 	Played      Measured
@@ -174,6 +177,7 @@ func (s *Session) Hand(url, declared string) bool {
 	first := s.handed == 1
 	if first {
 		s.received.URL, s.received.ContentType = url, declared
+		s.received.HandedAt = time.Now()
 	}
 	playback, stop := context.WithCancelCause(s.ctx)
 	if first {
@@ -432,6 +436,14 @@ func (s *Session) measure(tape string) (Measured, bool) {
 		s.Problem("measuring what was played: %v", err)
 		return Measured{}, false
 	}
+	if s.setup.Live && !s.setup.Viewer.WillStop() {
+		played.Source, err = timecode.Read(s.ctx, s.setup.Tools.FFmpeg, tape)
+		if err != nil {
+			s.Problem("reading the live recording: %v", err)
+			return Measured{}, false
+		}
+	}
+
 	s.mu.Lock()
 	s.received.Played = played
 	s.mu.Unlock()

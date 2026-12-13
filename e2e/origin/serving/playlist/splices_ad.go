@@ -32,7 +32,7 @@ func (SplicesAd) Build(settings yaml.Node) (origin.Behaviour, error) {
 	if s.After < 1 || s.Segments < 1 || s.Height < 2 {
 		return nil, errors.New("splices-ad: want after >= 1, segments >= 1 and height >= 2")
 	}
-	creative, err := encodeCreative(s.Segments, s.Height)
+	creative, err := encodeCreative(s.After, s.Segments, s.Height)
 	if err != nil {
 		return nil, fmt.Errorf("splices-ad: %w", err)
 	}
@@ -136,7 +136,7 @@ func (s splice) spliced(playlist, cdn, ext string) []byte {
 }
 
 // encodeCreative encodes the ad once per framing: TS, and fMP4 behind its own init.
-func encodeCreative(segments, height int) (creative, error) {
+func encodeCreative(offset, segments, height int) (creative, error) {
 	dir, err := os.MkdirTemp("", "castor-e2e-ad-")
 	if err != nil {
 		return creative{}, err
@@ -145,7 +145,7 @@ func encodeCreative(segments, height int) (creative, error) {
 	encode := func(ext string, framing ...string) ([][]byte, error) {
 		mux := slices.Concat([]string{"-f", "hls", "-hls_time", "1", "-hls_list_size", "0", "-hls_playlist_type", "vod"}, framing,
 			[]string{"-hls_segment_filename", filepath.Join(dir, "ad_%03d"+ext), filepath.Join(dir, "ad"+ext+".m3u8")})
-		if err := origin.Creative(segments, height, mux...); err != nil {
+		if err := origin.Creative(offset, segments, height, mux...); err != nil {
 			return nil, err
 		}
 		pieces := make([][]byte, segments)

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/stupside/castor/e2e/timecode"
 )
 
 // Measured is what landed on the tape, read by ffprobe and ffmpeg with no help from castor.
@@ -31,11 +33,13 @@ type Measured struct {
 	Tallest int
 	Last    int
 	// Transfer is ffprobe's color_transfer, empty when untagged.
-	Transfer     string
-	Audio        string
-	Channels     int
-	SampleRate   int
-	Duration     time.Duration
+	Transfer   string
+	Audio      string
+	Channels   int
+	SampleRate int
+	Duration   time.Duration
+	// Source follows the original pictures even when the muxer resets timestamps.
+	Source       timecode.Span
 	VideoPackets int
 	AudioPackets int
 	// VideoStart and AudioStart are each track's first timestamp; their gap is how far out of sync playback opens.

@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stupside/castor/e2e/timecode"
 )
 
 // Request is one fetch the origin answered.
@@ -24,15 +26,15 @@ type Request struct {
 	UserAgent string
 	Referer   string
 	Status    int
-	Arrived   time.Time
 	Completed time.Time
 }
 
 type Origin struct {
 	URL    string
 	Stream Stream
-	// Live is whether a behaviour serves the stream as a live edge.
-	Live bool
+	// LiveSince is the source clock's zero, including the initial window.
+	// It is unset for files.
+	LiveSince time.Time
 
 	mu       sync.Mutex
 	requests []Request
@@ -48,6 +50,14 @@ func (o *Origin) Requests() []Request {
 // Start encodes s with ffmpeg and serves it through behaviours, outermost first, until the test ends.
 func Start(t *testing.T, ffmpeg string, s Stream, behaviours []Behaviour) *Origin {
 	t.Helper()
+	initial := initialWindow(behaviours)
+	if initial > 0 {
+		if s.Seconds > timecode.Limit {
+			t.Fatalf("live fixture exceeds the timecode range of %d seconds", timecode.Limit)
+		}
+		s.Filters = append(slices.Clip(s.Filters), timecode.Filter(0))
+	}
+
 	dir := t.TempDir()
 	out := s.Packager.Package(dir, s.layout())
 	for name, body := range out.Files {
@@ -85,10 +95,10 @@ func Start(t *testing.T, ffmpeg string, s Stream, behaviours []Behaviour) *Origi
 		handler = b.Wrap(handler, published)
 	}
 
-	o := &Origin{Stream: s, Live: slices.ContainsFunc(behaviours, func(b Behaviour) bool {
-		_, edge := b.(Edge)
-		return edge
-	})}
+	o := &Origin{Stream: s}
+	if initial > 0 {
+		o.LiveSince = published.Since.Add(-initial)
+	}
 	server := httptest.NewServer(o.record(handler))
 	t.Cleanup(func() { close(closing); server.Close() })
 	o.URL = server.URL + "/" + cmp.Or(s.Entry.Path, out.Entry)
@@ -100,7 +110,7 @@ func (o *Origin) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		o.mu.Lock()
 		index := len(o.requests)
-		o.requests = append(o.requests, Request{Path: r.URL.Path, UserAgent: r.UserAgent(), Referer: r.Referer(), Arrived: time.Now()})
+		o.requests = append(o.requests, Request{Path: r.URL.Path, UserAgent: r.UserAgent(), Referer: r.Referer()})
 		o.mu.Unlock()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		defer func() {

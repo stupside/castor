@@ -29,7 +29,7 @@ func (DashAdPeriod) Build(settings yaml.Node) (origin.Behaviour, error) {
 	if a.After < 1 || a.Segments < 1 || a.Height < 2 {
 		return nil, errors.New("dash-ad-period: want after >= 1, segments >= 1 and height >= 2")
 	}
-	files, sets, err := encodeDashCreative(a.Segments, a.Height)
+	files, sets, err := encodeDashCreative(a.After, a.Segments, a.Height)
 	if err != nil {
 		return nil, fmt.Errorf("dash-ad-period: %w", err)
 	}
@@ -75,13 +75,13 @@ func (a adPeriod) Wrap(next http.Handler, p origin.Published) http.Handler {
 }
 
 // encodeDashCreative packages the ad once as DASH, returning its files by name and its adaptation sets.
-func encodeDashCreative(segments, height int) (map[string][]byte, []*mpd.AdaptationSetType, error) {
+func encodeDashCreative(offset, segments, height int) (map[string][]byte, []*mpd.AdaptationSetType, error) {
 	dir, err := os.MkdirTemp("", "castor-e2e-dash-ad-")
 	if err != nil {
 		return nil, nil, err
 	}
 	defer os.RemoveAll(dir)
-	if err := origin.Creative(segments, height,
+	if err := origin.Creative(offset, segments, height,
 		"-f", "dash", "-seg_duration", "1", "-adaptation_sets", "id=0,streams=v id=1,streams=a",
 		"-init_seg_name", "ad-init-$RepresentationID$.m4s", "-media_seg_name", "ad-$RepresentationID$-$Number%05d$.m4s",
 		filepath.Join(dir, "ad.mpd")); err != nil {

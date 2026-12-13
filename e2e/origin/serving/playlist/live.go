@@ -59,8 +59,8 @@ type place struct {
 	ranged     bool
 }
 
-func (live) Name() string { return "live" }
-func (live) LiveEdge()    {}
+func (live) Name() string              { return "live" }
+func (l live) LiveEdge() time.Duration { return time.Duration(l.Start) * l.Every }
 
 func (l live) Wrap(next http.Handler, p origin.Published) http.Handler {
 	var mu sync.Mutex

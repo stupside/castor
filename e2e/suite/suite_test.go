@@ -56,17 +56,22 @@ const (
 	handOff = 10 * time.Second
 )
 
-// casting holds the casts in flight to half the cores: each runs several processes in real time, and a host too loaded to keep up with an origin loses media where it restarts.
-var casting = semaphore.NewWeighted(int64(max(1, runtime.NumCPU()/2)))
+// A cast runs several processes. Bound the total independently of -parallel.
+var casting = semaphore.NewWeighted(int64(max(1, runtime.GOMAXPROCS(0)/2)))
 
-// cast runs one case under one layout and judges what the receiver played.
 func cast(t *testing.T, castor binary, tools receiver.Tools, p plan, layout topology) {
 	if err := casting.Acquire(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	defer casting.Release(1)
+
 	src := origin.Start(t, tools.FFmpeg, p.stream, p.behaviours)
-	session := receiver.NewSession(t, receiver.Setup{Tools: tools, Players: players, Viewer: p.viewer})
+	session := receiver.NewSession(t, receiver.Setup{
+		Tools:   tools,
+		Players: players,
+		Viewer:  p.viewer,
+		Live:    !src.LiveSince.IsZero(),
+	})
 	endpoint, err := p.device.Start(t, session)
 	if err != nil {
 		t.Fatal(err)
@@ -95,6 +100,10 @@ func cast(t *testing.T, castor binary, tools receiver.Tools, p plan, layout topo
 	t.Logf("castor exited %v; handed %q (%s): %s %dp %d-bit %s, %s %dch, %v",
 		castErr, got.URL, got.ContentType, played.Video, played.Height, played.Depth, cmp.Or(played.Transfer, "untagged"),
 		played.Audio, played.Channels, played.Duration)
+	if !src.LiveSince.IsZero() && !p.viewer.WillStop() && handed {
+		t.Logf("live source from %v to %v, largest step %v", played.Source.First, played.Source.Last, played.Source.MaxStep)
+	}
+
 	for _, check := range slices.Concat([]judge.Check{p.outcome}, p.checks, invocation.Checks) {
 		for _, failure := range check.Judge(e) {
 			t.Errorf("%s: %s", check.Name(), failure)

@@ -43,8 +43,8 @@ type dashLive struct {
 	Window int `yaml:"window"`
 }
 
-func (dashLive) Name() string { return "dash-live" }
-func (dashLive) LiveEdge()    {}
+func (dashLive) Name() string              { return "dash-live" }
+func (d dashLive) LiveEdge() time.Duration { return time.Duration(d.Start) * d.Every }
 
 func (d dashLive) Wrap(next http.Handler, p origin.Published) http.Handler {
 	var numbered atomic.Bool

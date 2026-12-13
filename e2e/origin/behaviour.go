@@ -15,8 +15,17 @@ type Behaviour interface {
 	Wrap(next http.Handler, p Published) http.Handler
 }
 
-// Edge marks a behaviour that serves the stream as a live edge, which a player joins wherever the edge is when it arrives.
-type Edge interface{ LiveEdge() }
+// Edge reports the media already published when the live origin starts.
+type Edge interface{ LiveEdge() time.Duration }
+
+func initialWindow(behaviours []Behaviour) time.Duration {
+	for _, behaviour := range behaviours {
+		if edge, ok := behaviour.(Edge); ok {
+			return edge.LiveEdge()
+		}
+	}
+	return 0
+}
 
 // Published is what a behaviour needs to know about the files it serves.
 type Published struct {

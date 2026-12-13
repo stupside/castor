@@ -9,9 +9,6 @@ import (
 	"github.com/stupside/castor/e2e/receiver"
 )
 
-// joinSlack is how far behind a live start a player may join: ffmpeg, like a device, starts three segments back from the edge.
-const joinSlack = 3 * time.Second
-
 // PlayedOut holds a cast watched to the end to the source's length and to decoding cleanly, and a stopping viewer to having stopped it.
 type PlayedOut struct{}
 
@@ -23,13 +20,28 @@ func (PlayedOut) Judge(e judge.Evidence) []string {
 		return judge.FailIf(!stopped, "the viewer was to stop playback, but the media ended first: lengthen the stream")
 	}
 	p := e.Received.Played
-	want := time.Duration(e.Origin.Stream.Seconds)*time.Second - e.Received.Begins()
-	short := judge.DurationSlack
-	if e.Origin.Live {
-		short += joinSlack
+	start := e.Received.Begins()
+	duration := time.Duration(e.Origin.Stream.Seconds) * time.Second
+	var failures []string
+	if !e.Origin.LiveSince.IsZero() {
+		// Check startup separately. A slow handoff can move the join point,
+		// but it never excuses loss or replay after the first picture.
+		start = p.Source.First
+		edge := e.Received.HandedAt.Sub(e.Origin.LiveSince)
+		if start >= duration || start > edge+judge.DurationSlack {
+			failures = append(failures, fmt.Sprintf("live playback started at %v, edge at handoff %v, duration %v", start, edge, duration))
+		}
+		if p.Source.MaxStep > freezeSlack {
+			failures = append(failures, fmt.Sprintf("live picture sequence jumped by %v", p.Source.MaxStep))
+		}
+		if duration-p.Source.Last > freezeSlack {
+			failures = append(failures, fmt.Sprintf("last live picture at %v, source ends at %v", p.Source.Last, duration))
+		}
 	}
-	return slices.Concat(
-		judge.FailIf(p.Duration < want-short || p.Duration > want+judge.DurationSlack, fmt.Sprintf("played %v of a %v source", p.Duration, want)),
+
+	want := duration - start
+	return slices.Concat(failures,
+		judge.FailIf((p.Duration-want).Abs() > judge.DurationSlack, fmt.Sprintf("played %v from %v, want %v", p.Duration, start, want)),
 		judge.FailIf(len(p.DecodeErrors) > 0, fmt.Sprintf("the tape does not decode cleanly: %v", p.DecodeErrors)),
 	)
 }
