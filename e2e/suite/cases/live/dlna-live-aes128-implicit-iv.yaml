@@ -1,6 +1,7 @@
-# A live AES-128 channel with a sliding window names no IV, leaving each segment's sequence number as its IV, and plays whole when joined deep into its window.
-# Keep eight of the ten initially published segments: the join is still at a nonzero sequence,
-# without expiring more source time than the suite's existing live-join duration allowance.
+# A sliding AES-128 channel starts at a nonzero sequence. Every segment
+# must decrypt with its actual media sequence as the implicit IV.
+# Join normally. An EVENT start at zero would target the oldest segment
+# at the precise moment the sliding window can expire it.
 stream:
   packaging: hls-ts-aes128
   video: {codec: h264, height: 360}
@@ -8,8 +9,7 @@ stream:
   seconds: 20
 origin:
   implicit-iv: {}
-  event: {offset: 0}
-  live: {start: 10, every: 1s, end: endlist, window: 8}
+  live: {start: 10, every: 1s, end: endlist, window: 6}
 receiver:
   device:
     dlna:
