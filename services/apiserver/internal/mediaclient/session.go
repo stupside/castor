@@ -70,7 +70,7 @@ func newSessionMachine() *machine.Machine[sessionState, sessionEvent] {
 	return machine.New("session", sessionStarting, []sessionState{sessionFinished}, []machine.Edge[sessionState, sessionEvent]{
 		{On: remoteStarted, From: []sessionState{sessionStarting}, To: sessionActive},
 		{On: remoteEnded, From: []sessionState{sessionActive}, To: sessionJoining},
-		{On: sessionCancelled, From: []sessionState{sessionStarting, sessionActive}, To: sessionStopping},
+		{On: sessionCancelled, From: []sessionState{sessionActive}, To: sessionStopping},
 		{On: sessionFailed, From: []sessionState{sessionStarting, sessionActive}, To: sessionStopping},
 		{On: stopSettled, From: []sessionState{sessionStopping}, To: sessionJoining},
 		{On: sessionJoined, From: []sessionState{sessionJoining}, To: sessionFinished},

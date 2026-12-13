@@ -103,9 +103,11 @@ func TestAStopGraceThatRanOutIsReportedOnce(t *testing.T) {
 }
 
 func TestAnEventTheSessionRefusesStopsItTheWayAFailureDoes(t *testing.T) {
-	s := &session{ctx: t.Context(), machine: newSessionMachine()}
-	s.move(stopSettled)
-	if !errors.Is(s.failure, machine.ErrRefused) || !s.machine.Is(sessionStopping) {
-		t.Errorf("session in %s with failure %v, want it stopping on the refusal", s.machine.State(), s.failure)
+	for _, event := range []sessionEvent{stopSettled, sessionCancelled} {
+		s := &session{ctx: t.Context(), machine: newSessionMachine()}
+		s.move(event)
+		if !errors.Is(s.failure, machine.ErrRefused) || !s.machine.Is(sessionStopping) {
+			t.Errorf("after %s session in %s with failure %v, want it stopping on the refusal", event, s.machine.State(), s.failure)
+		}
 	}
 }
