@@ -1,15 +1,24 @@
 package browse
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"image/color"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
 	"strconv"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/eliukblau/pixterm/pkg/ansimage"
+	"github.com/charmbracelet/x/ansi"
+	_ "golang.org/x/image/bmp"
+	"golang.org/x/image/draw"
+	_ "golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
 
 	"github.com/stupside/castor/cmd/castor/internal/browse/tmdb"
 )
@@ -184,19 +193,48 @@ func fetchPosterCmd(ctx context.Context, c Catalog, posterPath string) tea.Cmd {
 		}
 		defer func() { _ = body.Close() }()
 
-		// NoDithering uses true-color; ScaleModeResize fits exactly to prevent layout shift.
-		img, err := ansimage.NewScaledFromReader(
-			body,
-			posterRows*2, posterCols,
-			color.Transparent,
-			ansimage.ScaleModeResize,
-			ansimage.NoDithering,
-		)
-		if err != nil {
-			return posterReadyMsg{posterPath: posterPath, err: err}
-		}
-		return posterReadyMsg{posterPath: posterPath, ansi: img.Render()}
+		poster, err := renderPoster(body)
+		return posterReadyMsg{posterPath: posterPath, ansi: poster, err: err}
 	}
+}
+
+// Bound both the download and the decoded dimensions before allocating pixels.
+// TMDB serves the browser a 500-pixel-wide thumbnail.
+func renderPoster(body io.Reader) (string, error) {
+	const maxBytes = 8 << 20
+	data, err := io.ReadAll(io.LimitReader(body, maxBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > maxBytes {
+		return "", fmt.Errorf("poster exceeds %d bytes", maxBytes)
+	}
+
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	if config.Width < 1 || config.Height < 1 || config.Width > 4096 || config.Height > 4096 {
+		return "", fmt.Errorf("invalid poster dimensions %dx%d", config.Width, config.Height)
+	}
+	src, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+
+	dst := image.NewRGBA(image.Rect(0, 0, posterCols, 2*posterRows))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+
+	var out strings.Builder
+	for y := 0; y < dst.Rect.Dy(); y += 2 {
+		for x := range posterCols {
+			cell := ansi.Style{}.BackgroundColor(dst.RGBAAt(x, y)).ForegroundColor(dst.RGBAAt(x, y+1))
+			out.WriteString(cell.String())
+			out.WriteRune('▄')
+		}
+		out.WriteString(ansi.ResetStyle + "\n")
+	}
+	return out.String(), nil
 }
 
 // metaLines clamps each line; rating from list, runtime/genres/cast from details.

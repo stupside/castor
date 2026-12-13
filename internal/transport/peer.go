@@ -17,16 +17,17 @@ type Peer struct {
 
 // Reported is err from the peer as this server reports it: a peer refusing this server is this server's fault, not the caller's.
 func (p Peer) Reported(err error) error {
-	switch connect.CodeOf(err) {
+	switch code := connect.CodeOf(err); code {
 	case connect.CodeUnauthenticated, connect.CodePermissionDenied:
 		return connect.NewError(connect.CodeInternal, fmt.Errorf("%s refused this server (check %s): %w", p.Name, p.TokenKey, err))
-	case connect.CodeInvalidArgument:
-		switch {
-		case connect.IsWireError(err):
-			return connect.NewError(connect.CodeInternal, fmt.Errorf("%s rejected this server's request: %w", p.Name, err))
-		// The client reports a stream cut short as its own protocol error, which no server sent.
-		case errors.Is(err, io.ErrUnexpectedEOF):
+	case connect.CodeInvalidArgument, connect.CodeInternal:
+		// Connect reports truncated frames locally, even when the peer sent no status.
+		wire := connect.IsWireError(err)
+		if !wire && errors.Is(err, io.ErrUnexpectedEOF) {
 			return connect.NewError(connect.CodeUnavailable, fmt.Errorf("%s went away: %w", p.Name, err))
+		}
+		if wire && code == connect.CodeInvalidArgument {
+			return connect.NewError(connect.CodeInternal, fmt.Errorf("%s rejected this server's request: %w", p.Name, err))
 		}
 	}
 	return err

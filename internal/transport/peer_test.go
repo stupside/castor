@@ -28,6 +28,7 @@ func TestAPeerIsNamedForWhatItDid(t *testing.T) {
 		{"a caller it does not allow", connect.NewWireError(connect.CodePermissionDenied, errors.New("no")), connect.CodeInternal, "check servers.media.token", ""},
 		{"a request it rejected", connect.NewWireError(connect.CodeInvalidArgument, errors.New("source: required")), connect.CodeInternal, "rejected this server's request", "check servers"},
 		{"a stream cut short", connect.NewError(connect.CodeInvalidArgument, errors.Join(errors.New("protocol error: incomplete envelope"), io.ErrUnexpectedEOF)), connect.CodeUnavailable, "the media server went away", "check servers"},
+		{"a peer reporting its own EOF", connect.NewWireError(connect.CodeInternal, io.ErrUnexpectedEOF), connect.CodeInternal, "unexpected EOF", "went away"},
 		{"a cast it never heard of", connect.NewWireError(connect.CodeNotFound, errors.New("no cast")), connect.CodeNotFound, "no cast", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,10 +58,12 @@ func TestACallToAPeerIsReportedWhereverItFails(t *testing.T) {
 			_, _ = io.WriteString(w, `{"code":"`+code+`","message":"`+message+`"}`)
 		})
 	}
-	cut := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/connect+json")
-		_, _ = w.Write([]byte{0, 0, 0, 0})
-	})
+	cut := func(frame []byte) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/connect+json")
+			_, _ = w.Write(frame)
+		})
+	}
 	call := func(t *testing.T, h http.Handler, stream bool) error {
 		server := httptest.NewServer(h)
 		defer server.Close()
@@ -86,7 +89,8 @@ func TestACallToAPeerIsReportedWhereverItFails(t *testing.T) {
 	}{
 		{"a unary call it refused", refusing("unauthenticated", "bad token", http.StatusUnauthorized), false, connect.CodeInternal, "check servers.media.token"},
 		{"a unary call it rejected", refusing("invalid_argument", "source: required", http.StatusBadRequest), false, connect.CodeInternal, "rejected this server's request"},
-		{"a stream it cut short", cut, true, connect.CodeUnavailable, "the media server went away"},
+		{"a stream it cut short", cut([]byte{0, 0, 0, 0}), true, connect.CodeUnavailable, "the media server went away"},
+		{"a truncated payload", cut([]byte{0, 0, 0, 0, 2, '{'}), true, connect.CodeUnavailable, "the media server went away"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			err := call(t, tt.h, tt.stream)
