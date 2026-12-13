@@ -31,6 +31,9 @@ func TestAPlaybackStartsPlaysAndEndsOrIsRefusedOrFails(t *testing.T) {
 			for _, s := range tt.steps {
 				s(l)
 			}
+			if l.moves.Can(devicePlayed) != l.moves.Is(lifeStarting) {
+				t.Errorf("a receiver may only enter playback once, in state %s", l.moves.State())
+			}
 			if l.Started() != tt.started || l.Over() != tt.over || l.WasRefused() != tt.wasRefused || l.HasFailed() != tt.has {
 				t.Errorf("started=%v over=%v refused=%v failed=%v, want %v %v %v %v", l.Started(), l.Over(), l.WasRefused(), l.HasFailed(), tt.started, tt.over, tt.wasRefused, tt.has)
 			}

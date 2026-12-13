@@ -66,7 +66,7 @@ type Lifecycle struct {
 // NewLifecycle follows a playback on a device of the family, which names the machine in traces.
 func NewLifecycle(family Type) *Lifecycle {
 	return &Lifecycle{moves: machine.New(string(family), lifeStarting, []lifeState{lifeEnded, lifeRefused, lifeFailed}, []machine.Edge[lifeState, lifeEvent]{
-		{On: devicePlayed, From: []lifeState{lifeStarting, lifePlaying}, To: lifePlaying},
+		{On: devicePlayed, From: []lifeState{lifeStarting}, To: lifePlaying},
 		{On: deviceStopped, From: []lifeState{lifePlaying}, To: lifeEnded},
 		{On: deviceRefused, From: []lifeState{lifeStarting}, To: lifeRefused},
 		{On: deviceFailed, From: []lifeState{lifePlaying}, To: lifeFailed},
@@ -74,7 +74,12 @@ func NewLifecycle(family Type) *Lifecycle {
 }
 
 // Played says the device plays the stream, or holds it paused.
-func (l *Lifecycle) Played(ctx context.Context) { l.moves.Take(ctx, devicePlayed) }
+func (l *Lifecycle) Played(ctx context.Context) {
+	// Polling receivers report the same playback on every tick.
+	if l.moves.Is(lifeStarting) {
+		l.moves.Take(ctx, devicePlayed)
+	}
+}
 
 // Stopped says the device went idle: that ends a playback that played, and means nothing to one that did not.
 func (l *Lifecycle) Stopped(ctx context.Context) { l.moves.Take(ctx, deviceStopped) }
@@ -90,12 +95,14 @@ func (l *Lifecycle) Abandon(ctx context.Context) { l.moves.End(ctx) }
 
 // Started is whether the device has played the stream.
 func (l *Lifecycle) Started() bool {
-	return l.moves.Is(lifePlaying) || l.moves.Is(lifeEnded) || l.moves.Is(lifeFailed)
+	state := l.moves.State()
+	return state == lifePlaying || state == lifeEnded || state == lifeFailed
 }
 
 // Over is a playback that ended, was refused, or failed.
 func (l *Lifecycle) Over() bool {
-	return l.moves.Is(lifeEnded) || l.moves.Is(lifeRefused) || l.moves.Is(lifeFailed)
+	state := l.moves.State()
+	return state == lifeEnded || state == lifeRefused || state == lifeFailed
 }
 
 // WasRefused is a playback the device never played.
