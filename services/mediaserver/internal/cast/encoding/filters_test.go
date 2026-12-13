@@ -1,8 +1,10 @@
 package encoding
 
 import (
+	"encoding/json"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -43,6 +45,50 @@ func TestHDRToneMappingRunsOnFramesAlreadyBounded(t *testing.T) {
 			}
 			if !mapped || !output || !strings.Contains(string(out), "color_primaries:bt709 color_trc:bt709") {
 				t.Fatalf("want %s linear frames into the tone map and %s BT.709 SDR out\n%s", tt.want, tt.want, out)
+			}
+		})
+	}
+}
+
+func TestFrameRateCapPreservesLateFirstFrame(t *testing.T) {
+	for _, binary := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(binary); err != nil {
+			t.Skipf("%s not on PATH", binary)
+		}
+	}
+
+	// A live join can leave the first frame a second past the input time origin.
+	// Capping a second of 30 fps video to 15 fps should still yield one second.
+	for _, ext := range []string{"m3u8", "mp4"} {
+		t.Run(ext, func(t *testing.T) {
+			output := filepath.Join(t.TempDir(), "late."+ext)
+			args := []string{
+				"-v", "error", "-itsoffset", "1",
+				"-f", "lavfi", "-i", "testsrc2=size=128x72:rate=30:duration=1",
+			}
+			args = append(args, videoFilterArgs(codec.Encode(codec.VideoEncode{MaxFrameRate: 15}))...)
+			args = append(args, "-c:v", "libx264", output)
+			if out, err := exec.CommandContext(t.Context(), "ffmpeg", args...).CombinedOutput(); err != nil {
+				t.Fatalf("encode: %v\n%s", err, out)
+			}
+			out, err := exec.CommandContext(t.Context(), "ffprobe",
+				"-v", "error", "-count_packets",
+				"-show_entries", "stream=nb_read_packets,avg_frame_rate",
+				"-of", "json", output).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result struct {
+				Streams []struct {
+					Packets int    `json:"nb_read_packets,string"`
+					Rate    string `json:"avg_frame_rate"`
+				}
+			}
+			if err := json.Unmarshal(out, &result); err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Streams) != 1 || result.Streams[0].Packets != 15 || result.Streams[0].Rate != "15/1" {
+				t.Fatalf("want 15 video packets at 15 fps, got %s", out)
 			}
 		})
 	}

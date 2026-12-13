@@ -55,7 +55,13 @@ func videoFilterArgs(video codec.Track[codec.VideoEncode]) []string {
 	if len(filters) == 0 {
 		return nil
 	}
-	return []string{"-vf", strings.Join(filters, ",")}
+	args := []string{"-vf", strings.Join(filters, ",")}
+	if venc.MaxFrameRate > 0 {
+		// The fps filter already sets the cadence. A second CFR pass can
+		// duplicate a late first frame back to zero, ahead of the audio.
+		args = append(args, "-fps_mode:v", "passthrough")
+	}
+	return args
 }
 
 // drawtextFilter renders subtitle text bottom-centered with a translucent box.
