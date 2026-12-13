@@ -71,6 +71,16 @@ func TestChromecastPlaybackState(t *testing.T) {
 	}
 }
 
+func TestFinishedPlaybackDoesNotAskForCaptions(t *testing.T) {
+	p := newPlayback(t.Context(), "movie", "receiver", true)
+	p.hear(messageHeader{}, []byte(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7,"media":{"contentId":"movie"},"playerState":"PLAYING"}]}`))
+	finished := []byte(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7,"playerState":"IDLE","idleReason":"FINISHED",
+		"media":{"tracks":[{"trackId":3,"type":"TEXT"}]}}]}`)
+	if command, ok := p.hear(messageHeader{}, finished); ok || !p.life.Over() {
+		t.Fatalf("finished playback over=%v, requested captions=%v (%+v)", p.life.Over(), ok, command)
+	}
+}
+
 func TestChromecastAnswersWhenTheCastEnds(t *testing.T) {
 	devicetest.AwaitsTheCastsEnd(t, func() device.Device {
 		return &session{ch: &channel{gone: make(chan struct{})}}

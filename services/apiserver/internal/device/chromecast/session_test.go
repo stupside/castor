@@ -163,6 +163,11 @@ func TestChromecastPlayReturnsTheReceiversVerdictOnTheLoad(t *testing.T) {
 		answer  func(id int, load mediaItem) []any
 		wantErr bool
 	}{
+		{"initial idle without a session is not a refusal", func(id int, load mediaItem) []any {
+			initial := mediaStatus(id, load.ContentId, "IDLE", "")
+			initial.Status[0].MediaSessionId = 0
+			return []any{initial, mediaStatus(0, load.ContentId, "PLAYING", "")}
+		}, false},
 		{"a buffering load is accepted", func(id int, load mediaItem) []any {
 			return []any{mediaStatus(id, load.ContentId, "BUFFERING", "")}
 		}, false},

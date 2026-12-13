@@ -113,7 +113,7 @@ func (p *playback) hear(h messageHeader, payload []byte) (editTracksInfo, bool) 
 		return editTracksInfo{}, false
 	}
 	p.apply(&response)
-	return p.showCaptions(reportedTracks(payload, p.mediaSession))
+	return p.showCaptions(payload)
 }
 
 // apply turns a message into what it says of the device, and ends the Play once that ends it.
@@ -159,11 +159,11 @@ func (p *playback) observe(status castmedia.Media) {
 }
 
 // showCaptions is the command that shows the playlist's own caption track once the receiver reports it.
-func (p *playback) showCaptions(tracks []track) (editTracksInfo, bool) {
-	if p.captions == nil || !p.captions.Is(captionsListed) {
+func (p *playback) showCaptions(payload []byte) (editTracksInfo, bool) {
+	if p.captions == nil || !p.captions.Is(captionsListed) || p.life.Over() {
 		return editTracksInfo{}, false
 	}
-	for _, t := range tracks {
+	for _, t := range reportedTracks(payload, p.mediaSession) {
 		if t.Type == trackText && p.captions.Take(p.identity, captionsShown) {
 			return editTracksInfo{Type: msgEditTracks, MediaSessionID: p.mediaSession, ActiveTrackIDs: []int{t.TrackID}}, true
 		}
