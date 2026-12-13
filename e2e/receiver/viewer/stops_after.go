@@ -42,21 +42,8 @@ func (stopper) Stopped(ctx context.Context) bool {
 
 func (stopper) WillStop() bool { return true }
 
-func (stopper) Pace(r io.Reader) io.Reader { return &paced{r: r, start: time.Now()} }
+func (stopper) Pace(r io.Reader) io.Reader {
+	return &paced{source: r, start: time.Now(), rate: viewingRate * 8}
+}
 
 func (stopper) Realtime() bool { return true }
-
-// paced holds reads to viewingRate on average since the first.
-type paced struct {
-	r     io.Reader
-	start time.Time
-	read  int64
-}
-
-func (p *paced) Read(b []byte) (int, error) {
-	n, err := p.r.Read(b[:min(len(b), 16<<10)])
-	p.read += int64(n)
-	due := p.start.Add(time.Duration(p.read) * time.Second / viewingRate)
-	time.Sleep(time.Until(due))
-	return n, err
-}

@@ -1,7 +1,7 @@
+// Package viewer defines how a receiver consumes media over time.
 package viewer
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"time"
@@ -41,6 +41,7 @@ func (Takes) Build(settings yaml.Node) (receiver.Viewer, error) {
 }
 
 type limited struct {
+	receiver.ToTheEnd
 	// rate is bits a second; burst is the bytes taken before it applies; lasts is how long the link stays so.
 	rate, burst int
 	lasts       time.Duration
@@ -48,35 +49,39 @@ type limited struct {
 
 func (limited) Name() string { return "takes" }
 
-func (limited) Watch(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithCancel(ctx)
-}
-func (limited) Stopped(context.Context) bool { return false }
-func (limited) WillStop() bool               { return false }
-func (limited) Realtime() bool               { return false }
-
-func (l limited) Pace(r io.Reader) io.Reader { return &rationed{r: r, limit: l} }
-
-// rationed holds reads to the rate after the burst.
-type rationed struct {
-	r     io.Reader
-	limit limited
-	start time.Time
-	read  int64
+func (l limited) Pace(r io.Reader) io.Reader {
+	return &paced{
+		source:  r,
+		rate:    int64(l.rate),
+		charged: -int64(l.burst),
+		window:  l.lasts,
+	}
 }
 
-func (p *rationed) Read(b []byte) (int, error) {
-	n, err := p.r.Read(b[:min(len(b), 16<<10)])
+// paced limits the average bitrate after a burst. A zero window lasts until EOF.
+type paced struct {
+	source  io.Reader
+	start   time.Time
+	window  time.Duration
+	rate    int64 // bits per second
+	charged int64 // bytes counted against the limit, initially negative for a burst
+}
+
+func (p *paced) Read(b []byte) (int, error) {
+	n, err := p.source.Read(b[:min(len(b), 16<<10)])
 	if p.start.IsZero() {
 		p.start = time.Now()
 	}
-	p.read += int64(n)
-	if time.Since(p.start) >= p.limit.lasts {
+
+	p.charged += int64(n)
+	if p.charged <= 0 {
 		return n, err
 	}
-	if over := p.read - int64(p.limit.burst); over > 0 {
-		due := p.start.Add(time.Duration(over) * 8 * time.Second / time.Duration(p.limit.rate))
-		time.Sleep(time.Until(due))
+
+	due := time.Duration(p.charged) * 8 * time.Second / time.Duration(p.rate)
+	if p.window > 0 {
+		due = min(due, p.window)
 	}
+	time.Sleep(due - time.Since(p.start))
 	return n, err
 }

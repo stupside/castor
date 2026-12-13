@@ -98,7 +98,7 @@ var (
 	// players are tried in order; File takes anything, so it is last.
 	players = strategy.Registry[receiver.Player]{player.Playlist{}, player.File{}}
 	viewers = strategy.Registry[strategy.Factory[receiver.Viewer]]{
-		strategy.Fixed[receiver.Viewer]{Strategy: viewer.ToTheEnd{}},
+		strategy.Fixed[receiver.Viewer]{Strategy: receiver.ToTheEnd{}},
 		viewer.StopsAfter{},
 		viewer.Takes{},
 		viewer.Seeks{},

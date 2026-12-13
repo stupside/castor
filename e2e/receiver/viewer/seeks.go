@@ -1,9 +1,7 @@
 package viewer
 
 import (
-	"context"
 	"errors"
-	"io"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -31,18 +29,13 @@ func (Seeks) Build(settings yaml.Node) (receiver.Viewer, error) {
 	return jumper{after: in.After, to: in.To}, nil
 }
 
-type jumper struct{ after, to time.Duration }
+type jumper struct {
+	receiver.ToTheEnd
+	after, to time.Duration
+}
 
 var _ receiver.Jumper = jumper{}
 
 func (jumper) Name() string { return "seeks" }
-
-func (jumper) Watch(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithCancel(ctx)
-}
-func (jumper) Stopped(context.Context) bool { return false }
-func (jumper) WillStop() bool               { return false }
-func (jumper) Pace(r io.Reader) io.Reader   { return r }
-func (jumper) Realtime() bool               { return false }
 
 func (j jumper) Seeks() (after, to time.Duration) { return j.after, j.to }

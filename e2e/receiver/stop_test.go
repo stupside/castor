@@ -3,24 +3,13 @@ package receiver
 import (
 	"context"
 	"errors"
-	"io"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
-type uninterruptedViewer struct{}
-
-func (uninterruptedViewer) Name() string { return "test" }
-func (uninterruptedViewer) Watch(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithCancel(ctx)
-}
-func (uninterruptedViewer) Stopped(context.Context) bool { return false }
-func (uninterruptedViewer) WillStop() bool               { return false }
-func (uninterruptedViewer) Realtime() bool               { return false }
-func (uninterruptedViewer) Pace(r io.Reader) io.Reader   { return r }
-
 func TestSenderStopCancelsPlaybackAndIsNotSuccessfulCompletion(t *testing.T) {
-	s := NewSession(t, Setup{Viewer: uninterruptedViewer{}})
+	s := NewSession(t, Setup{Viewer: ToTheEnd{}})
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
 	s.stopPlayback = cancel
@@ -38,21 +27,26 @@ func TestSenderStopCancelsPlaybackAndIsNotSuccessfulCompletion(t *testing.T) {
 }
 
 func TestBufferedPlaybackDrainHonorsPauseAndStop(t *testing.T) {
-	s := NewSession(t, Setup{})
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	s.Hold(true)
-	done := make(chan struct{})
-	go func() { s.drain(ctx, time.Now(), 0); close(done) }()
-	select {
-	case <-done:
-		t.Fatal("paused playback drained")
-	case <-time.After(40 * time.Millisecond):
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("STOP did not interrupt buffered playback")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s := NewSession(t, Setup{})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		s.Hold(true)
+		done := make(chan struct{})
+		go func() { s.drain(ctx, time.Now(), 0); close(done) }()
+		time.Sleep(40 * time.Millisecond)
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("paused playback drained")
+		default:
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("STOP did not interrupt buffered playback")
+		}
+	})
 }

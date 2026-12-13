@@ -22,6 +22,20 @@ func Build[T any, F Factory[T]](r Registry[F], c Choice) (T, error) {
 	return f.Build(c.Settings)
 }
 
+// BuildAll preserves declaration order so behaviours see the same requests
+// and checks report their failures in the order written in the case.
+func BuildAll[T any, F Factory[T]](r Registry[F], choices Choices) ([]T, error) {
+	var built []T
+	for _, choice := range choices {
+		item, err := Build(r, choice)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", choice.Name, err)
+		}
+		built = append(built, item)
+	}
+	return built, nil
+}
+
 // Fixed is the factory of a strategy that takes no settings.
 type Fixed[T Named] struct{ Strategy T }
 

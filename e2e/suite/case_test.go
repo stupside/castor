@@ -3,8 +3,12 @@ package suite
 import (
 	"cmp"
 	"fmt"
+	"io/fs"
+	"maps"
 	"math"
 	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -14,7 +18,6 @@ import (
 	"github.com/stupside/castor/e2e/judge/outcome"
 	"github.com/stupside/castor/e2e/origin"
 	"github.com/stupside/castor/e2e/receiver"
-	"github.com/stupside/castor/e2e/receiver/viewer"
 	"github.com/stupside/castor/e2e/settings"
 	"github.com/stupside/castor/e2e/strategy"
 )
@@ -66,13 +69,10 @@ func (s spec) resolve() (plan, error) {
 	if p.stream, err = catalog.Resolve(s.Stream); err != nil {
 		return plan{}, err
 	}
-	for _, c := range s.Origin {
-		b, err := strategy.Build(behaviours, c)
-		if err != nil {
-			return plan{}, fmt.Errorf("origin: %w", err)
-		}
-		p.behaviours = append(p.behaviours, b)
+	if p.behaviours, err = strategy.BuildAll(behaviours, s.Origin); err != nil {
+		return plan{}, fmt.Errorf("origin: %w", err)
 	}
+
 	s.Command.Name = cmp.Or(s.Command.Name, command.URL{}.Name())
 	if p.command, err = strategy.Build(commands, s.Command); err != nil {
 		return plan{}, fmt.Errorf("command: %w", err)
@@ -80,10 +80,11 @@ func (s spec) resolve() (plan, error) {
 	if p.device, err = strategy.Build(families, s.Receiver.Device); err != nil {
 		return plan{}, fmt.Errorf("receiver.device: %w", err)
 	}
-	s.Receiver.Viewer.Name = cmp.Or(s.Receiver.Viewer.Name, viewer.ToTheEnd{}.Name())
+	s.Receiver.Viewer.Name = cmp.Or(s.Receiver.Viewer.Name, receiver.ToTheEnd{}.Name())
 	if p.viewer, err = strategy.Build(viewers, s.Receiver.Viewer); err != nil {
 		return plan{}, fmt.Errorf("receiver.viewer: %w", err)
 	}
+
 	var knobs castorKnobs
 	if err := decodeSection(s.Castor, &knobs); err != nil {
 		return plan{}, fmt.Errorf("castor: %w", err)
@@ -92,19 +93,47 @@ func (s spec) resolve() (plan, error) {
 	if p.carrier, err = carriers.Lookup(cmp.Or(s.Config, settings.File{}.Name())); err != nil {
 		return plan{}, fmt.Errorf("config: %w", err)
 	}
+
 	if p.outcome, err = outcomes.Lookup(cmp.Or(s.Outcome, outcome.Plays{}.Name())); err != nil {
 		return plan{}, fmt.Errorf("outcome: %w", err)
 	}
-	var expected []judge.Check
-	for _, c := range s.Expect {
-		check, err := strategy.Build(expectations, c)
-		if err != nil {
-			return plan{}, fmt.Errorf("expect: %w", err)
-		}
-		expected = append(expected, check)
+
+	expected, err := strategy.BuildAll(expectations, s.Expect)
+	if err != nil {
+		return plan{}, fmt.Errorf("expect: %w", err)
 	}
 	p.checks, err = p.outcome.Scope(invariants, expected)
 	return p, err
+}
+
+// caseFiles keeps the test name and execution order independent of the
+// subject directory. Reject duplicate names before testing adds a #01 suffix.
+func caseFiles(t *testing.T) []string {
+	t.Helper()
+
+	byName := make(map[string]string)
+	err := filepath.WalkDir("cases", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(path) != ".yaml" {
+			return err
+		}
+		if previous, found := byName[entry.Name()]; found {
+			return fmt.Errorf("duplicate case name in %s and %s", previous, path)
+		}
+		byName[entry.Name()] = path
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byName) == 0 {
+		t.Fatal("no YAML cases found under cases/")
+	}
+
+	files := make([]string, 0, len(byName))
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		files = append(files, byName[name])
+	}
+	return files
 }
 
 // read decodes a case strictly, so a mistyped key fails the case instead of being ignored.
