@@ -17,7 +17,9 @@ type Scope struct {
 	stack    []func() error
 	joins    []func() error
 	signals  []func()
+	retired  sync.WaitGroup
 	stopping bool
+	failures []error
 }
 
 // NewScope uses ctx to distinguish cancellation from independent worker failures.
@@ -72,6 +74,18 @@ func (r *Scope) Signal() {
 	}
 }
 
+// Retire releases a superseded seek without blocking the next one. Only
+// failures need to be retained until the attempt ends.
+func (r *Scope) Retire(previous *Scope) {
+	r.retired.Go(func() {
+		if err := Failures(r.ctx, previous.Release()); err != nil {
+			r.mu.Lock()
+			r.failures = append(r.failures, err)
+			r.mu.Unlock()
+		}
+	})
+}
+
 // Release waits for the workers to stop and then releases their resources.
 // Its owner calls it after the last operation that can acquire resources has joined.
 func (r *Scope) Release() error {
@@ -92,6 +106,9 @@ func (r *Scope) Release() error {
 	stack := r.stack
 	r.stack = nil
 	r.mu.Unlock()
+	// Publications have joined, so no request can retire another seek.
+	r.retired.Wait()
+	errs = append(errs, r.failures...)
 	for _, release := range slices.Backward(stack) {
 		errs = append(errs, release())
 	}

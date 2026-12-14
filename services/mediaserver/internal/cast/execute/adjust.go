@@ -272,16 +272,13 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 		a.stream.Restart(began, out)
 		chain.stop()
 	}
-	from.seekWith(read)
+	a.reader.seekWith(from, read)
 	a.mu.Lock()
 	left := a.run
 	a.run = run
 	a.mu.Unlock()
 	if left != nil {
-		// Released now, so the read it left does not outlive it, and joined with the attempt, which hears how that went.
-		released := make(chan error, 1)
-		go func() { released <- left.Release() }()
-		a.s.scope.Worker(nil, func() error { return <-released })
+		a.s.scope.Retire(left)
 	}
 	select {
 	case a.sought <- struct{}{}:

@@ -166,6 +166,9 @@ func TestASeekReleasesWhatTheSeekBeforeItStarted(t *testing.T) {
 	}
 
 	fetchFrom(t, ctx, p.target.String(), "npt=40-", 64<<10)
+	if a.reader.continuedBy.Load().next != a.reader.tail() {
+		t.Fatal("the reader retained the previous seek")
+	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		_, err := os.Stat(first)
 		if errors.Is(err, fs.ErrNotExist) && timelines.released[0].Load() == 1 {

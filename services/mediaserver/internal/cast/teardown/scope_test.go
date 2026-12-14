@@ -105,3 +105,26 @@ func TestShutdownJoinsWorkersRegisteredByAnOutstandingRequest(t *testing.T) {
 		}
 	})
 }
+
+func TestRetiredSeeksJoinBeforeStorageRelease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		attempt := teardown.NewScope(t.Context())
+		previous := teardown.NewScope(t.Context())
+		failed := errors.New("seek cleanup failed")
+		unblock := make(chan struct{})
+		previous.Push(func() error { <-unblock; return failed })
+		attempt.Retire(previous)
+		released := false
+		attempt.Push(func() error { released = true; return nil })
+		done := make(chan error, 1)
+		go func() { done <- attempt.Release() }()
+		synctest.Wait()
+		if released {
+			t.Fatal("storage released before seek cleanup")
+		}
+		close(unblock)
+		if err := <-done; !errors.Is(err, failed) || !released {
+			t.Fatalf("released=%v err=%v", released, err)
+		}
+	})
+}

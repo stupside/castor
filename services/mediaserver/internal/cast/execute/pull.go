@@ -229,8 +229,15 @@ func (p *pull) progress() (media.Progress, bool) {
 // continueWith ends this read for next, another rung carrying on where it got to.
 func (p *pull) continueWith(next *pull) { p.carryOn(&continuation{next: next}) }
 
-// seekWith ends this read for next, which reads from where the device asked.
-func (p *pull) seekWith(next *pull) { p.carryOn(&continuation{next: next, seek: true}) }
+// A seek resets progress, so no previous high-water mark applies. Keep
+// readers already observing the old tail in sync, then bypass the old chain.
+func (p *pull) seekWith(previous, next *pull) {
+	c := &continuation{next: next, seek: true}
+	previous.carryOn(c)
+	if p != previous {
+		p.continuedBy.Store(c)
+	}
+}
 
 func (p *pull) carryOn(c *continuation) {
 	p.continuedBy.Store(c)
