@@ -120,7 +120,7 @@ func played(p execute.Playback) *mediav1.DeviceCommand_Play {
 	}
 	switch s := p.Stream.(type) {
 	case execute.Source:
-		source := &mediav1.DeviceCommand_Play_Source{Container: wire.Container(s.ContentType)}
+		source := &mediav1.DeviceCommand_Play_Source{Container: wire.Container[mediav1.Container](s.ContentType)}
 		switch {
 		case s.Live:
 			source.Length = &mediav1.DeviceCommand_Play_Source_Live{Live: &mediav1.DeviceCommand_Play_Live{}}
@@ -129,7 +129,7 @@ func played(p execute.Playback) *mediav1.DeviceCommand_Play {
 		}
 		play.Stream = &mediav1.DeviceCommand_Play_Source_{Source: source}
 	case execute.Served:
-		served := &mediav1.DeviceCommand_Play_Progressive{Container: wire.Container(s.ContentType)}
+		served := &mediav1.DeviceCommand_Play_Progressive{Container: wire.Container[mediav1.DeviceCommand_Play_Progressive_Container](s.ContentType)}
 		switch {
 		case s.Live:
 			served.Timeline = &mediav1.DeviceCommand_Play_Progressive_Live{Live: &mediav1.DeviceCommand_Play_Live{}}
@@ -142,7 +142,7 @@ func played(p execute.Playback) *mediav1.DeviceCommand_Play {
 		}
 		play.Stream = &mediav1.DeviceCommand_Play_Progressive_{Progressive: served}
 	case execute.Playlist:
-		playlist := &mediav1.DeviceCommand_Play_Playlist{Segments: wire.Container(s.Segments)}
+		playlist := &mediav1.DeviceCommand_Play_Playlist{Segments: wire.Container[mediav1.DeviceCommand_Play_Playlist_Container](s.Segments)}
 		switch {
 		case s.Live:
 			playlist.Length = &mediav1.DeviceCommand_Play_Playlist_Live{Live: &mediav1.DeviceCommand_Play_Live{}}

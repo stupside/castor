@@ -440,6 +440,62 @@ func (HEVCSupport_Profile) EnumDescriptor() ([]byte, []int) {
 	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{11, 0}
 }
 
+// Values retain the numbers and names of the source containers.
+type DeviceCommand_Play_Progressive_Container int32
+
+const (
+	DeviceCommand_Play_Progressive_CONTAINER_UNSPECIFIED DeviceCommand_Play_Progressive_Container = 0
+	DeviceCommand_Play_Progressive_CONTAINER_MP4         DeviceCommand_Play_Progressive_Container = 1
+	DeviceCommand_Play_Progressive_CONTAINER_MPEGTS      DeviceCommand_Play_Progressive_Container = 2
+	DeviceCommand_Play_Progressive_CONTAINER_MKV         DeviceCommand_Play_Progressive_Container = 4
+	DeviceCommand_Play_Progressive_CONTAINER_WEBM        DeviceCommand_Play_Progressive_Container = 5
+)
+
+// Enum value maps for DeviceCommand_Play_Progressive_Container.
+var (
+	DeviceCommand_Play_Progressive_Container_name = map[int32]string{
+		0: "CONTAINER_UNSPECIFIED",
+		1: "CONTAINER_MP4",
+		2: "CONTAINER_MPEGTS",
+		4: "CONTAINER_MKV",
+		5: "CONTAINER_WEBM",
+	}
+	DeviceCommand_Play_Progressive_Container_value = map[string]int32{
+		"CONTAINER_UNSPECIFIED": 0,
+		"CONTAINER_MP4":         1,
+		"CONTAINER_MPEGTS":      2,
+		"CONTAINER_MKV":         4,
+		"CONTAINER_WEBM":        5,
+	}
+)
+
+func (x DeviceCommand_Play_Progressive_Container) Enum() *DeviceCommand_Play_Progressive_Container {
+	p := new(DeviceCommand_Play_Progressive_Container)
+	*p = x
+	return p
+}
+
+func (x DeviceCommand_Play_Progressive_Container) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DeviceCommand_Play_Progressive_Container) Descriptor() protoreflect.EnumDescriptor {
+	return file_castor_media_v1_device_proto_enumTypes[8].Descriptor()
+}
+
+func (DeviceCommand_Play_Progressive_Container) Type() protoreflect.EnumType {
+	return &file_castor_media_v1_device_proto_enumTypes[8]
+}
+
+func (x DeviceCommand_Play_Progressive_Container) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DeviceCommand_Play_Progressive_Container.Descriptor instead.
+func (DeviceCommand_Play_Progressive_Container) EnumDescriptor() ([]byte, []int) {
+	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{14, 1, 1, 0}
+}
+
 type DeviceCommand_Play_Runtime_Seek int32
 
 const (
@@ -473,11 +529,11 @@ func (x DeviceCommand_Play_Runtime_Seek) String() string {
 }
 
 func (DeviceCommand_Play_Runtime_Seek) Descriptor() protoreflect.EnumDescriptor {
-	return file_castor_media_v1_device_proto_enumTypes[8].Descriptor()
+	return file_castor_media_v1_device_proto_enumTypes[9].Descriptor()
 }
 
 func (DeviceCommand_Play_Runtime_Seek) Type() protoreflect.EnumType {
-	return &file_castor_media_v1_device_proto_enumTypes[8]
+	return &file_castor_media_v1_device_proto_enumTypes[9]
 }
 
 func (x DeviceCommand_Play_Runtime_Seek) Number() protoreflect.EnumNumber {
@@ -487,6 +543,56 @@ func (x DeviceCommand_Play_Runtime_Seek) Number() protoreflect.EnumNumber {
 // Deprecated: Use DeviceCommand_Play_Runtime_Seek.Descriptor instead.
 func (DeviceCommand_Play_Runtime_Seek) EnumDescriptor() ([]byte, []int) {
 	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{14, 1, 2, 0}
+}
+
+// Values retain the numbers and names of the source containers.
+type DeviceCommand_Play_Playlist_Container int32
+
+const (
+	DeviceCommand_Play_Playlist_CONTAINER_UNSPECIFIED DeviceCommand_Play_Playlist_Container = 0
+	DeviceCommand_Play_Playlist_CONTAINER_MP4         DeviceCommand_Play_Playlist_Container = 1
+	DeviceCommand_Play_Playlist_CONTAINER_MPEGTS      DeviceCommand_Play_Playlist_Container = 2
+)
+
+// Enum value maps for DeviceCommand_Play_Playlist_Container.
+var (
+	DeviceCommand_Play_Playlist_Container_name = map[int32]string{
+		0: "CONTAINER_UNSPECIFIED",
+		1: "CONTAINER_MP4",
+		2: "CONTAINER_MPEGTS",
+	}
+	DeviceCommand_Play_Playlist_Container_value = map[string]int32{
+		"CONTAINER_UNSPECIFIED": 0,
+		"CONTAINER_MP4":         1,
+		"CONTAINER_MPEGTS":      2,
+	}
+)
+
+func (x DeviceCommand_Play_Playlist_Container) Enum() *DeviceCommand_Play_Playlist_Container {
+	p := new(DeviceCommand_Play_Playlist_Container)
+	*p = x
+	return p
+}
+
+func (x DeviceCommand_Play_Playlist_Container) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DeviceCommand_Play_Playlist_Container) Descriptor() protoreflect.EnumDescriptor {
+	return file_castor_media_v1_device_proto_enumTypes[10].Descriptor()
+}
+
+func (DeviceCommand_Play_Playlist_Container) Type() protoreflect.EnumType {
+	return &file_castor_media_v1_device_proto_enumTypes[10]
+}
+
+func (x DeviceCommand_Play_Playlist_Container) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DeviceCommand_Play_Playlist_Container.Descriptor instead.
+func (DeviceCommand_Play_Playlist_Container) EnumDescriptor() ([]byte, []int) {
+	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{14, 1, 3, 0}
 }
 
 type DriveRequest struct {
@@ -2281,8 +2387,8 @@ func (*DeviceCommand_Play_Source_Duration) isDeviceCommand_Play_Source_Length() 
 func (*DeviceCommand_Play_Source_Live) isDeviceCommand_Play_Source_Length() {}
 
 type DeviceCommand_Play_Progressive struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	Container Container              `protobuf:"varint,1,opt,name=container,proto3,enum=castor.media.v1.Container" json:"container,omitempty"`
+	state     protoimpl.MessageState                   `protogen:"open.v1"`
+	Container DeviceCommand_Play_Progressive_Container `protobuf:"varint,1,opt,name=container,proto3,enum=castor.media.v1.DeviceCommand_Play_Progressive_Container" json:"container,omitempty"`
 	// timeline is absent for a stream served from its start only, one that is not live and declared no length.
 	//
 	// Types that are valid to be assigned to Timeline:
@@ -2324,11 +2430,11 @@ func (*DeviceCommand_Play_Progressive) Descriptor() ([]byte, []int) {
 	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{14, 1, 1}
 }
 
-func (x *DeviceCommand_Play_Progressive) GetContainer() Container {
+func (x *DeviceCommand_Play_Progressive) GetContainer() DeviceCommand_Play_Progressive_Container {
 	if x != nil {
 		return x.Container
 	}
-	return Container_CONTAINER_UNSPECIFIED
+	return DeviceCommand_Play_Progressive_CONTAINER_UNSPECIFIED
 }
 
 func (x *DeviceCommand_Play_Progressive) GetTimeline() isDeviceCommand_Play_Progressive_Timeline {
@@ -2435,7 +2541,7 @@ type DeviceCommand_Play_Playlist struct {
 	//	*DeviceCommand_Play_Playlist_Live
 	Length isDeviceCommand_Play_Playlist_Length `protobuf_oneof:"length"`
 	// segments is the container the playlist is cut into.
-	Segments Container `protobuf:"varint,2,opt,name=segments,proto3,enum=castor.media.v1.Container" json:"segments,omitempty"`
+	Segments DeviceCommand_Play_Playlist_Container `protobuf:"varint,2,opt,name=segments,proto3,enum=castor.media.v1.DeviceCommand_Play_Playlist_Container" json:"segments,omitempty"`
 	// embedded_captions is present where the playlist itself carries a caption track, which the device is to show.
 	EmbeddedCaptions *DeviceCommand_Play_EmbeddedCaptions `protobuf:"bytes,4,opt,name=embedded_captions,json=embeddedCaptions,proto3" json:"embedded_captions,omitempty"`
 	unknownFields    protoimpl.UnknownFields
@@ -2497,11 +2603,11 @@ func (x *DeviceCommand_Play_Playlist) GetLive() *DeviceCommand_Play_Live {
 	return nil
 }
 
-func (x *DeviceCommand_Play_Playlist) GetSegments() Container {
+func (x *DeviceCommand_Play_Playlist) GetSegments() DeviceCommand_Play_Playlist_Container {
 	if x != nil {
 		return x.Segments
 	}
-	return Container_CONTAINER_UNSPECIFIED
+	return DeviceCommand_Play_Playlist_CONTAINER_UNSPECIFIED
 }
 
 func (x *DeviceCommand_Play_Playlist) GetEmbeddedCaptions() *DeviceCommand_Play_EmbeddedCaptions {
@@ -2775,7 +2881,7 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\fAudioSupport\x12=\n" +
 	"\x05codec\x18\x01 \x01(\x0e2\x1b.castor.media.v1.AudioCodecB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x05codec\x12!\n" +
-	"\fmax_channels\x18\x02 \x01(\rR\vmaxChannels\"\xe2\x11\n" +
+	"\fmax_channels\x18\x02 \x01(\rR\vmaxChannels\"\xea\x13\n" +
 	"\rDeviceCommand\x129\n" +
 	"\x04call\x18\x01 \x01(\v2#.castor.media.v1.DeviceCommand.CallH\x00R\x04call\x12?\n" +
 	"\x06cancel\x18\x02 \x01(\v2%.castor.media.v1.DeviceCommand.CancelH\x00R\x06cancel\x1a\xfc\x02\n" +
@@ -2786,7 +2892,7 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\x05pause\x18\x04 \x01(\v2$.castor.media.v1.DeviceCommand.PauseH\x00R\x05pause\x12?\n" +
 	"\x06resume\x18\x05 \x01(\v2%.castor.media.v1.DeviceCommand.ResumeH\x00R\x06resume\x12E\n" +
 	"\bposition\x18\x06 \x01(\v2'.castor.media.v1.DeviceCommand.PositionH\x00R\bpositionB\x12\n" +
-	"\toperation\x12\x05\xbaH\x02\b\x01\x1a\xa1\v\n" +
+	"\toperation\x12\x05\xbaH\x02\b\x01\x1a\xa9\r\n" +
 	"\x04Play\x12)\n" +
 	"\x03url\x18\x01 \x01(\tB\x17\xbaH\x14r\x12(\x80@2\n" +
 	"^https?://\x88\x01\x01R\x03url\x12B\n" +
@@ -2799,11 +2905,18 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\tcontainer\x12A\n" +
 	"\bduration\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00H\x00R\bduration\x12>\n" +
 	"\x04live\x18\x03 \x01(\v2(.castor.media.v1.DeviceCommand.Play.LiveH\x00R\x04liveB\b\n" +
-	"\x06length\x1a\xea\x01\n" +
-	"\vProgressive\x12F\n" +
-	"\tcontainer\x18\x01 \x01(\x0e2\x1a.castor.media.v1.ContainerB\f\xbaH\t\x82\x01\x06\x10\x01 \x00 \x03R\tcontainer\x12G\n" +
+	"\x06length\x1a\x85\x03\n" +
+	"\vProgressive\x12c\n" +
+	"\tcontainer\x18\x01 \x01(\x0e29.castor.media.v1.DeviceCommand.Play.Progressive.ContainerB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\tcontainer\x12G\n" +
 	"\aruntime\x18\x02 \x01(\v2+.castor.media.v1.DeviceCommand.Play.RuntimeH\x00R\aruntime\x12>\n" +
-	"\x04live\x18\x03 \x01(\v2(.castor.media.v1.DeviceCommand.Play.LiveH\x00R\x04liveB\n" +
+	"\x04live\x18\x03 \x01(\v2(.castor.media.v1.DeviceCommand.Play.LiveH\x00R\x04live\"|\n" +
+	"\tContainer\x12\x19\n" +
+	"\x15CONTAINER_UNSPECIFIED\x10\x00\x12\x11\n" +
+	"\rCONTAINER_MP4\x10\x01\x12\x14\n" +
+	"\x10CONTAINER_MPEGTS\x10\x02\x12\x11\n" +
+	"\rCONTAINER_MKV\x10\x04\x12\x12\n" +
+	"\x0eCONTAINER_WEBM\x10\x05\"\x04\b\x03\x10\x03B\n" +
 	"\n" +
 	"\btimeline\x1a\xdc\x01\n" +
 	"\aRuntime\x12B\n" +
@@ -2814,13 +2927,17 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\x10SEEK_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
 	"SEEK_START\x10\x01\x12\r\n" +
-	"\tSEEK_TIME\x10\x02\x1a\xbe\x02\n" +
+	"\tSEEK_TIME\x10\x02\x1a\xab\x03\n" +
 	"\bPlaylist\x12A\n" +
 	"\bduration\x18\x01 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00H\x00R\bduration\x12>\n" +
-	"\x04live\x18\x03 \x01(\v2(.castor.media.v1.DeviceCommand.Play.LiveH\x00R\x04live\x12B\n" +
-	"\bsegments\x18\x02 \x01(\x0e2\x1a.castor.media.v1.ContainerB\n" +
-	"\xbaH\a\x82\x01\x04\x18\x01\x18\x02R\bsegments\x12a\n" +
-	"\x11embedded_captions\x18\x04 \x01(\v24.castor.media.v1.DeviceCommand.Play.EmbeddedCaptionsR\x10embeddedCaptionsB\b\n" +
+	"\x04live\x18\x03 \x01(\v2(.castor.media.v1.DeviceCommand.Play.LiveH\x00R\x04live\x12^\n" +
+	"\bsegments\x18\x02 \x01(\x0e26.castor.media.v1.DeviceCommand.Play.Playlist.ContainerB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\bsegments\x12a\n" +
+	"\x11embedded_captions\x18\x04 \x01(\v24.castor.media.v1.DeviceCommand.Play.EmbeddedCaptionsR\x10embeddedCaptions\"O\n" +
+	"\tContainer\x12\x19\n" +
+	"\x15CONTAINER_UNSPECIFIED\x10\x00\x12\x11\n" +
+	"\rCONTAINER_MP4\x10\x01\x12\x14\n" +
+	"\x10CONTAINER_MPEGTS\x10\x02B\b\n" +
 	"\x06length\x1a\x12\n" +
 	"\x10EmbeddedCaptions\x1a\x06\n" +
 	"\x04LiveB\x0f\n" +
@@ -2890,111 +3007,113 @@ func file_castor_media_v1_device_proto_rawDescGZIP() []byte {
 	return file_castor_media_v1_device_proto_rawDescData
 }
 
-var file_castor_media_v1_device_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
+var file_castor_media_v1_device_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
 var file_castor_media_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_castor_media_v1_device_proto_goTypes = []any{
-	(CaptionFormat)(0),                          // 0: castor.media.v1.CaptionFormat
-	(Container)(0),                              // 1: castor.media.v1.Container
-	(AudioCodec)(0),                             // 2: castor.media.v1.AudioCodec
-	(ProgressiveSupport_Container)(0),           // 3: castor.media.v1.ProgressiveSupport.Container
-	(HLSSupport_Subtitles)(0),                   // 4: castor.media.v1.HLSSupport.Subtitles
-	(HLSSupport_ExtraSegmentFormat)(0),          // 5: castor.media.v1.HLSSupport.ExtraSegmentFormat
-	(H264Support_Profile)(0),                    // 6: castor.media.v1.H264Support.Profile
-	(HEVCSupport_Profile)(0),                    // 7: castor.media.v1.HEVCSupport.Profile
-	(DeviceCommand_Play_Runtime_Seek)(0),        // 8: castor.media.v1.DeviceCommand.Play.Runtime.Seek
-	(*DriveRequest)(nil),                        // 9: castor.media.v1.DriveRequest
-	(*DriveResponse)(nil),                       // 10: castor.media.v1.DriveResponse
-	(*AnswerRequest)(nil),                       // 11: castor.media.v1.AnswerRequest
-	(*AnswerResponse)(nil),                      // 12: castor.media.v1.AnswerResponse
-	(*Capabilities)(nil),                        // 13: castor.media.v1.Capabilities
-	(*FormatSupport)(nil),                       // 14: castor.media.v1.FormatSupport
-	(*AVSupport)(nil),                           // 15: castor.media.v1.AVSupport
-	(*ProgressiveSupport)(nil),                  // 16: castor.media.v1.ProgressiveSupport
-	(*HLSSupport)(nil),                          // 17: castor.media.v1.HLSSupport
-	(*VideoSupport)(nil),                        // 18: castor.media.v1.VideoSupport
-	(*H264Support)(nil),                         // 19: castor.media.v1.H264Support
-	(*HEVCSupport)(nil),                         // 20: castor.media.v1.HEVCSupport
-	(*VP8Support)(nil),                          // 21: castor.media.v1.VP8Support
-	(*AudioSupport)(nil),                        // 22: castor.media.v1.AudioSupport
-	(*DeviceCommand)(nil),                       // 23: castor.media.v1.DeviceCommand
-	(*DeviceError)(nil),                         // 24: castor.media.v1.DeviceError
-	(*AnswerRequest_Done)(nil),                  // 25: castor.media.v1.AnswerRequest.Done
-	(*AnswerRequest_Position)(nil),              // 26: castor.media.v1.AnswerRequest.Position
-	nil,                                         // 27: castor.media.v1.ProgressiveSupport.ServedHeadersEntry
-	(*DeviceCommand_Call)(nil),                  // 28: castor.media.v1.DeviceCommand.Call
-	(*DeviceCommand_Play)(nil),                  // 29: castor.media.v1.DeviceCommand.Play
-	(*DeviceCommand_Caption)(nil),               // 30: castor.media.v1.DeviceCommand.Caption
-	(*DeviceCommand_AwaitEnd)(nil),              // 31: castor.media.v1.DeviceCommand.AwaitEnd
-	(*DeviceCommand_Pause)(nil),                 // 32: castor.media.v1.DeviceCommand.Pause
-	(*DeviceCommand_Resume)(nil),                // 33: castor.media.v1.DeviceCommand.Resume
-	(*DeviceCommand_Position)(nil),              // 34: castor.media.v1.DeviceCommand.Position
-	(*DeviceCommand_Cancel)(nil),                // 35: castor.media.v1.DeviceCommand.Cancel
-	(*DeviceCommand_Play_Source)(nil),           // 36: castor.media.v1.DeviceCommand.Play.Source
-	(*DeviceCommand_Play_Progressive)(nil),      // 37: castor.media.v1.DeviceCommand.Play.Progressive
-	(*DeviceCommand_Play_Runtime)(nil),          // 38: castor.media.v1.DeviceCommand.Play.Runtime
-	(*DeviceCommand_Play_Playlist)(nil),         // 39: castor.media.v1.DeviceCommand.Play.Playlist
-	(*DeviceCommand_Play_EmbeddedCaptions)(nil), // 40: castor.media.v1.DeviceCommand.Play.EmbeddedCaptions
-	(*DeviceCommand_Play_Live)(nil),             // 41: castor.media.v1.DeviceCommand.Play.Live
-	(*DeviceError_Gone)(nil),                    // 42: castor.media.v1.DeviceError.Gone
-	(*durationpb.Duration)(nil),                 // 43: google.protobuf.Duration
-	(*descriptorpb.EnumValueOptions)(nil),       // 44: google.protobuf.EnumValueOptions
+	(CaptionFormat)(0),                            // 0: castor.media.v1.CaptionFormat
+	(Container)(0),                                // 1: castor.media.v1.Container
+	(AudioCodec)(0),                               // 2: castor.media.v1.AudioCodec
+	(ProgressiveSupport_Container)(0),             // 3: castor.media.v1.ProgressiveSupport.Container
+	(HLSSupport_Subtitles)(0),                     // 4: castor.media.v1.HLSSupport.Subtitles
+	(HLSSupport_ExtraSegmentFormat)(0),            // 5: castor.media.v1.HLSSupport.ExtraSegmentFormat
+	(H264Support_Profile)(0),                      // 6: castor.media.v1.H264Support.Profile
+	(HEVCSupport_Profile)(0),                      // 7: castor.media.v1.HEVCSupport.Profile
+	(DeviceCommand_Play_Progressive_Container)(0), // 8: castor.media.v1.DeviceCommand.Play.Progressive.Container
+	(DeviceCommand_Play_Runtime_Seek)(0),          // 9: castor.media.v1.DeviceCommand.Play.Runtime.Seek
+	(DeviceCommand_Play_Playlist_Container)(0),    // 10: castor.media.v1.DeviceCommand.Play.Playlist.Container
+	(*DriveRequest)(nil),                          // 11: castor.media.v1.DriveRequest
+	(*DriveResponse)(nil),                         // 12: castor.media.v1.DriveResponse
+	(*AnswerRequest)(nil),                         // 13: castor.media.v1.AnswerRequest
+	(*AnswerResponse)(nil),                        // 14: castor.media.v1.AnswerResponse
+	(*Capabilities)(nil),                          // 15: castor.media.v1.Capabilities
+	(*FormatSupport)(nil),                         // 16: castor.media.v1.FormatSupport
+	(*AVSupport)(nil),                             // 17: castor.media.v1.AVSupport
+	(*ProgressiveSupport)(nil),                    // 18: castor.media.v1.ProgressiveSupport
+	(*HLSSupport)(nil),                            // 19: castor.media.v1.HLSSupport
+	(*VideoSupport)(nil),                          // 20: castor.media.v1.VideoSupport
+	(*H264Support)(nil),                           // 21: castor.media.v1.H264Support
+	(*HEVCSupport)(nil),                           // 22: castor.media.v1.HEVCSupport
+	(*VP8Support)(nil),                            // 23: castor.media.v1.VP8Support
+	(*AudioSupport)(nil),                          // 24: castor.media.v1.AudioSupport
+	(*DeviceCommand)(nil),                         // 25: castor.media.v1.DeviceCommand
+	(*DeviceError)(nil),                           // 26: castor.media.v1.DeviceError
+	(*AnswerRequest_Done)(nil),                    // 27: castor.media.v1.AnswerRequest.Done
+	(*AnswerRequest_Position)(nil),                // 28: castor.media.v1.AnswerRequest.Position
+	nil,                                           // 29: castor.media.v1.ProgressiveSupport.ServedHeadersEntry
+	(*DeviceCommand_Call)(nil),                    // 30: castor.media.v1.DeviceCommand.Call
+	(*DeviceCommand_Play)(nil),                    // 31: castor.media.v1.DeviceCommand.Play
+	(*DeviceCommand_Caption)(nil),                 // 32: castor.media.v1.DeviceCommand.Caption
+	(*DeviceCommand_AwaitEnd)(nil),                // 33: castor.media.v1.DeviceCommand.AwaitEnd
+	(*DeviceCommand_Pause)(nil),                   // 34: castor.media.v1.DeviceCommand.Pause
+	(*DeviceCommand_Resume)(nil),                  // 35: castor.media.v1.DeviceCommand.Resume
+	(*DeviceCommand_Position)(nil),                // 36: castor.media.v1.DeviceCommand.Position
+	(*DeviceCommand_Cancel)(nil),                  // 37: castor.media.v1.DeviceCommand.Cancel
+	(*DeviceCommand_Play_Source)(nil),             // 38: castor.media.v1.DeviceCommand.Play.Source
+	(*DeviceCommand_Play_Progressive)(nil),        // 39: castor.media.v1.DeviceCommand.Play.Progressive
+	(*DeviceCommand_Play_Runtime)(nil),            // 40: castor.media.v1.DeviceCommand.Play.Runtime
+	(*DeviceCommand_Play_Playlist)(nil),           // 41: castor.media.v1.DeviceCommand.Play.Playlist
+	(*DeviceCommand_Play_EmbeddedCaptions)(nil),   // 42: castor.media.v1.DeviceCommand.Play.EmbeddedCaptions
+	(*DeviceCommand_Play_Live)(nil),               // 43: castor.media.v1.DeviceCommand.Play.Live
+	(*DeviceError_Gone)(nil),                      // 44: castor.media.v1.DeviceError.Gone
+	(*durationpb.Duration)(nil),                   // 45: google.protobuf.Duration
+	(*descriptorpb.EnumValueOptions)(nil),         // 46: google.protobuf.EnumValueOptions
 }
 var file_castor_media_v1_device_proto_depIdxs = []int32{
-	13, // 0: castor.media.v1.DriveRequest.capabilities:type_name -> castor.media.v1.Capabilities
-	23, // 1: castor.media.v1.DriveResponse.command:type_name -> castor.media.v1.DeviceCommand
-	25, // 2: castor.media.v1.AnswerRequest.done:type_name -> castor.media.v1.AnswerRequest.Done
-	24, // 3: castor.media.v1.AnswerRequest.error:type_name -> castor.media.v1.DeviceError
-	26, // 4: castor.media.v1.AnswerRequest.position:type_name -> castor.media.v1.AnswerRequest.Position
-	14, // 5: castor.media.v1.Capabilities.formats:type_name -> castor.media.v1.FormatSupport
-	16, // 6: castor.media.v1.FormatSupport.progressive:type_name -> castor.media.v1.ProgressiveSupport
-	17, // 7: castor.media.v1.FormatSupport.hls:type_name -> castor.media.v1.HLSSupport
-	18, // 8: castor.media.v1.FormatSupport.video:type_name -> castor.media.v1.VideoSupport
-	22, // 9: castor.media.v1.FormatSupport.audio:type_name -> castor.media.v1.AudioSupport
-	15, // 10: castor.media.v1.FormatSupport.av:type_name -> castor.media.v1.AVSupport
+	15, // 0: castor.media.v1.DriveRequest.capabilities:type_name -> castor.media.v1.Capabilities
+	25, // 1: castor.media.v1.DriveResponse.command:type_name -> castor.media.v1.DeviceCommand
+	27, // 2: castor.media.v1.AnswerRequest.done:type_name -> castor.media.v1.AnswerRequest.Done
+	26, // 3: castor.media.v1.AnswerRequest.error:type_name -> castor.media.v1.DeviceError
+	28, // 4: castor.media.v1.AnswerRequest.position:type_name -> castor.media.v1.AnswerRequest.Position
+	16, // 5: castor.media.v1.Capabilities.formats:type_name -> castor.media.v1.FormatSupport
+	18, // 6: castor.media.v1.FormatSupport.progressive:type_name -> castor.media.v1.ProgressiveSupport
+	19, // 7: castor.media.v1.FormatSupport.hls:type_name -> castor.media.v1.HLSSupport
+	20, // 8: castor.media.v1.FormatSupport.video:type_name -> castor.media.v1.VideoSupport
+	24, // 9: castor.media.v1.FormatSupport.audio:type_name -> castor.media.v1.AudioSupport
+	17, // 10: castor.media.v1.FormatSupport.av:type_name -> castor.media.v1.AVSupport
 	0,  // 11: castor.media.v1.FormatSupport.captions:type_name -> castor.media.v1.CaptionFormat
-	18, // 12: castor.media.v1.AVSupport.video:type_name -> castor.media.v1.VideoSupport
-	22, // 13: castor.media.v1.AVSupport.audio:type_name -> castor.media.v1.AudioSupport
+	20, // 12: castor.media.v1.AVSupport.video:type_name -> castor.media.v1.VideoSupport
+	24, // 13: castor.media.v1.AVSupport.audio:type_name -> castor.media.v1.AudioSupport
 	3,  // 14: castor.media.v1.ProgressiveSupport.container:type_name -> castor.media.v1.ProgressiveSupport.Container
-	27, // 15: castor.media.v1.ProgressiveSupport.served_headers:type_name -> castor.media.v1.ProgressiveSupport.ServedHeadersEntry
+	29, // 15: castor.media.v1.ProgressiveSupport.served_headers:type_name -> castor.media.v1.ProgressiveSupport.ServedHeadersEntry
 	4,  // 16: castor.media.v1.HLSSupport.subtitles:type_name -> castor.media.v1.HLSSupport.Subtitles
 	5,  // 17: castor.media.v1.HLSSupport.extra_segment_formats:type_name -> castor.media.v1.HLSSupport.ExtraSegmentFormat
-	19, // 18: castor.media.v1.VideoSupport.h264:type_name -> castor.media.v1.H264Support
-	20, // 19: castor.media.v1.VideoSupport.hevc:type_name -> castor.media.v1.HEVCSupport
-	21, // 20: castor.media.v1.VideoSupport.vp8:type_name -> castor.media.v1.VP8Support
+	21, // 18: castor.media.v1.VideoSupport.h264:type_name -> castor.media.v1.H264Support
+	22, // 19: castor.media.v1.VideoSupport.hevc:type_name -> castor.media.v1.HEVCSupport
+	23, // 20: castor.media.v1.VideoSupport.vp8:type_name -> castor.media.v1.VP8Support
 	6,  // 21: castor.media.v1.H264Support.profiles:type_name -> castor.media.v1.H264Support.Profile
 	7,  // 22: castor.media.v1.HEVCSupport.profiles:type_name -> castor.media.v1.HEVCSupport.Profile
 	2,  // 23: castor.media.v1.AudioSupport.codec:type_name -> castor.media.v1.AudioCodec
-	28, // 24: castor.media.v1.DeviceCommand.call:type_name -> castor.media.v1.DeviceCommand.Call
-	35, // 25: castor.media.v1.DeviceCommand.cancel:type_name -> castor.media.v1.DeviceCommand.Cancel
-	42, // 26: castor.media.v1.DeviceError.gone:type_name -> castor.media.v1.DeviceError.Gone
-	43, // 27: castor.media.v1.AnswerRequest.Position.at:type_name -> google.protobuf.Duration
-	29, // 28: castor.media.v1.DeviceCommand.Call.play:type_name -> castor.media.v1.DeviceCommand.Play
-	31, // 29: castor.media.v1.DeviceCommand.Call.await_end:type_name -> castor.media.v1.DeviceCommand.AwaitEnd
-	32, // 30: castor.media.v1.DeviceCommand.Call.pause:type_name -> castor.media.v1.DeviceCommand.Pause
-	33, // 31: castor.media.v1.DeviceCommand.Call.resume:type_name -> castor.media.v1.DeviceCommand.Resume
-	34, // 32: castor.media.v1.DeviceCommand.Call.position:type_name -> castor.media.v1.DeviceCommand.Position
-	30, // 33: castor.media.v1.DeviceCommand.Play.captions:type_name -> castor.media.v1.DeviceCommand.Caption
-	36, // 34: castor.media.v1.DeviceCommand.Play.source:type_name -> castor.media.v1.DeviceCommand.Play.Source
-	37, // 35: castor.media.v1.DeviceCommand.Play.progressive:type_name -> castor.media.v1.DeviceCommand.Play.Progressive
-	39, // 36: castor.media.v1.DeviceCommand.Play.playlist:type_name -> castor.media.v1.DeviceCommand.Play.Playlist
+	30, // 24: castor.media.v1.DeviceCommand.call:type_name -> castor.media.v1.DeviceCommand.Call
+	37, // 25: castor.media.v1.DeviceCommand.cancel:type_name -> castor.media.v1.DeviceCommand.Cancel
+	44, // 26: castor.media.v1.DeviceError.gone:type_name -> castor.media.v1.DeviceError.Gone
+	45, // 27: castor.media.v1.AnswerRequest.Position.at:type_name -> google.protobuf.Duration
+	31, // 28: castor.media.v1.DeviceCommand.Call.play:type_name -> castor.media.v1.DeviceCommand.Play
+	33, // 29: castor.media.v1.DeviceCommand.Call.await_end:type_name -> castor.media.v1.DeviceCommand.AwaitEnd
+	34, // 30: castor.media.v1.DeviceCommand.Call.pause:type_name -> castor.media.v1.DeviceCommand.Pause
+	35, // 31: castor.media.v1.DeviceCommand.Call.resume:type_name -> castor.media.v1.DeviceCommand.Resume
+	36, // 32: castor.media.v1.DeviceCommand.Call.position:type_name -> castor.media.v1.DeviceCommand.Position
+	32, // 33: castor.media.v1.DeviceCommand.Play.captions:type_name -> castor.media.v1.DeviceCommand.Caption
+	38, // 34: castor.media.v1.DeviceCommand.Play.source:type_name -> castor.media.v1.DeviceCommand.Play.Source
+	39, // 35: castor.media.v1.DeviceCommand.Play.progressive:type_name -> castor.media.v1.DeviceCommand.Play.Progressive
+	41, // 36: castor.media.v1.DeviceCommand.Play.playlist:type_name -> castor.media.v1.DeviceCommand.Play.Playlist
 	0,  // 37: castor.media.v1.DeviceCommand.Caption.format:type_name -> castor.media.v1.CaptionFormat
 	1,  // 38: castor.media.v1.DeviceCommand.Play.Source.container:type_name -> castor.media.v1.Container
-	43, // 39: castor.media.v1.DeviceCommand.Play.Source.duration:type_name -> google.protobuf.Duration
-	41, // 40: castor.media.v1.DeviceCommand.Play.Source.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
-	1,  // 41: castor.media.v1.DeviceCommand.Play.Progressive.container:type_name -> castor.media.v1.Container
-	38, // 42: castor.media.v1.DeviceCommand.Play.Progressive.runtime:type_name -> castor.media.v1.DeviceCommand.Play.Runtime
-	41, // 43: castor.media.v1.DeviceCommand.Play.Progressive.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
-	43, // 44: castor.media.v1.DeviceCommand.Play.Runtime.duration:type_name -> google.protobuf.Duration
-	8,  // 45: castor.media.v1.DeviceCommand.Play.Runtime.seek:type_name -> castor.media.v1.DeviceCommand.Play.Runtime.Seek
-	43, // 46: castor.media.v1.DeviceCommand.Play.Playlist.duration:type_name -> google.protobuf.Duration
-	41, // 47: castor.media.v1.DeviceCommand.Play.Playlist.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
-	1,  // 48: castor.media.v1.DeviceCommand.Play.Playlist.segments:type_name -> castor.media.v1.Container
-	40, // 49: castor.media.v1.DeviceCommand.Play.Playlist.embedded_captions:type_name -> castor.media.v1.DeviceCommand.Play.EmbeddedCaptions
-	44, // 50: castor.media.v1.mime:extendee -> google.protobuf.EnumValueOptions
-	9,  // 51: castor.media.v1.DeviceService.Drive:input_type -> castor.media.v1.DriveRequest
-	11, // 52: castor.media.v1.DeviceService.Answer:input_type -> castor.media.v1.AnswerRequest
-	10, // 53: castor.media.v1.DeviceService.Drive:output_type -> castor.media.v1.DriveResponse
-	12, // 54: castor.media.v1.DeviceService.Answer:output_type -> castor.media.v1.AnswerResponse
+	45, // 39: castor.media.v1.DeviceCommand.Play.Source.duration:type_name -> google.protobuf.Duration
+	43, // 40: castor.media.v1.DeviceCommand.Play.Source.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
+	8,  // 41: castor.media.v1.DeviceCommand.Play.Progressive.container:type_name -> castor.media.v1.DeviceCommand.Play.Progressive.Container
+	40, // 42: castor.media.v1.DeviceCommand.Play.Progressive.runtime:type_name -> castor.media.v1.DeviceCommand.Play.Runtime
+	43, // 43: castor.media.v1.DeviceCommand.Play.Progressive.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
+	45, // 44: castor.media.v1.DeviceCommand.Play.Runtime.duration:type_name -> google.protobuf.Duration
+	9,  // 45: castor.media.v1.DeviceCommand.Play.Runtime.seek:type_name -> castor.media.v1.DeviceCommand.Play.Runtime.Seek
+	45, // 46: castor.media.v1.DeviceCommand.Play.Playlist.duration:type_name -> google.protobuf.Duration
+	43, // 47: castor.media.v1.DeviceCommand.Play.Playlist.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
+	10, // 48: castor.media.v1.DeviceCommand.Play.Playlist.segments:type_name -> castor.media.v1.DeviceCommand.Play.Playlist.Container
+	42, // 49: castor.media.v1.DeviceCommand.Play.Playlist.embedded_captions:type_name -> castor.media.v1.DeviceCommand.Play.EmbeddedCaptions
+	46, // 50: castor.media.v1.mime:extendee -> google.protobuf.EnumValueOptions
+	11, // 51: castor.media.v1.DeviceService.Drive:input_type -> castor.media.v1.DriveRequest
+	13, // 52: castor.media.v1.DeviceService.Answer:input_type -> castor.media.v1.AnswerRequest
+	12, // 53: castor.media.v1.DeviceService.Drive:output_type -> castor.media.v1.DriveResponse
+	14, // 54: castor.media.v1.DeviceService.Answer:output_type -> castor.media.v1.AnswerResponse
 	53, // [53:55] is the sub-list for method output_type
 	51, // [51:53] is the sub-list for method input_type
 	51, // [51:51] is the sub-list for extension type_name
@@ -3061,7 +3180,7 @@ func file_castor_media_v1_device_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_castor_media_v1_device_proto_rawDesc), len(file_castor_media_v1_device_proto_rawDesc)),
-			NumEnums:      9,
+			NumEnums:      11,
 			NumMessages:   34,
 			NumExtensions: 1,
 			NumServices:   1,

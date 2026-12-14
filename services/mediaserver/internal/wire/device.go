@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -33,15 +34,26 @@ var hevcProfiles = map[mediav1.HEVCSupport_Profile]media.Profile{
 	mediav1.HEVCSupport_PROFILE_MAIN_10: media.ProfileMain10,
 }
 
-// Container is contentType on the wire, unspecified for one the contract does not name.
-func Container(contentType string) mediav1.Container {
-	values := mediav1.Container_CONTAINER_UNSPECIFIED.Descriptor().Values()
+type playContainer interface {
+	mediav1.Container | mediav1.DeviceCommand_Play_Progressive_Container | mediav1.DeviceCommand_Play_Playlist_Container
+	Descriptor() protoreflect.EnumDescriptor
+}
+
+// Container returns the container in the requested stream's domain, or unspecified.
+// All three domains share wire numbers and a single set of MIME annotations.
+func Container[T playContainer](contentType string) T {
+	var unspecified T
+	if contentType == "" {
+		return unspecified
+	}
+	values := unspecified.Descriptor().Values()
 	for i := range values.Len() {
-		if c := mediav1.Container(values.Get(i).Number()); contentType != "" && mime(c) == contentType {
-			return c
+		number := values.Get(i).Number()
+		if mime(mediav1.Container(number)) == contentType {
+			return T(number)
 		}
 	}
-	return mediav1.Container_CONTAINER_UNSPECIFIED
+	return unspecified
 }
 
 // mime is the content type the contract names c by, empty for one it does not.

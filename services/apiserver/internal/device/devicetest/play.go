@@ -14,7 +14,7 @@ func Source(c mediav1.Container) *mediav1.DeviceCommand_Play {
 }
 
 // Served is a play of a stream the media server serves as c, of runtime where it is not zero.
-func Served(c mediav1.Container, runtime time.Duration, seek mediav1.DeviceCommand_Play_Runtime_Seek) *mediav1.DeviceCommand_Play {
+func Served(c mediav1.DeviceCommand_Play_Progressive_Container, runtime time.Duration, seek mediav1.DeviceCommand_Play_Runtime_Seek) *mediav1.DeviceCommand_Play {
 	served := &mediav1.DeviceCommand_Play_Progressive{Container: c}
 	if runtime > 0 {
 		served.Timeline = &mediav1.DeviceCommand_Play_Progressive_Runtime{Runtime: &mediav1.DeviceCommand_Play_Runtime{Duration: durationpb.New(runtime), Seek: seek}}
@@ -23,7 +23,7 @@ func Served(c mediav1.Container, runtime time.Duration, seek mediav1.DeviceComma
 }
 
 // Playlist is a play of an HLS playlist the media server serves, cut into segments.
-func Playlist(segments mediav1.Container) *mediav1.DeviceCommand_Play {
+func Playlist(segments mediav1.DeviceCommand_Play_Playlist_Container) *mediav1.DeviceCommand_Play {
 	return &mediav1.DeviceCommand_Play{Stream: &mediav1.DeviceCommand_Play_Playlist_{Playlist: &mediav1.DeviceCommand_Play_Playlist{Segments: segments}}}
 }
 

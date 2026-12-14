@@ -106,7 +106,7 @@ func (d *lentDevice) play(ctx context.Context, play *mediav1.DeviceCommand_Play)
 		return err
 	}
 	d.handed <- u
-	d.as <- cmp.Or(play.GetSource().GetContainer(), play.GetProgressive().GetContainer())
+	d.as <- cmp.Or(play.GetSource().GetContainer(), mediav1.Container(play.GetProgressive().GetContainer()))
 	if u.Scheme == "https" {
 		d.played <- []byte(u.String())
 		return nil

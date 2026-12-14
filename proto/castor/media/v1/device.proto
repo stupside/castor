@@ -287,12 +287,18 @@ message DeviceCommand {
     }
 
     message Progressive {
+      // Values retain the numbers and names of the source containers.
+      enum Container {
+        CONTAINER_UNSPECIFIED = 0;
+        CONTAINER_MP4 = 1;
+        CONTAINER_MPEGTS = 2;
+        reserved 3;
+        CONTAINER_MKV = 4;
+        CONTAINER_WEBM = 5;
+      }
       Container container = 1 [(buf.validate.field).enum = {
         defined_only: true
-        not_in: [
-          0,
-          3
-        ]
+        not_in: [0]
       }];
       // timeline is absent for a stream served from its start only, one that is not live and declared no length.
       oneof timeline {
@@ -324,12 +330,16 @@ message DeviceCommand {
         google.protobuf.Duration duration = 1 [(buf.validate.field).duration.gt = {}];
         Live live = 3;
       }
+      // Values retain the numbers and names of the source containers.
+      enum Container {
+        CONTAINER_UNSPECIFIED = 0;
+        CONTAINER_MP4 = 1;
+        CONTAINER_MPEGTS = 2;
+      }
       // segments is the container the playlist is cut into.
       Container segments = 2 [(buf.validate.field).enum = {
-        in: [
-          1,
-          2
-        ]
+        defined_only: true
+        not_in: [0]
       }];
       // embedded_captions is present where the playlist itself carries a caption track, which the device is to show.
       EmbeddedCaptions embedded_captions = 4;

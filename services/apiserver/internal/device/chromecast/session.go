@@ -64,7 +64,7 @@ func (s *session) play(ctx context.Context, playback device.Playback) error {
 		load.Media.Metadata.Images = []castmedia.Image{{URL: imageURL}}
 	}
 	load.Media.Tracks, load.ActiveTrackIds = textTracks(playback.Play.GetCaptions())
-	if playback.Play.GetPlaylist().GetSegments() == mediav1.Container_CONTAINER_MP4 {
+	if playback.Play.GetPlaylist().GetSegments() == mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4 {
 		// The receiver's HLS player takes segments for MPEG-TS unless told otherwise.
 		load.Media.HLSSegmentFormat, load.Media.HLSVideoSegmentFormat = "fmp4", "fmp4"
 	}

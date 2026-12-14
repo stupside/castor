@@ -89,11 +89,20 @@ func play(raw string, container mediav1.Container) *mediav1.DeviceCommand {
 
 func TestAPlayIsRefusedAStreamItsKindCannotHold(t *testing.T) {
 	timed := mediav1.DeviceCommand_Play_Runtime_SEEK_TIME
+	served := mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS
+	segments := mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4
+	emptyRuntime := devicetest.Served(served, time.Hour, timed)
+	emptyRuntime.GetProgressive().GetRuntime().Duration = nil
 	for name, play := range map[string]*mediav1.DeviceCommand_Play{
-		"no stream":            {},
-		"a served playlist":    devicetest.Served(mediav1.Container_CONTAINER_HLS, 0, 0),
-		"a runtime unstated":   devicetest.Served(mediav1.Container_CONTAINER_MPEGTS, time.Hour, 0),
-		"a runtime of nothing": {Stream: &mediav1.DeviceCommand_Play_Progressive_{Progressive: &mediav1.DeviceCommand_Play_Progressive{Container: mediav1.Container_CONTAINER_MPEGTS, Timeline: &mediav1.DeviceCommand_Play_Progressive_Runtime{Runtime: &mediav1.DeviceCommand_Play_Runtime{Seek: timed}}}}},
+		"no stream":                         {},
+		"a served playlist":                 devicetest.Served(mediav1.DeviceCommand_Play_Progressive_Container(mediav1.Container_CONTAINER_HLS), 0, 0),
+		"unspecified progressive container": devicetest.Served(0, 0, 0),
+		"unknown progressive container":     devicetest.Served(999, 0, 0),
+		"unspecified segments":              devicetest.Playlist(0),
+		"unknown segments":                  devicetest.Playlist(999),
+		"Matroska segments":                 devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_Container(mediav1.Container_CONTAINER_MKV)),
+		"a runtime unstated":                devicetest.Served(served, time.Hour, 0),
+		"a runtime of nothing":              emptyRuntime,
 	} {
 		play.Url = "http://192.0.2.1/stream"
 		if err := protovalidate.Validate(play); err == nil {
@@ -101,8 +110,12 @@ func TestAPlayIsRefusedAStreamItsKindCannotHold(t *testing.T) {
 		}
 	}
 	for _, play := range []*mediav1.DeviceCommand_Play{
-		devicetest.Source(mediav1.Container_CONTAINER_HLS), devicetest.Served(mediav1.Container_CONTAINER_MPEGTS, time.Hour, timed), devicetest.Playlist(mediav1.Container_CONTAINER_MP4),
-		devicetest.Live(devicetest.Source(mediav1.Container_CONTAINER_HLS)), devicetest.Live(devicetest.Served(mediav1.Container_CONTAINER_MPEGTS, 0, 0)), devicetest.Live(devicetest.Playlist(mediav1.Container_CONTAINER_MP4)),
+		devicetest.Source(mediav1.Container_CONTAINER_HLS),
+		devicetest.Served(served, time.Hour, timed),
+		devicetest.Playlist(segments),
+		devicetest.Live(devicetest.Source(mediav1.Container_CONTAINER_HLS)),
+		devicetest.Live(devicetest.Served(served, 0, 0)),
+		devicetest.Live(devicetest.Playlist(segments)),
 	} {
 		play.Url = "http://192.0.2.1/stream"
 		if err := protovalidate.Validate(play); err != nil {

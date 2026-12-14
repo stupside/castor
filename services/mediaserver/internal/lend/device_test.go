@@ -167,7 +167,7 @@ func TestAPlaylistTellsTheDeviceWhatItIsCutInto(t *testing.T) {
 		if err := d.Play(t.Context(), execute.Playback{URL: &url.URL{Scheme: "http", Host: "castor"}, Stream: execute.Playlist{Segments: media.MP4}}); err != nil {
 			t.Fatal(err)
 		}
-		if got := r.plays[0].GetPlaylist().GetSegments(); got != mediav1.Container_CONTAINER_MP4 {
+		if got := r.plays[0].GetPlaylist().GetSegments(); got != mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4 {
 			t.Errorf("segments = %v, want MP4", got)
 		}
 	})

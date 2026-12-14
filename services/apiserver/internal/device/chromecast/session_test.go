@@ -222,8 +222,8 @@ func TestALoadSaysWhenAPlaylistIsCutIntoFMP4(t *testing.T) {
 		play *mediav1.DeviceCommand_Play
 		want string
 	}{
-		{"a playlist of fragmented MP4", devicetest.Playlist(mediav1.Container_CONTAINER_MP4), "fmp4"},
-		{"a playlist of MPEG-TS", devicetest.Playlist(mediav1.Container_CONTAINER_MPEGTS), ""},
+		{"a playlist of fragmented MP4", devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4), "fmp4"},
+		{"a playlist of MPEG-TS", devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MPEGTS), ""},
 		{"a source playlist is left to the receiver", devicetest.Source(mediav1.Container_CONTAINER_HLS), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -249,11 +249,11 @@ func TestALoadSaysWhetherTheStreamEnds(t *testing.T) {
 		want string
 	}{
 		{"a source with an end", devicetest.Source(mediav1.Container_CONTAINER_MP4), "BUFFERED"},
-		{"a served stream with an end", devicetest.Served(mediav1.Container_CONTAINER_MPEGTS, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_START), "BUFFERED"},
-		{"a playlist with an end", devicetest.Playlist(mediav1.Container_CONTAINER_MP4), "BUFFERED"},
+		{"a served stream with an end", devicetest.Served(mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_START), "BUFFERED"},
+		{"a playlist with an end", devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4), "BUFFERED"},
 		{"a live source", devicetest.Live(devicetest.Source(mediav1.Container_CONTAINER_HLS)), "LIVE"},
-		{"a live served stream", devicetest.Live(devicetest.Served(mediav1.Container_CONTAINER_MPEGTS, 0, 0)), "LIVE"},
-		{"a live playlist", devicetest.Live(devicetest.Playlist(mediav1.Container_CONTAINER_MP4)), "LIVE"},
+		{"a live served stream", devicetest.Live(devicetest.Served(mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS, 0, 0)), "LIVE"},
+		{"a live playlist", devicetest.Live(devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)), "LIVE"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			loaded := make(chan mediaItem, 1)
@@ -693,7 +693,8 @@ func TestAPlaylistsOwnCaptionsAreShownOnceTheReceiverReportsThem(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dev, heard := receiverRecording(t, reportsItsTrack)
-				play := &mediav1.DeviceCommand_Play{Stream: &mediav1.DeviceCommand_Play_Playlist_{Playlist: &mediav1.DeviceCommand_Play_Playlist{Segments: mediav1.Container_CONTAINER_MP4, EmbeddedCaptions: tt.captions}}}
+				play := devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)
+				play.GetPlaylist().EmbeddedCaptions = tt.captions
 				if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/master.m3u8"}, Play: play}); err != nil {
 					t.Fatal(err)
 				}

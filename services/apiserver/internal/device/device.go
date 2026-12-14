@@ -30,7 +30,7 @@ func (p Playback) Container() mediav1.Container {
 	if p.Play.GetPlaylist() != nil {
 		return mediav1.Container_CONTAINER_HLS
 	}
-	return cmp.Or(p.Play.GetSource().GetContainer(), p.Play.GetProgressive().GetContainer())
+	return cmp.Or(p.Play.GetSource().GetContainer(), mediav1.Container(p.Play.GetProgressive().GetContainer()))
 }
 
 // Duration is the stream's runtime, zero where the source declared none.

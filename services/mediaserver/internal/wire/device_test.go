@@ -62,3 +62,38 @@ func TestIncompleteAVEnvelopeIsNotWidenedToOneTrack(t *testing.T) {
 		t.Fatalf("incomplete AV became usable: %+v", got)
 	}
 }
+
+func TestPlayContainerDomainsPreserveWireNumbersAndJSONNames(t *testing.T) {
+	for _, tt := range []struct {
+		contentType           string
+		source                mediav1.Container
+		progressive, segments bool
+	}{
+		{media.MP4, mediav1.Container_CONTAINER_MP4, true, true},
+		{media.MPEGTS, mediav1.Container_CONTAINER_MPEGTS, true, true},
+		{media.HLS, mediav1.Container_CONTAINER_HLS, false, false},
+		{media.MKV, mediav1.Container_CONTAINER_MKV, true, false},
+		{media.WebM, mediav1.Container_CONTAINER_WEBM, true, false},
+		{"unknown", mediav1.Container_CONTAINER_UNSPECIFIED, false, false},
+	} {
+		t.Run(tt.contentType, func(t *testing.T) {
+			if got := Container[mediav1.Container](tt.contentType); got != tt.source {
+				t.Fatalf("source = %v, want %v", got, tt.source)
+			}
+			check := func(kind string, allowed bool, number mediav1.Container, name string) {
+				t.Helper()
+				want := mediav1.Container_CONTAINER_UNSPECIFIED
+				if allowed {
+					want = tt.source
+				}
+				if number != want || name != want.String() {
+					t.Errorf("%s = %s (%d), want %s (%d)", kind, name, number, want, want)
+				}
+			}
+			p := Container[mediav1.DeviceCommand_Play_Progressive_Container](tt.contentType)
+			check("progressive", tt.progressive, mediav1.Container(p), p.String())
+			s := Container[mediav1.DeviceCommand_Play_Playlist_Container](tt.contentType)
+			check("segments", tt.segments, mediav1.Container(s), s.String())
+		})
+	}
+}
