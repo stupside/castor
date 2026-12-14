@@ -18,24 +18,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
-
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
-
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	"github.com/stupside/castor/gen/castor/media/v1/mediav1connect"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/castid"
 	"github.com/stupside/castor/services/mediaserver"
 	"github.com/stupside/castor/services/mediaserver/internal/cast"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
+	"google.golang.org/protobuf/proto"
 )
 
-type play func(ctx context.Context, device execute.Device, listeners output.Publisher, streams []*source.Stream, turns recovery.Turns) error
+type play func(ctx context.Context, device playback.Device, listeners output.Publisher, streams []*source.Stream, turns recovery.Turns) error
 
 // engine is the server's machinery: it ranks by reversing, so the order cast in proves ranking ran.
 type engine struct {
@@ -73,7 +71,7 @@ func (e *engine) Measure(_ context.Context, stream *source.Stream) (*source.Stre
 	return stream, nil
 }
 
-func (e *engine) Play(ctx context.Context, device execute.Device, l output.Publisher, streams []*source.Stream, _ time.Duration, turns recovery.Turns, _ <-chan recovery.Seek) error {
+func (e *engine) Play(ctx context.Context, device playback.Device, l output.Publisher, streams []*source.Stream, _ time.Duration, turns recovery.Turns, _ <-chan recovery.Seek) error {
 	// This fake skips probing: its playable fixtures are MPEG-TS, as the lent device advertises.
 	for _, stream := range streams {
 		stream.ContentType = media.MPEGTS
@@ -308,15 +306,15 @@ func castOn(t *testing.T, c server, source *mediav1.Source, device *lentDevice) 
 }
 
 // handoff is a cast the device fetches the head stream of for itself.
-func handoff(ctx context.Context, device execute.Device, _ output.Publisher, streams []*source.Stream, turns recovery.Turns) error {
+func handoff(ctx context.Context, device playback.Device, _ output.Publisher, streams []*source.Stream, turns recovery.Turns) error {
 	turns.Attempting(1)
-	return device.Play(ctx, execute.Playback{URL: streams[0].URL, Stream: execute.Source{ContentType: streams[0].ContentType}})
+	return device.Play(ctx, playback.Request{URL: streams[0].URL, Stream: playback.Source{ContentType: streams[0].ContentType}})
 }
 
 func TestPagesStreamsAreRankedThenHandedToTheLentDeviceAsTheyAre(t *testing.T) {
 	device := newLentDevice()
 	var caps media.Capabilities
-	c := serve(t, machinery(func(ctx context.Context, lent execute.Device, l output.Publisher, streams []*source.Stream, turns recovery.Turns) error {
+	c := serve(t, machinery(func(ctx context.Context, lent playback.Device, l output.Publisher, streams []*source.Stream, turns recovery.Turns) error {
 		caps = lent.Capabilities()
 		return handoff(ctx, lent, l, streams, turns)
 	}).backend())
@@ -340,7 +338,7 @@ func TestALentDevicesCapabilitiesReachTheEngine(t *testing.T) {
 	device := newLentDevice()
 	device.caps = &mediav1.Capabilities{Deinterlaces: true, Formats: []*mediav1.FormatSupport{{Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_MP4}}, Tracks: &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: &mediav1.VideoSupport{Codec: &mediav1.VideoSupport_H264{H264: &mediav1.H264Support{Profiles: []mediav1.H264Support_Profile{mediav1.H264Support_PROFILE_HIGH}, MaxLevel: 42}}}, Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_AAC, MaxChannels: 2}}}}, {Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_MP4}}, Tracks: &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: &mediav1.VideoSupport{Codec: &mediav1.VideoSupport_Hevc{Hevc: &mediav1.HEVCSupport{Profiles: []mediav1.HEVCSupport_Profile{mediav1.HEVCSupport_PROFILE_MAIN_10}, BitDepths: []uint32{10}}}}, Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_AAC, MaxChannels: 2}}}}, {Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_MPEGTS}}, Tracks: &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: &mediav1.VideoSupport{Codec: &mediav1.VideoSupport_H264{H264: &mediav1.H264Support{Profiles: []mediav1.H264Support_Profile{mediav1.H264Support_PROFILE_HIGH}, MaxLevel: 42}}}, Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_AAC, MaxChannels: 2}}}}, {Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_MPEGTS}}, Tracks: &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: &mediav1.VideoSupport{Codec: &mediav1.VideoSupport_Hevc{Hevc: &mediav1.HEVCSupport{Profiles: []mediav1.HEVCSupport_Profile{mediav1.HEVCSupport_PROFILE_MAIN_10}, BitDepths: []uint32{10}}}}, Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_AAC, MaxChannels: 2}}}}}}
 	seen := make(chan media.Capabilities, 1)
-	c := serve(t, machinery(func(ctx context.Context, lent execute.Device, l output.Publisher, streams []*source.Stream, turns recovery.Turns) error {
+	c := serve(t, machinery(func(ctx context.Context, lent playback.Device, l output.Publisher, streams []*source.Stream, turns recovery.Turns) error {
 		seen <- lent.Capabilities()
 		return handoff(ctx, lent, l, streams, turns)
 	}).backend())
@@ -435,11 +433,11 @@ func TestResolvedCandidatesWaitForTheirDeviceAlreadyMeasuring(t *testing.T) {
 }
 
 func TestAStreamCastNeverShowsExtractingAndItsStateNeverGoesBack(t *testing.T) {
-	c := serve(t, machinery(func(ctx context.Context, device execute.Device, _ output.Publisher, streams []*source.Stream, turns recovery.Turns) error {
+	c := serve(t, machinery(func(ctx context.Context, device playback.Device, _ output.Publisher, streams []*source.Stream, turns recovery.Turns) error {
 		turns.Attempting(1)
 		turns.Revising(recovery.ServeInstead, "refused")
 		turns.Attempting(2)
-		return device.Play(ctx, execute.Playback{URL: streams[0].URL, Stream: execute.Source{ContentType: streams[0].ContentType}})
+		return device.Play(ctx, playback.Request{URL: streams[0].URL, Stream: playback.Source{ContentType: streams[0].ContentType}})
 	}).backend())
 
 	w := castOn(t, c, streamOf("https://cdn.example/direct"), newLentDevice())
@@ -479,7 +477,7 @@ func stateOrder(t *testing.T, status *castorv1.CastStatus) int {
 func TestWhatTheServerServesTheDeviceFetchesFromTheServerItself(t *testing.T) {
 	device := newLentDevice()
 	delivered := make(chan string, 1)
-	c := serve(t, machinery(func(ctx context.Context, lent execute.Device, publisher output.Publisher, _ []*source.Stream, _ recovery.Turns) error {
+	c := serve(t, machinery(func(ctx context.Context, lent playback.Device, publisher output.Publisher, _ []*source.Stream, _ recovery.Turns) error {
 		pub, err := publisher.Publish(ctx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			delivered <- r.URL.RequestURI()
 			_, _ = io.WriteString(w, "media bytes")
@@ -493,7 +491,7 @@ func TestWhatTheServerServesTheDeviceFetchesFromTheServerItself(t *testing.T) {
 		}
 		stream := pub.URL("stream.ts")
 		stream.RawQuery = "n=1"
-		return lent.Play(ctx, execute.Playback{URL: stream, Stream: execute.Served{ContentType: media.MPEGTS}})
+		return lent.Play(ctx, playback.Request{URL: stream, Stream: playback.Served{ContentType: media.MPEGTS}})
 	}).backend())
 
 	if err := castOn(t, c, streamOf("https://cdn.example/direct"), device).outcome(); err != nil {
@@ -536,7 +534,7 @@ func TestASourceOnLoopbackIsHandedToTheDeviceAsItIs(t *testing.T) {
 
 func TestDevicesReachOnlyPublishedDeliveriesNeverTheAPI(t *testing.T) {
 	released := make(chan struct{})
-	c := serve(t, machinery(func(context.Context, execute.Device, output.Publisher, []*source.Stream, recovery.Turns) error {
+	c := serve(t, machinery(func(context.Context, playback.Device, output.Publisher, []*source.Stream, recovery.Turns) error {
 		<-released
 		return nil
 	}).backend())
@@ -567,7 +565,7 @@ func TestADeviceGoneOnItsNetworkIsGoneToTheCastsRecovery(t *testing.T) {
 	device := newLentDevice()
 	device.end = &mediav1.DeviceError{Error: &mediav1.DeviceError_Gone_{Gone: &mediav1.DeviceError_Gone{Device: "Bedroom", Observed: "stopped answering", Cause: "connection refused"}}}
 	seen := make(chan error, 1)
-	c := serve(t, machinery(func(ctx context.Context, lent execute.Device, _ output.Publisher, _ []*source.Stream, _ recovery.Turns) error {
+	c := serve(t, machinery(func(ctx context.Context, lent playback.Device, _ output.Publisher, _ []*source.Stream, _ recovery.Turns) error {
 		err := lent.AwaitEnd(ctx)
 		seen <- err
 		return err
@@ -585,8 +583,8 @@ func TestADeviceGoneOnItsNetworkIsGoneToTheCastsRecovery(t *testing.T) {
 
 func TestACastHasOneDeviceAndPlaysOnWhenItsLenderLeaves(t *testing.T) {
 	playing, ended := make(chan struct{}), make(chan struct{})
-	c := serve(t, machinery(func(ctx context.Context, device execute.Device, _ output.Publisher, streams []*source.Stream, _ recovery.Turns) error {
-		if err := device.Play(ctx, execute.Playback{URL: streams[0].URL, Stream: execute.Source{ContentType: streams[0].ContentType}}); err != nil {
+	c := serve(t, machinery(func(ctx context.Context, device playback.Device, _ output.Publisher, streams []*source.Stream, _ recovery.Turns) error {
+		if err := device.Play(ctx, playback.Request{URL: streams[0].URL, Stream: playback.Source{ContentType: streams[0].ContentType}}); err != nil {
 			return err
 		}
 		close(playing)
@@ -620,12 +618,12 @@ func TestACastHasOneDeviceAndPlaysOnWhenItsLenderLeaves(t *testing.T) {
 
 func TestACastThatNeedsItsDeviceAgainOnceItsLenderLeftEndsThere(t *testing.T) {
 	lent, again := make(chan struct{}), make(chan struct{})
-	c := serve(t, machinery(func(ctx context.Context, device execute.Device, _ output.Publisher, streams []*source.Stream, _ recovery.Turns) error {
+	c := serve(t, machinery(func(ctx context.Context, device playback.Device, _ output.Publisher, streams []*source.Stream, _ recovery.Turns) error {
 		close(lent)
 		<-again
 		// Recovery revising the attempt, each revision playing again, until the cast is ended.
 		for range 50 {
-			if err := device.Play(ctx, execute.Playback{URL: streams[0].URL, Stream: execute.Source{ContentType: streams[0].ContentType}}); ctx.Err() != nil {
+			if err := device.Play(ctx, playback.Request{URL: streams[0].URL, Stream: playback.Source{ContentType: streams[0].ContentType}}); ctx.Err() != nil {
 				return err
 			}
 		}
@@ -712,7 +710,7 @@ func TestMalformedSourcesAreRejectedBeforeRankingOrPlayback(t *testing.T) {
 func TestAServerShuttingDownFailsItsCastsSayingSoAndTakesNoMore(t *testing.T) {
 	playing := make(chan struct{})
 	var tornDown atomic.Bool
-	c := serve(t, machinery(func(ctx context.Context, _ execute.Device, _ output.Publisher, _ []*source.Stream, _ recovery.Turns) error {
+	c := serve(t, machinery(func(ctx context.Context, _ playback.Device, _ output.Publisher, _ []*source.Stream, _ recovery.Turns) error {
 		close(playing)
 		<-ctx.Done()
 		// Teardown that takes a while, which shutting down waits for.

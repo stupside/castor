@@ -3,10 +3,6 @@ package cast
 import (
 	"context"
 	"errors"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
-	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -15,6 +11,10 @@ import (
 	"connectrpc.com/connect"
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
+	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 )
 
@@ -66,7 +66,7 @@ type recoveringCaster struct {
 	attempts    int
 }
 
-func (r *recoveringCaster) Play(ctx context.Context, _ execute.Device, _ output.Publisher, streams []*source.Stream, _ time.Duration, turns recovery.Turns, _ <-chan recovery.Seek) error {
+func (r *recoveringCaster) Play(ctx context.Context, _ playback.Device, _ output.Publisher, streams []*source.Stream, _ time.Duration, turns recovery.Turns, _ <-chan recovery.Seek) error {
 	backup := *streams[0]
 	u := *backup.URL
 	u.Path = "/backup.mp4"

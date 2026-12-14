@@ -12,6 +12,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -65,22 +66,27 @@ func newPreparation(ctx context.Context, c Cast, a recovery.Attempt, scope *tear
 // presentation is the result of preparation, handed to the coordinator only
 // after preparation returns. Its resources remain in the attempt's ownership.
 type presentation struct {
-	captions    []media.Caption
-	target      *url.URL
-	contentType string
-	segments    string
-	// embeddedCaptions is a playlist that lists the generated captions itself.
-	embeddedCaptions bool
-	source           bool
-	// runtime is what is left of the program from where the attempt begins, zero where the source declared none.
-	runtime time.Duration
-	// live is a program with no end, which has no runtime.
-	live      bool
-	readiness presentationReadiness
-	delivery  *delivery
-	feed      feed
-	reached   ran
+	captions []media.Caption
+	target   *url.URL
+	route
+	feed    feed
+	reached ran
 }
+
+// A handoff never owns local resources. A delivery can only offer the
+// output its adapter produced after validation.
+type route interface {
+	stream() playback.Stream
+	local() *delivery
+}
+
+type handoff playback.Source
+
+func (h handoff) stream() playback.Stream { return playback.Source(h) }
+func (handoff) local() *delivery          { return nil }
+
+func (d *delivery) stream() playback.Stream { return d.validated }
+func (d *delivery) local() *delivery        { return d }
 
 // inspectedPresentation retains the selected reading and any validated local
 // buffer. Only this result can be passed to output planning.
@@ -109,14 +115,10 @@ func (s *preparation) inspectPresentation() (inspectedPresentation, error) {
 
 	p := inspectedPresentation{
 		kind:     s.compose(),
-		runtime:  s.attempt.Runtime(),
-		live:     s.attempt.Live(),
 		reached:  ran{began: s.attempt.Program.Start},
 		captions: s.shownCaptions(),
 	}
 	if p.kind == compose.Handoff {
-		primary, _ := s.attempt.Program.PrimaryInput()
-		p.target, p.contentType, p.source = primary.URL, primary.ContentType, true
 		return p, nil
 	}
 
@@ -167,7 +169,12 @@ func (s *preparation) planPresentation(inspected inspectedPresentation) (planned
 		return p, err
 	}
 	if p.kind == compose.Handoff {
-		p.readiness = sourceEligible
+		primary, ok := s.attempt.Program.PrimaryInput()
+		if !ok {
+			return p, fmt.Errorf("source handoff has no primary input")
+		}
+		p.target = primary.URL
+		p.route = handoff{Timeline: s.attempt.Timeline(), ContentType: primary.ContentType}
 		return p, nil
 	}
 
@@ -191,7 +198,7 @@ func (s *preparation) producePresentation(planned plannedPresentation) (presenta
 		return p, err
 	}
 
-	p.delivery = &d
+	p.route = &d
 	p.reached.reached = health.Opening
 	if err := awaitArtifact(s.ctx, d); err != nil {
 		return p, wedgedOn(err, d)
@@ -200,9 +207,8 @@ func (s *preparation) producePresentation(planned plannedPresentation) (presenta
 		return p, err
 	}
 
-	p.target, p.contentType, p.segments = d.URL(), planned.options.Format.ContentType, planned.options.Format.Segments
-	p.embeddedCaptions = planned.options.captioned
-	p.readiness = outputValidated
+	p.target = d.URL()
+	d.validated = planned.options.delivery.Plan.Stream(s.attempt.Timeline(), d.sought != nil)
 	return p, nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/container"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/fetch"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/ffmpeg"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -38,7 +39,7 @@ const (
 
 func format() container.Format {
 	return container.Format{
-		ContentType: media.HLS, Extension: ".m3u8", Muxer: ffmpeg.FormatHLS, Delivery: container.DeliverSegmented, Framing: media.FramingOutOfBand, Segments: segmentContainer,
+		ContentType: media.HLS, Extension: ".m3u8", Muxer: ffmpeg.FormatHLS, Delivery: container.DeliverSegmented, Framing: media.FramingOutOfBand,
 		Tuning: container.Tuning{Args: []string{
 			"-hls_time", strconv.FormatFloat(CaptionSegmentDuration.Seconds(), 'f', -1, 64),
 			"-hls_list_size", strconv.Itoa(captionWindowSegments),
@@ -47,6 +48,14 @@ func format() container.Format {
 			"-hls_fmp4_init_filename", initSection,
 			"-hls_segment_filename", segmentNames,
 		}, Output: "stream.m3u8"},
+	}
+}
+
+func (p hlsPlan) Stream(timeline playback.Timeline, _ bool) playback.Output {
+	return playback.Playlist{
+		Timeline:         timeline,
+		Segments:         segmentContainer,
+		EmbeddedCaptions: p.captions != nil,
 	}
 }
 

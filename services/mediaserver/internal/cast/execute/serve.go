@@ -7,13 +7,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -29,9 +29,10 @@ func (f feed) spliced() bool { return f.buffered == nil && f.program.Seamed() }
 
 // delivery is what serves a cast: the mechanism the device fetches from, and what writes the bytes it serves.
 type delivery struct {
-	sink   output.Output
-	output producer
-	pub    output.Publication
+	validated playback.Output
+	sink      output.Output
+	output    producer
+	pub       output.Publication
 	// rate changes how the delivery is made while the device plays it, nil for a delivery that cannot.
 	rate switchable
 	// sought hears each time the device asked for the stream from elsewhere, nil for a stream served from its start only.
@@ -81,7 +82,7 @@ func (s *preparation) validateOutput(d delivery, opts encodePlan, f feed) error 
 
 // live is a feed that arrives at playback pace, which no pause gets ahead of.
 func (f feed) live() bool {
-	return f.buffered != nil && f.buffered.live || slices.ContainsFunc(f.program.Inputs, func(in media.Input) bool { return in.Fetching().Live })
+	return f.buffered != nil && f.buffered.live || f.program.Live()
 }
 
 func (opts encodePlan) opening(f feed) output.Opening {
@@ -224,7 +225,7 @@ func (s *preparation) relay(sink output.Output, reader *pull, dir string, stages
 // publishAdjustable wires seeks before the first request can reach the stream.
 func (s *preparation) publishAdjustable(sink output.Output, a *adjustable) (delivery, error) {
 	var sought <-chan struct{}
-	if runtime := s.attempt.Runtime(); runtime != 0 && a.reader.timeline {
+	if runtime := s.attempt.Timeline().Length(); runtime != 0 && a.reader.timeline {
 		a.stream.SeekWith(runtime, a.Seek)
 		sought = a.sought
 	}

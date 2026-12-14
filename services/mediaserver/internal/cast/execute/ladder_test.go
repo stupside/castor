@@ -152,8 +152,8 @@ func moved(
 	if p, err = s.preparePresentation(); err != nil {
 		t.Fatalf("preparing: %v", err)
 	}
-	if p.delivery == nil || p.delivery.rate == nil {
-		t.Fatalf("the delivery cannot change: %+v", p.delivery)
+	if p.local() == nil || p.local().rate == nil {
+		t.Fatalf("the delivery cannot change: %+v", p.local())
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.target.String(), nil)
 	resp, err := reader.Do(req)
@@ -165,7 +165,7 @@ func moved(
 	if _, err := io.ReadFull(resp.Body, first); err != nil {
 		t.Fatalf("reading the head of the stream: %v", err)
 	}
-	from, err := p.delivery.rate.Switch(ctx, ceiling)
+	from, err := p.local().rate.Switch(ctx, ceiling)
 	if err != nil {
 		t.Fatalf("switching to %s: %v", ceiling, err)
 	}
@@ -242,7 +242,7 @@ func TestASeamedProgramIsNeverCarriedOnFromAnotherRung(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.delivery.rate.Switch(ctx, 1_200_000); err != nil {
+	if _, err := p.local().rate.Switch(ctx, 1_200_000); err != nil {
 		t.Fatalf("switching to a lighter ceiling: %v", err)
 	}
 	if p.reached.reader.tail() != p.reached.reader {
@@ -298,12 +298,12 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 		served = append(served, chunk[:got]...)
 	}
 	take(600 << 10)
-	if _, err := p.delivery.rate.Switch(ctx, 1_200_000); err != nil {
+	if _, err := p.local().rate.Switch(ctx, 1_200_000); err != nil {
 		t.Fatalf("switch to the lighter rung: %v", err)
 	}
 	// Time for the first cut to reach the device before the next.
 	take(3 << 20)
-	if _, err := p.delivery.rate.Switch(ctx, 0); err != nil {
+	if _, err := p.local().rate.Switch(ctx, 0); err != nil {
 		t.Fatalf("switch back to the heavy rung: %v", err)
 	}
 	take(9 << 20)
@@ -368,7 +368,7 @@ func TestAMoveToAnotherRungStillWaitingStands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := p.delivery.rate.(*adjustable)
+	a := p.local().rate.(*adjustable)
 	chain, _ := a.chain()
 	time.Sleep(3 * time.Second)
 	if _, err := chain.Switch(ctx, 1_200_000); err != nil {

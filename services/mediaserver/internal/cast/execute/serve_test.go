@@ -21,6 +21,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder/software"
@@ -74,7 +75,7 @@ func TestOutputRetainsTracksDiscoveredByTheBufferedRead(t *testing.T) {
 // playing is a buffered cast handed to a device, whose delivery ends as its mechanism says.
 type playing struct {
 	buf  *buffered
-	dev  Device
+	dev  playback.Device
 	mech *fakeMechanism
 }
 
@@ -134,7 +135,7 @@ type observedDevice struct {
 	wait func(context.Context) error
 }
 
-func (observedDevice) Play(context.Context, Playback) error { return nil }
+func (observedDevice) Play(context.Context, playback.Request) error { return nil }
 
 func (observedDevice) Capabilities() media.Capabilities { return media.Capabilities{} }
 
@@ -337,7 +338,7 @@ func TestTeardownStopsAnEncoderParkedOnAnInputThatWentQuiet(t *testing.T) {
 			if err := awaitArtifact(t.Context(), d); err != nil {
 				t.Fatal(err)
 			}
-			if err := hand(t.Context(), probingDevice{}, Playback{URL: d.URL(), Stream: Served{ContentType: opts.Format.ContentType}}); err != nil {
+			if err := hand(t.Context(), probingDevice{}, playback.Request{URL: d.URL(), Stream: playback.Served{ContentType: opts.Format.ContentType}}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -434,7 +435,7 @@ func openFixture(t *testing.T, contentType, workDir string) delivery {
 // probingDevice accepts the URL, probes it like a real firmware, and never takes a byte.
 type probingDevice struct{ noPlayhead }
 
-func (probingDevice) Play(ctx context.Context, p Playback) error {
+func (probingDevice) Play(ctx context.Context, p playback.Request) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, p.URL.String(), nil)
 	if err != nil {
 		return err

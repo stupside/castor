@@ -9,6 +9,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -79,9 +80,9 @@ func evidence(r ran, err error, cancelled bool) diagnosis {
 }
 
 // withPlace asks the device where it got to when its encode failed in a delivery no watch placed the viewer in.
-func withPlace(ctx context.Context, dev Device, a recovery.Attempt, e recovery.Evidence) recovery.Evidence {
+func withPlace(ctx context.Context, dev playback.Device, a recovery.Attempt, e recovery.Evidence) recovery.Evidence {
 	// A live program resumes at its edge, and a gone device has no place to say.
-	if ctx.Err() != nil || e.EncodeErr == nil || e.Reached < health.Playing || e.DeviceGone != nil || a.Live() {
+	if ctx.Err() != nil || e.EncodeErr == nil || e.Reached < health.Playing || e.DeviceGone != nil || a.Program.Live() {
 		return e
 	}
 	if _, placed := e.Vitals.Reached(); placed {
@@ -95,7 +96,7 @@ func withPlace(ctx context.Context, dev Device, a recovery.Attempt, e recovery.E
 }
 
 // askPosition is where dev says it plays, within askFor; known is false for a device that cannot say.
-func askPosition(ctx context.Context, dev Device) (at time.Duration, held, known bool) {
+func askPosition(ctx context.Context, dev playback.Device) (at time.Duration, held, known bool) {
 	asking, cancel := context.WithTimeout(ctx, askFor)
 	defer cancel()
 	return dev.Position(asking)

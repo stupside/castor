@@ -56,14 +56,14 @@ func TestAnAttemptBeginsWhereASourceHasAPlaceToBeginAt(t *testing.T) {
 
 func TestRuntimeIsWhatIsLeftFromWhereItBegins(t *testing.T) {
 	a := Attempt{Origin: source.Origin{Duration: 2 * time.Hour}, Program: media.Program{Start: 30 * time.Minute}}
-	if got := a.Runtime(); got != 90*time.Minute {
+	if got := a.Timeline().Length(); got != 90*time.Minute {
 		t.Errorf("Runtime = %v, want 1h30m", got)
 	}
-	if got := (Attempt{Program: media.Program{Start: time.Hour}}).Runtime(); got != 0 {
+	if got := (Attempt{Program: media.Program{Start: time.Hour}}).Timeline().Length(); got != 0 {
 		t.Errorf("Runtime without a declared duration = %v, want 0", got)
 	}
 	live := Attempt{Origin: source.Origin{Duration: 2 * time.Hour}, Program: media.Program{Inputs: []media.Input{{Fetch: media.Fetch{Live: true}}}}}
-	if got := live.Runtime(); got != 0 {
+	if got := live.Timeline().Length(); got != 0 {
 		t.Errorf("Runtime of a program with no end = %v, want 0 whatever duration it was given", got)
 	}
 }
@@ -79,7 +79,7 @@ func TestAnAttemptIsLiveWhenAnyInputHasNoEnd(t *testing.T) {
 		"audio with no end beside video ending": {[]media.Input{input(false), input(true)}, true},
 		"no input":                              {nil, false},
 	} {
-		if got := (Attempt{Program: media.Program{Inputs: tt.inputs}}).Live(); got != tt.want {
+		if got := (Attempt{Program: media.Program{Inputs: tt.inputs}}).Timeline().IsLive(); got != tt.want {
 			t.Errorf("%s: Live = %v, want %v", name, got, tt.want)
 		}
 	}

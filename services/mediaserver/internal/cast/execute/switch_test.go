@@ -87,8 +87,8 @@ func switched(t *testing.T, caps media.Capabilities, ceiling media.Bitrate) (ser
 	if err != nil {
 		t.Fatalf("preparing: %v", err)
 	}
-	if p.delivery == nil || p.delivery.rate == nil {
-		t.Fatalf("the delivery cannot change: %+v", p.delivery)
+	if p.local() == nil || p.local().rate == nil {
+		t.Fatalf("the delivery cannot change: %+v", p.local())
 	}
 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.target.String(), nil)
@@ -102,7 +102,7 @@ func switched(t *testing.T, caps media.Capabilities, ceiling media.Bitrate) (ser
 	if _, err := io.ReadFull(resp.Body, head); err != nil {
 		t.Fatalf("reading the head of the stream: %v", err)
 	}
-	if from, err = p.delivery.rate.Switch(ctx, ceiling); err != nil {
+	if from, err = p.local().rate.Switch(ctx, ceiling); err != nil {
 		t.Fatalf("switching to %s: %v", ceiling, err)
 	}
 	rest, err := io.ReadAll(resp.Body)
@@ -215,12 +215,12 @@ func prepared(t *testing.T, caps media.Capabilities) (presentation, context.Cont
 func TestADeliveryRunsNoFurtherAheadOfItsDeviceThanTheLead(t *testing.T) {
 	p, _ := prepared(t, ac3Only())
 	time.Sleep(1500 * time.Millisecond)
-	made := p.delivery.output.Progress()
+	made := p.local().output.Progress()
 	spooled := p.reached.reader.spool.Size()
 	if made.Bytes <= 0 || made.Bytes > spooled/2 {
 		t.Errorf("the delivery made %d bytes of the %d the read holds, want only a lead of them", made.Bytes, spooled)
 	}
-	if !p.delivery.rate.Withheld() {
+	if !p.local().rate.Withheld() {
 		t.Error("a delivery ahead of a device that asks for nothing is not holding itself back")
 	}
 }
@@ -240,7 +240,7 @@ func TestASwitchPastTheLastKeyframeIsRefusedAndTheStreamIsServedAsItWas(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.delivery.rate.Switch(ctx, 1_200_000); err == nil {
+	if _, err := p.local().rate.Switch(ctx, 1_200_000); err == nil {
 		t.Error("a switch past the last keyframe was accepted")
 	}
 	spooled, _ := os.ReadFile(p.reached.reader.spool.Path())
@@ -277,7 +277,7 @@ func TestACastLightenedThenLiftedIsOneStream(t *testing.T) {
 			t.Fatalf("reading before switch %d: %v", step, err)
 		}
 		served = append(served, chunk[:n]...)
-		if _, err := p.delivery.rate.Switch(ctx, ceiling); err != nil {
+		if _, err := p.local().rate.Switch(ctx, ceiling); err != nil {
 			t.Fatalf("switch %d to %s: %v", step, ceiling, err)
 		}
 		// Time for the first cut to reach the device before the next.
@@ -316,7 +316,7 @@ func TestAChangeToWhatIsAlreadyMadeCutsNothing(t *testing.T) {
 	if _, err := io.ReadFull(resp.Body, make([]byte, 300<<10)); err != nil {
 		t.Fatal(err)
 	}
-	chain, _ := p.delivery.rate.(*adjustable).chain()
+	chain, _ := p.local().rate.(*adjustable).chain()
 	if _, err := chain.Switch(ctx, 1_200_000); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestAChangeToWhatIsAlreadyMadeCutsNothing(t *testing.T) {
 // An ask for what the stage makes already withdraws a cut still waiting to replace it, so the device never gets the rate asked before.
 func TestAnAskForWhatIsMadeWithdrawsTheCutWaiting(t *testing.T) {
 	p, ctx := prepared(t, ac3Only())
-	a := p.delivery.rate.(*adjustable)
+	a := p.local().rate.(*adjustable)
 	chain, _ := a.chain()
 	if _, err := chain.Switch(ctx, 1_500_000); err != nil {
 		t.Fatalf("switching lighter: %v", err)
@@ -383,7 +383,7 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain, _ := p.delivery.rate.(*adjustable).chain()
+	chain, _ := p.local().rate.(*adjustable).chain()
 
 	// The device has read nothing, so the first cut is still waiting when the second is asked for.
 	if _, err := chain.Switch(ctx, 1_500_000); err != nil {
@@ -432,7 +432,7 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 // A delivery runs ahead of a device on a slow link by the lead of what the device takes, not of what the stream weighs.
 func TestADeliveryRunsAheadOfASlowDeviceByWhatItTakesNotWhatTheStreamWeighs(t *testing.T) {
 	p, ctx := prepared(t, ac3Only())
-	chain, _ := p.delivery.rate.(*adjustable).chain()
+	chain, _ := p.local().rate.(*adjustable).chain()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.target.String(), nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

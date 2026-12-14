@@ -17,6 +17,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/fetch"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder/software"
@@ -39,7 +40,7 @@ type fakeDevice struct {
 	caps   media.Capabilities
 	drain  bool
 	refuse error
-	handed Playback
+	handed playback.Request
 	served []byte
 	ended  bool
 }
@@ -66,9 +67,9 @@ var reader = &http.Client{Transport: &http.Transport{DialContext: func(ctx conte
 	return c, err
 }}}
 
-var _ Device = (*fakeDevice)(nil)
+var _ playback.Device = (*fakeDevice)(nil)
 
-func (d *fakeDevice) Play(ctx context.Context, p Playback) error {
+func (d *fakeDevice) Play(ctx context.Context, p playback.Request) error {
 	d.handed = p
 	streamURL := p.URL
 	if d.refuse != nil {
@@ -223,7 +224,7 @@ const castTimeout = 90 * time.Second
 var formats = source.Formats{hls.Format{}, dash.Format{}}
 
 // realCast is a cast on dev over the real ffmpeg tools, served where these tests' devices reach it.
-func realCast(dev Device, ffmpegPath, ffprobePath string) Cast {
+func realCast(dev playback.Device, ffmpegPath, ffprobePath string) Cast {
 	return Cast{
 		Outputs:    outputtest.Factory(),
 		FFmpegPath: ffmpegPath,

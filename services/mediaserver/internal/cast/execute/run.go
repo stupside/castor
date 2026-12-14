@@ -13,6 +13,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/compose"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/attempt"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -47,19 +48,11 @@ type ran struct {
 	seen health.Vitals
 }
 
-type operation struct {
-	event attempt.Event
-	err   error
-	done  chan struct{}
-	// off calls the operation off: once it ends, what the operation reports is not heard.
-	off context.Context
-}
-
 // coordinator owns one attempt: preparation, state transitions, playback, and
 // cleanup. Only its event loop changes state; preparation registers resources
 // before handing them back. Operations retain results through cancellation.
 type coordinator struct {
-	device     Device
+	device     playback.Device
 	maxBitrate media.Bitrate
 	climb      time.Duration
 	job        preparationJob
@@ -70,7 +63,6 @@ type coordinator struct {
 	scope *teardown.Scope
 
 	machine      *machine.Machine[attempt.State, attempt.Event]
-	presentation presentation
 	ready        *readyPresentation
 	events       chan *operation
 	failures     chan error
@@ -119,50 +111,14 @@ func (c *coordinator) attemptMachine() *machine.Machine[attempt.State, attempt.E
 		attempt.Cancelled: func(context.Context) { c.interruption = context.Cause(c.ctx) },
 		attempt.PlaybackEnded: func(context.Context) {
 			// Capture starvation before cleanup changes the producer's completion.
-			if c.presentation.delivery != nil {
-				if made, sent, ok := starved(c.presentation.feed, *c.presentation.delivery); ok {
+			if d := c.ready.local(); d != nil {
+				if made, sent, ok := starved(c.ready.feed, *d); ok {
 					c.starvation = health.DeviceStarved("the playing cast", made, sent)
 				}
 			}
 		},
-		attempt.PlaybackStarted: func(context.Context) { c.presentation.reached.reached = health.Playing },
+		attempt.PlaybackStarted: func(context.Context) { c.ready.reached.reached = health.Playing },
 	})
-}
-
-func (c *coordinator) launch(event attempt.Event, work func() error) *operation {
-	return c.start(&operation{event: event}, work)
-}
-
-// A local transition retires a watch. Stopping the entire attempt still
-// collects failures from the watches that were current at shutdown.
-var errSuperseded = errors.New("watch superseded")
-
-func (op *operation) superseded() bool {
-	return op.off != nil && context.Cause(op.off) == errSuperseded
-}
-
-func (c *coordinator) launchUntil(off context.Context, event attempt.Event, work func() error) *operation {
-	return c.start(&operation{event: event, off: off}, work)
-}
-
-func (c *coordinator) start(op *operation, work func() error) *operation {
-	op.done = make(chan struct{})
-	c.operations = append(c.operations, op)
-	go func() {
-		defer close(op.done)
-		op.err = work()
-		// Producer watches only report failures. A clean EOF leaves playback
-		// running until the receiver finishes or the delivery drains.
-		if op.event == attempt.Failed && op.err == nil {
-			return
-		}
-
-		select {
-		case c.events <- op:
-		case <-c.ctx.Done():
-		}
-	}()
-	return op
 }
 
 func (c *coordinator) run() (ran, error) {
@@ -257,8 +213,7 @@ func (c *coordinator) acceptPresentation() {
 	}
 	c.move(attempt.PresentationReady)
 	if c.machine.Is(attempt.Ready) {
-		c.presentation = verified.presentation
-		c.ready = &verified
+		c.ready = verified
 	}
 }
 
@@ -275,9 +230,9 @@ func (c *coordinator) startPlayback() {
 		if err := c.ctx.Err(); err != nil {
 			return err
 		}
-		p := c.ready.presentation
-		if p.delivery != nil {
-			if err := p.delivery.output.Err(); err != nil {
+		p := c.ready
+		if d := p.local(); d != nil {
+			if err := d.output.Err(); err != nil {
 				return err
 			}
 		}
@@ -288,103 +243,6 @@ func (c *coordinator) startPlayback() {
 		}
 		return c.ready.play(c.ctx, c.device)
 	})
-}
-
-// watchProduction watches what makes the delivery anew, until it ends or the device seeks.
-func (c *coordinator) watchProduction() {
-	d := c.presentation.delivery
-	if d == nil {
-		return
-	}
-	c.made, c.unmade = context.WithCancelCause(c.ctx)
-	made := c.made
-	c.launchUntil(made, attempt.Failed, func() error { return ended(made, d.output) })
-	if f := c.presentation.feed; f.buffered != nil && d.output != f.buffered.reader {
-		c.launchUntil(made, attempt.Failed, func() error { return ended(made, f.buffered.reader) })
-	}
-}
-
-// ended says how what makes p ended, nothing where made ended first.
-func ended(made context.Context, p producer) error {
-	if madeDone(made, p) == nil {
-		return nil
-	}
-	return p.Err()
-}
-
-// madeDone is p's Done once what makes p ended, followed through changes of rate or rung; nil once made ends first.
-func madeDone(made context.Context, p producer) <-chan struct{} {
-	for done := p.Done(); ; done = p.Done() {
-		select {
-		case <-done:
-			if p.Done() == done {
-				return done
-			}
-		case <-made.Done():
-			return nil
-		}
-	}
-}
-
-func (c *coordinator) observePlayback() {
-	c.launch(attempt.PlaybackEnded, func() error { return c.device.AwaitEnd(c.ctx) })
-	if d := c.presentation.delivery; d != nil {
-		c.settle(d)
-		c.watchHealth(d)
-		c.watchSeeks(d)
-	}
-}
-
-// settle waits for the device to take the whole of what is made, once it is made.
-func (c *coordinator) settle(d *delivery) {
-	made := c.made
-	produced := make(chan struct{})
-	go func() {
-		if madeDone(made, d.output) != nil {
-			close(produced)
-		}
-	}()
-	c.launchUntil(made, attempt.DeliverySettled, func() error { return d.sink.Wait(made, produced) })
-}
-
-// watchHealth judges the playing cast until nothing is left to judge.
-func (c *coordinator) watchHealth(d *delivery) {
-	aud := d.sink.Audience()
-	if aud == nil {
-		return
-	}
-	observer := health.Observe(playingMonitor(c.presentation.feed, *d, aud, c.maxBitrate, c.climb, c.device))
-	c.observer = observer
-	watching, stop := context.WithCancelCause(c.ctx)
-	c.stopHealth = stop
-	c.launchUntil(watching, attempt.HealthEnded, func() error { return wedgedOn(observeHealth(watching, observer, c.device, d.rate), *d) })
-}
-
-func (c *coordinator) watchSeeks(d *delivery) {
-	if d.sought == nil {
-		return
-	}
-	c.launch(attempt.DeliverySought, func() error {
-		select {
-		case <-d.sought:
-		case <-c.ctx.Done():
-		}
-		return nil
-	})
-}
-
-// sought watches the delivery made anew from where the device asked, the device being no longer let play out what it held.
-func (c *coordinator) sought() {
-	d := c.presentation.delivery
-	c.unmade(errSuperseded)
-	c.watchProduction()
-	c.settle(d)
-	if c.stopDrain != nil {
-		c.stopDrain(errSuperseded)
-		c.stopDrain = nil
-		c.watchHealth(d)
-	}
-	c.watchSeeks(d)
 }
 
 const (
@@ -400,7 +258,7 @@ func (c *coordinator) drain() {
 	if c.stopHealth != nil {
 		c.stopHealth(errSuperseded)
 	}
-	d := c.presentation.delivery
+	d := c.ready.local()
 	waiting, stop := context.WithCancelCause(c.ctx)
 	c.stopDrain = stop
 	c.launchUntil(waiting, attempt.DrainElapsed, func() error {

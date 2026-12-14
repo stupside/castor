@@ -19,6 +19,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
@@ -72,7 +73,7 @@ func TestADeviceIsHandedWhetherTheSourceItFetchesEnds(t *testing.T) {
 			if got.Err != nil {
 				t.Fatal(got.Err)
 			}
-			if handed, _ := dev.handed.Stream.(Source); handed.Live != tt.live || handed.Runtime != tt.runtime {
+			if handed, ok := dev.handed.Stream.(playback.Source); !ok || handed.IsLive() != tt.live || handed.Length() != tt.runtime {
 				t.Errorf("the device was handed %+v, want live=%v and a runtime of %v", dev.handed.Stream, tt.live, tt.runtime)
 			}
 		})
@@ -103,11 +104,10 @@ func TestPresentationWithoutReadinessNeverReachesTheDevice(t *testing.T) {
 		wait:  blocking,
 	}
 	c := newCoordinator(t.Context(), Cast{Device: dev}, recovery.Attempt{})
-	reachAttemptState(t, c.machine, attempt.Producing)
+	reachAttemptState(t, c, attempt.Producing)
 	c.preparation = c.launch(attempt.PresentationReady, func() error {
 		c.job.pending.presentation = presentation{
-			target:      &url.URL{Scheme: "https", Host: "example.test"},
-			contentType: media.MP4, source: true,
+			target: &url.URL{Scheme: "https", Host: "example.test"},
 		}
 		return nil
 	})
@@ -161,10 +161,10 @@ func TestABufferCopiedWholeIsServedAsItIs(t *testing.T) {
 	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.preparePresentation()
 	if err == nil {
-		err = hand(s.ctx, dev, Playback{URL: p.target, Captions: p.captions, Stream: p.stream()})
+		err = hand(s.ctx, dev, playback.Request{URL: p.target, Captions: p.captions, Stream: p.stream()})
 	}
 	if err == nil {
-		err = superviseFixture(s.ctx, dev, *p.delivery, p.feed)
+		err = superviseFixture(s.ctx, dev, *p.local(), p.feed)
 	}
 	r := p.reached
 	if err != nil {
@@ -216,8 +216,9 @@ func TestEachAttemptSelectsItsOwnTranscription(t *testing.T) {
 	}
 }
 
-func reachAttemptState(t *testing.T, m *machine.Machine[attempt.State, attempt.Event], state attempt.State) {
+func reachAttemptState(t *testing.T, c *coordinator, state attempt.State) {
 	t.Helper()
+	m := c.machine
 	// Follow the local delivery path and stop at the requested state.
 	path := []attempt.Event{
 		attempt.InspectionStarted, attempt.InspectionFinished,
@@ -228,6 +229,9 @@ func reachAttemptState(t *testing.T, m *machine.Machine[attempt.State, attempt.E
 	for _, event := range path {
 		if m.Is(state) {
 			return
+		}
+		if event == attempt.PresentationReady && c.ready == nil {
+			c.ready = &readyPresentation{route: handoff{ContentType: media.MP4}}
 		}
 		if err := m.Fire(t.Context(), event); err != nil {
 			t.Fatal(err)
@@ -290,7 +294,7 @@ func TestPreparationStopsAtTheFailedStage(t *testing.T) {
 			}
 
 			evidence, err := c.run()
-			if evidence.began != time.Minute || c.presentation.reached.began != 0 || c.ready != nil {
+			if evidence.began != time.Minute || c.ready != nil {
 				t.Fatalf("partial result lost or published after %s failed", failed)
 			}
 			if !errors.Is(err, failure) || stages[len(stages)-1] != failed || !c.machine.Is(attempt.Finished) {
@@ -364,7 +368,7 @@ type coordinatorDevice struct {
 	wait  func(context.Context) error
 }
 
-func (d *coordinatorDevice) Play(ctx context.Context, _ Playback) error {
+func (d *coordinatorDevice) Play(ctx context.Context, _ playback.Request) error {
 	return d.start(ctx)
 }
 func (d *coordinatorDevice) AwaitEnd(ctx context.Context) error { return d.wait(ctx) }
@@ -379,10 +383,10 @@ func TestCancellationDuringPlayJoinsCommandWithoutStartingPlayback(t *testing.T)
 			wait:  func(context.Context) error { awaited.Store(true); return nil },
 		}
 		c := newCoordinator(t.Context(), Cast{Device: d}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, attempt.Producing)
+		reachAttemptState(t, c, attempt.Producing)
 
 		c.preparation = c.launch(attempt.PresentationReady, func() error {
-			c.job.pending.presentation = presentation{target: &url.URL{Scheme: "https", Host: "example.test"}, contentType: media.MP4, source: true, readiness: sourceEligible}
+			c.job.pending.presentation = presentation{target: &url.URL{Scheme: "https", Host: "example.test"}, route: handoff{ContentType: media.MP4}}
 			return nil
 		})
 		done := make(chan error, 1)
@@ -415,8 +419,8 @@ func TestProductionCompletionDoesNotEndPlayingAttempt(t *testing.T) {
 		c := newCoordinator(t.Context(), Cast{Device: p.dev}, recovery.Attempt{})
 
 		d := p.delivery()
-		reachAttemptState(t, c.machine, attempt.PlayingBack)
-		c.presentation = presentation{delivery: &d, feed: feed{buffered: p.buf}}
+		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
+		reachAttemptState(t, c, attempt.PlayingBack)
 		c.watchProduction()
 		c.observePlayback()
 		done := make(chan error, 1)
@@ -437,7 +441,7 @@ func TestProductionCompletionDoesNotEndPlayingAttempt(t *testing.T) {
 func TestLateWorkerFailureSurvivesSuccessfulDelivery(t *testing.T) {
 	c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
 
-	reachAttemptState(t, c.machine, attempt.Draining)
+	reachAttemptState(t, c, attempt.Draining)
 	failure := errors.New("device failed while stopping")
 	c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return failure })
 	c.launch(attempt.DrainElapsed, func() error { return nil })
@@ -452,7 +456,7 @@ func TestStoppingSignalsAllPublicationsBeforeJoining(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
 
-		reachAttemptState(t, c.machine, attempt.Stopping)
+		reachAttemptState(t, c, attempt.Stopping)
 		second := make(chan struct{})
 		firstJoined := false
 		cleanupFailure := errors.New("storage close failed")
@@ -482,11 +486,12 @@ func TestFailedProductionCannotStartPlayback(t *testing.T) {
 		wait:  blocking,
 	}
 	c := newCoordinator(t.Context(), Cast{Device: dev}, recovery.Attempt{})
-	reachAttemptState(t, c.machine, attempt.Producing)
+	reachAttemptState(t, c, attempt.Producing)
 
 	d := p.delivery()
+	d.validated = playback.Served{ContentType: media.MP4}
 	c.preparation = c.launch(attempt.PresentationReady, func() error {
-		c.job.pending.presentation = presentation{target: &url.URL{Scheme: "http", Host: "localhost"}, contentType: media.MP4, readiness: outputValidated, delivery: &d, feed: feed{buffered: p.buf}}
+		c.job.pending.presentation = presentation{target: &url.URL{Scheme: "http", Host: "localhost"}, route: &d, feed: feed{buffered: p.buf}}
 		return nil
 	})
 	c.loop()
@@ -549,7 +554,7 @@ func TestAnEventTheAttemptRefusesStopsItTheWayAFailureDoes(t *testing.T) {
 
 func TestSupersededWatchCannotFailTheCurrentDelivery(t *testing.T) {
 	c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-	reachAttemptState(t, c.machine, attempt.PlayingBack)
+	reachAttemptState(t, c, attempt.PlayingBack)
 
 	old, retire := context.WithCancelCause(c.ctx)
 	stale := errors.New("previous delivery failed")
@@ -570,5 +575,14 @@ func TestSupersededWatchCannotFailTheCurrentDelivery(t *testing.T) {
 	_, err := c.finish()
 	if errors.Is(err, stale) || !errors.Is(err, current) {
 		t.Fatalf("shutdown must retain only the current failure, got %v", err)
+	}
+}
+
+func TestReadinessRequiresAConcreteStream(t *testing.T) {
+	for _, r := range []route{handoff{}, &delivery{}, &delivery{validated: playback.Served{}}, &delivery{validated: playback.Playlist{}}} {
+		p := presentation{target: &url.URL{Scheme: "https", Host: "example.test"}, route: r}
+		if ready, err := certifyPresentation(p); err == nil || ready != nil {
+			t.Errorf("certified incomplete route %#v", r)
+		}
 	}
 }

@@ -2,6 +2,8 @@ package execute
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -29,7 +31,7 @@ func (m *settling) Wait(ctx context.Context, _ <-chan struct{}) error {
 func TestADeviceThatTookTheWholeStreamPlaysItOutBeforeTheCastEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newCoordinator(t.Context(), Cast{Device: observedDevice{wait: blocking}}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, attempt.PlayingBack)
+		reachAttemptState(t, c, attempt.PlayingBack)
 		played := make(chan struct{})
 		c.launch(attempt.DeliverySettled, func() error { return nil })
 		c.launch(attempt.PlaybackEnded, func() error {
@@ -59,7 +61,7 @@ func TestADeviceThatTookTheWholeStreamPlaysItOutBeforeTheCastEnds(t *testing.T) 
 func TestADeviceThatNeverSaysItEndedIsLetGoOnceWhatItHeldHasPlayed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newCoordinator(t.Context(), Cast{Device: observedDevice{wait: blocking}}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, attempt.PlayingBack)
+		reachAttemptState(t, c, attempt.PlayingBack)
 		c.launch(attempt.DeliverySettled, func() error { return nil })
 		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
 		began := time.Now()
@@ -88,8 +90,8 @@ func TestADeviceItsViewerHoldsIsNotLetGoWhileHeld(t *testing.T) {
 		p := took(t, over)
 		d := delivery{sink: p.mech, output: p.buf.reader}
 		c := newCoordinator(t.Context(), Cast{Device: heldDevice{observedDevice: observedDevice{wait: blocking}, until: time.Now().Add(time.Hour)}}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, attempt.PlayingBack)
-		c.presentation = presentation{delivery: &d, feed: feed{buffered: p.buf}}
+		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
+		reachAttemptState(t, c, attempt.PlayingBack)
 		c.launch(attempt.DeliverySettled, func() error { return nil })
 		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
 		began := time.Now()
@@ -110,8 +112,8 @@ func TestASeekWhileTheDevicePlaysOutBringsTheCastBackToPlaying(t *testing.T) {
 		mech := &settling{}
 		d := delivery{sink: mech, output: p.buf.reader, sought: sought}
 		c := newCoordinator(t.Context(), Cast{Device: p.dev}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, attempt.PlayingBack)
-		c.presentation = presentation{delivery: &d, feed: feed{buffered: p.buf}}
+		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
+		reachAttemptState(t, c, attempt.PlayingBack)
 		played := make(chan struct{})
 		c.launch(attempt.PlaybackEnded, func() error {
 			select {
@@ -176,8 +178,8 @@ func TestADeviceResumedAfterAPauseIsLetGoOnlyOnceItPlayedWhatItHeld(t *testing.T
 		// Resumed a second before the drain's third look, as a viewer would at any time.
 		resumed := time.Now().Add(3*(held+drainGrace) - time.Second)
 		c := newCoordinator(t.Context(), Cast{Device: resumedDevice{observedDevice: observedDevice{wait: blocking}, until: resumed}}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, attempt.PlayingBack)
-		c.presentation = presentation{delivery: &d, feed: feed{buffered: p.buf}}
+		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
+		reachAttemptState(t, c, attempt.PlayingBack)
 		c.launch(attempt.DeliverySettled, func() error { return nil })
 		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
 		c.loop()
@@ -213,8 +215,8 @@ func TestADeviceCastorHeldPlaysOutOnceTheWholeStreamWasTaken(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 		c := newCoordinator(ctx, Cast{Device: dev}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, attempt.PlayingBack)
-		c.presentation = presentation{delivery: &d, feed: feed{buffered: p.buf}}
+		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
+		reachAttemptState(t, c, attempt.PlayingBack)
 		c.launch(attempt.DeliverySettled, func() error { return nil })
 		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
 		c.loop()
@@ -223,4 +225,33 @@ func TestADeviceCastorHeldPlaysOutOnceTheWholeStreamWasTaken(t *testing.T) {
 			t.Errorf("the cast ended on %v with the device resumed %v, want castor's hold lifted and the drain to elapse", c.terminal, dev.resumed.Load())
 		}
 	})
+}
+
+func TestCustomCancellationCauseDoesNotBecomeACleanupFailure(t *testing.T) {
+	for _, cleanupFails := range []bool{false, true} {
+		t.Run(fmt.Sprint(cleanupFails), func(t *testing.T) {
+			stopped := errors.New("cast stopped")
+			ctx, cancel := context.WithCancelCause(t.Context())
+			cancel(stopped)
+			c := newCoordinator(ctx, Cast{}, recovery.Attempt{})
+			var cleanup error
+			if cleanupFails {
+				cleanup = errors.New("storage close failed")
+			}
+			c.scope.Worker(nil, func() error {
+				return errors.Join(fmt.Errorf("worker: %w", context.Cause(c.ctx)), cleanup)
+			})
+			_, err := c.run()
+			interrupted, ok := errors.AsType[*recovery.Interrupted](err)
+			if !ok || !errors.Is(interrupted.Cause, stopped) {
+				t.Fatalf("lost cancellation cause: %v", err)
+			}
+			if cleanup == nil && interrupted.Failure != nil {
+				t.Fatalf("clean stop became a failure: %v", interrupted.Failure)
+			}
+			if cleanup != nil && !errors.Is(interrupted.Failure, cleanup) {
+				t.Fatalf("lost real cleanup failure: %v", interrupted.Failure)
+			}
+		})
+	}
 }

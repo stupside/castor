@@ -215,6 +215,11 @@ func (p Program) TrackInput(kind TrackKind) (TrackRef, int, bool) {
 	return ref, i, i >= 0
 }
 
+// Live reports whether any input has no end.
+func (p Program) Live() bool {
+	return slices.ContainsFunc(p.Inputs, func(in Input) bool { return in.Fetching().Live })
+}
+
 // Seamed reports that any input's timeline may break (see Fetch.seamed).
 func (p Program) Seamed() bool {
 	return slices.ContainsFunc(p.Inputs, func(in Input) bool { return in.Fetch.seamed() })

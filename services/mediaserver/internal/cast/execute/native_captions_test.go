@@ -15,6 +15,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/hls"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
@@ -51,7 +52,7 @@ func TestGeneratedNativeCaptionsCopyVideoAndServeAnHLSRendition(t *testing.T) {
 	if opts.Format.ContentType != media.HLS || opts.Video.Name() != "copy" {
 		t.Fatalf("native captions selected %s / %s", opts.Format.ContentType, opts.Video.Name())
 	}
-	if !opts.captioned {
+	if stream, ok := opts.delivery.Plan.Stream(playback.Live(), false).(playback.Playlist); !ok || !stream.EmbeddedCaptions {
 		t.Fatal("a delivery that lists the generated captions does not say so")
 	}
 	cmd, err := encoding.EncodeArgs(opts.EncodeOptions)
@@ -183,7 +184,7 @@ func TestSixSecondVideoDelaySelectsBurnBeforeEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.captioned {
+	if stream, ok := opts.delivery.Plan.Stream(playback.Live(), false).(playback.Playlist); ok && stream.EmbeddedCaptions {
 		t.Fatal("a burned-in cast says its playlist lists the captions")
 	}
 	args, err := encoding.EncodeArgs(opts.EncodeOptions)

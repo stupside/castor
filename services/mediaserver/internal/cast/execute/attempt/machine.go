@@ -19,7 +19,6 @@ const (
 	PlaybackStarted
 	PlaybackEnded
 	DeliverySettled
-	HealthEnded
 	DrainElapsed
 	DeliverySought
 	Cancelled
@@ -37,7 +36,6 @@ func (e Event) String() string {
 		PlaybackStarted:    "playback-started",
 		PlaybackEnded:      "playback-ended",
 		DeliverySettled:    "delivery-settled",
-		HealthEnded:        "health-ended",
 		DrainElapsed:       "drain-elapsed",
 		DeliverySought:     "delivery-sought",
 		Cancelled:          "cancelled",
@@ -89,7 +87,6 @@ func New(after map[Event]func(context.Context)) *machine.Machine[State, Event] {
 		{On: PlaybackStarted, From: []State{StartingPlayback}, To: PlayingBack},
 		{On: PlaybackEnded, From: []State{PlayingBack, Draining}, To: Stopping},
 		{On: DeliverySettled, From: []State{PlayingBack}, To: Draining},
-		{On: HealthEnded, From: []State{PlayingBack}, To: Stopping},
 		{On: DrainElapsed, From: []State{Draining}, To: Stopping},
 		{On: DeliverySought, From: []State{PlayingBack, Draining}, To: PlayingBack},
 		{On: Cancelled, From: active, To: Stopping},

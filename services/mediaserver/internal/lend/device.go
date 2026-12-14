@@ -6,15 +6,14 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/protobuf/types/known/durationpb"
-
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/machine"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/wire"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // ErrNotPlaying refuses a pause before the device took a stream.
@@ -88,7 +87,7 @@ type Device struct {
 	askedAt, saidAt time.Time
 }
 
-var _ execute.Device = (*Device)(nil)
+var _ playback.Device = (*Device)(nil)
 
 // NewDevice plays on the device at the end of line, telling heard where it plays in the whole media.
 func NewDevice(line *Line, caps media.Capabilities, left func(), heard func(*castorv1.Playhead)) *Device {
@@ -96,8 +95,13 @@ func NewDevice(line *Line, caps media.Capabilities, left func(), heard func(*cas
 }
 
 // Play points the device at a stream, which plays whatever pause came before.
-func (d *Device) Play(ctx context.Context, p execute.Playback) error {
-	err := d.done(ctx, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Play{Play: played(p)}})
+func (d *Device) Play(ctx context.Context, p playback.Request) error {
+	play, err := played(p)
+	if err != nil {
+		return err
+	}
+
+	err = d.done(ctx, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Play{Play: play}})
 	if errors.Is(err, ErrLenderLeft) {
 		// No attempt reaches a device whose lender has left, so recovery tries none.
 		d.left()
@@ -113,48 +117,56 @@ func (d *Device) Play(ctx context.Context, p execute.Playback) error {
 	return nil
 }
 
-func played(p execute.Playback) *mediav1.DeviceCommand_Play {
+func played(p playback.Request) (*mediav1.DeviceCommand_Play, error) {
 	play := &mediav1.DeviceCommand_Play{Url: p.URL.String()}
 	for _, c := range p.Captions {
 		play.Captions = append(play.Captions, wire.Caption(c, c.URL))
 	}
 	switch s := p.Stream.(type) {
-	case execute.Source:
-		source := &mediav1.DeviceCommand_Play_Source{Container: wire.Container[mediav1.Container](s.ContentType)}
+	case playback.Source:
+		source := &mediav1.DeviceCommand_Play_Source{
+			Container: wire.Container[mediav1.Container](s.ContentType),
+		}
 		switch {
-		case s.Live:
+		case s.IsLive():
 			source.Length = &mediav1.DeviceCommand_Play_Source_Live{Live: &mediav1.DeviceCommand_Play_Live{}}
-		case s.Runtime > 0:
-			source.Length = &mediav1.DeviceCommand_Play_Source_Duration{Duration: durationpb.New(s.Runtime)}
+		case s.Length() > 0:
+			source.Length = &mediav1.DeviceCommand_Play_Source_Duration{Duration: durationpb.New(s.Length())}
 		}
 		play.Stream = &mediav1.DeviceCommand_Play_Source_{Source: source}
-	case execute.Served:
-		served := &mediav1.DeviceCommand_Play_Progressive{Container: wire.Container[mediav1.DeviceCommand_Play_Progressive_Container](s.ContentType)}
+	case playback.Served:
+		served := &mediav1.DeviceCommand_Play_Progressive{
+			Container: wire.Container[mediav1.DeviceCommand_Play_Progressive_Container](s.ContentType),
+		}
 		switch {
-		case s.Live:
+		case s.IsLive():
 			served.Timeline = &mediav1.DeviceCommand_Play_Progressive_Live{Live: &mediav1.DeviceCommand_Play_Live{}}
-		case s.Runtime != nil:
-			runtime := &mediav1.DeviceCommand_Play_Runtime{Duration: durationpb.New(s.Runtime.Length), Seek: mediav1.DeviceCommand_Play_Runtime_SEEK_START}
-			if s.Runtime.TimeSeek {
+		case s.Length() > 0:
+			runtime := &mediav1.DeviceCommand_Play_Runtime{Duration: durationpb.New(s.Length()), Seek: mediav1.DeviceCommand_Play_Runtime_SEEK_START}
+			if s.TimeSeek() {
 				runtime.Seek = mediav1.DeviceCommand_Play_Runtime_SEEK_TIME
 			}
 			served.Timeline = &mediav1.DeviceCommand_Play_Progressive_Runtime{Runtime: runtime}
 		}
 		play.Stream = &mediav1.DeviceCommand_Play_Progressive_{Progressive: served}
-	case execute.Playlist:
-		playlist := &mediav1.DeviceCommand_Play_Playlist{Segments: wire.Container[mediav1.DeviceCommand_Play_Playlist_Container](s.Segments)}
+	case playback.Playlist:
+		playlist := &mediav1.DeviceCommand_Play_Playlist{
+			Segments: wire.Container[mediav1.DeviceCommand_Play_Playlist_Container](s.Segments),
+		}
 		switch {
-		case s.Live:
+		case s.IsLive():
 			playlist.Length = &mediav1.DeviceCommand_Play_Playlist_Live{Live: &mediav1.DeviceCommand_Play_Live{}}
-		case s.Runtime > 0:
-			playlist.Length = &mediav1.DeviceCommand_Play_Playlist_Duration{Duration: durationpb.New(s.Runtime)}
+		case s.Length() > 0:
+			playlist.Length = &mediav1.DeviceCommand_Play_Playlist_Duration{Duration: durationpb.New(s.Length())}
 		}
 		if s.EmbeddedCaptions {
 			playlist.EmbeddedCaptions = &mediav1.DeviceCommand_Play_EmbeddedCaptions{}
 		}
 		play.Stream = &mediav1.DeviceCommand_Play_Playlist_{Playlist: playlist}
+	default:
+		return nil, errors.New("unsupported playback stream")
 	}
-	return play
+	return play, nil
 }
 
 // AwaitEnd waits for the device's end; once its lender has left, the cast's deliveries decide it.

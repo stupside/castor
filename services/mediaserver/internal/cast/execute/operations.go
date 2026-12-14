@@ -1,12 +1,57 @@
 package execute
 
 import (
+	"context"
 	"errors"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/attempt"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 )
+
+type operation struct {
+	event attempt.Event
+	err   error
+	done  chan struct{}
+	// off calls the operation off: once it ends, what the operation reports is not heard.
+	off context.Context
+}
+
+func (c *coordinator) launch(event attempt.Event, work func() error) *operation {
+	return c.start(&operation{event: event}, work)
+}
+
+// A local transition retires a watch. Stopping the entire attempt still
+// collects failures from the watches that were current at shutdown.
+var errSuperseded = errors.New("watch superseded")
+
+func (op *operation) superseded() bool {
+	return op.off != nil && context.Cause(op.off) == errSuperseded
+}
+
+func (c *coordinator) launchUntil(off context.Context, event attempt.Event, work func() error) *operation {
+	return c.start(&operation{event: event, off: off}, work)
+}
+
+func (c *coordinator) start(op *operation, work func() error) *operation {
+	op.done = make(chan struct{})
+	c.operations = append(c.operations, op)
+	go func() {
+		defer close(op.done)
+		op.err = work()
+		// Producer watches only report failures. A clean EOF leaves playback
+		// running until the receiver finishes or the delivery drains.
+		if op.event == attempt.Failed && op.err == nil {
+			return
+		}
+
+		select {
+		case c.events <- op:
+		case <-c.ctx.Done():
+		}
+	}()
+	return op
+}
 
 // join ends every coordinator operation, including preparation. Resource
 // cleanup cannot race a late acquisition or an outstanding device command.
@@ -39,10 +84,10 @@ func (c *coordinator) join() error {
 
 func (c *coordinator) finish() (ran, error) {
 	err := c.join()
-	p := c.presentation
-	if err == nil && c.interruption == nil && p.delivery != nil {
+	p := c.ready
+	if err == nil && c.interruption == nil && p != nil && p.local() != nil {
 		if c.delivered {
-			err = p.delivery.sink.Settled(p.delivery.output.Progress())
+			err = p.local().sink.Settled(p.local().output.Progress())
 		} else if c.starvation != nil {
 			err = c.starvation
 		}
@@ -54,8 +99,10 @@ func (c *coordinator) finish() (ran, error) {
 	if c.interruption != nil {
 		err = &recovery.Interrupted{Cause: c.interruption, Failure: err}
 	}
-	r := p.reached
-	if c.ready == nil && c.preparation != nil {
+	var r ran
+	if p != nil {
+		r = p.reached
+	} else if c.preparation != nil {
 		// Failed or interrupted preparation still supplies diagnostic evidence.
 		r = c.job.pending.reached
 	}

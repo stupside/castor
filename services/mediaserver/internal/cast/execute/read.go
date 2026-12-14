@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -71,7 +70,7 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 	if transcript != nil {
 		pcmRate = transcript.SampleRate()
 	}
-	live := slices.ContainsFunc(program.Inputs, func(in media.Input) bool { return in.Fetching().Live })
+	live := program.Live()
 	reader, err := startPull(ctx, pullSpec{
 		live:       live,
 		ffmpegPath: s.FFmpegPath,

@@ -10,13 +10,12 @@ import (
 	"testing/synctest"
 	"time"
 
-	"google.golang.org/protobuf/types/known/durationpb"
-
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // remote is a device that says it plays at, paused when its own remote paused it, and records every press it takes.
@@ -65,7 +64,7 @@ func (r *remote) device(t *testing.T, at time.Duration) *Device {
 }
 
 // fromAMinuteIn is ninety minutes of the media handed from a minute in.
-var fromAMinuteIn = execute.Playback{URL: &url.URL{Scheme: "http", Host: "castor"}, Stream: execute.Source{Runtime: 90 * time.Minute}, Begins: time.Minute}
+var fromAMinuteIn = playback.Request{URL: &url.URL{Scheme: "http", Host: "castor"}, Stream: playback.Source{Timeline: playback.Finite(90 * time.Minute)}, Begins: time.Minute}
 
 func TestTheDevicePlaysOnlyOnceNeitherTheViewerNorCastorHoldsIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -164,7 +163,7 @@ func TestAPlaylistTellsTheDeviceWhatItIsCutInto(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &remote{}
 		d := r.device(t, 0)
-		if err := d.Play(t.Context(), execute.Playback{URL: &url.URL{Scheme: "http", Host: "castor"}, Stream: execute.Playlist{Segments: media.MP4}}); err != nil {
+		if err := d.Play(t.Context(), playback.Request{URL: &url.URL{Scheme: "http", Host: "castor"}, Stream: playback.Playlist{Segments: media.MP4}}); err != nil {
 			t.Fatal(err)
 		}
 		if got := r.plays[0].GetPlaylist().GetSegments(); got != mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4 {
@@ -181,25 +180,25 @@ func TestAStreamTellsTheDeviceWhetherItEndsAndHowLong(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		name   string
-		stream execute.Stream
+		stream playback.Stream
 		live   bool
 		length time.Duration
 	}{
-		{name: "a source of an hour", stream: execute.Source{Runtime: time.Hour}, length: time.Hour},
-		{name: "a live source", stream: execute.Source{Live: true}, live: true},
-		{name: "a source that declared none", stream: execute.Source{}},
-		{name: "a served stream of an hour", stream: execute.Served{Runtime: &execute.Runtime{Length: time.Hour}}, length: time.Hour},
-		{name: "a live served stream", stream: execute.Served{Live: true}, live: true},
-		{name: "a served stream that declared none", stream: execute.Served{}},
-		{name: "a playlist of an hour", stream: execute.Playlist{Runtime: time.Hour, Segments: media.MP4}, length: time.Hour},
-		{name: "a live playlist", stream: execute.Playlist{Live: true, Segments: media.MP4}, live: true},
-		{name: "a playlist that declared none", stream: execute.Playlist{Segments: media.MP4}},
+		{name: "a source of an hour", stream: playback.Source{Timeline: playback.Finite(time.Hour)}, length: time.Hour},
+		{name: "a live source", stream: playback.Source{Timeline: playback.Live()}, live: true},
+		{name: "a source that declared none", stream: playback.Source{}},
+		{name: "a served stream of an hour", stream: playback.Served{Timeline: playback.Finite(time.Hour)}, length: time.Hour},
+		{name: "a live served stream", stream: playback.Served{Timeline: playback.Live()}, live: true},
+		{name: "a served stream that declared none", stream: playback.Served{}},
+		{name: "a playlist of an hour", stream: playback.Playlist{Timeline: playback.Finite(time.Hour), Segments: media.MP4}, length: time.Hour},
+		{name: "a live playlist", stream: playback.Playlist{Timeline: playback.Live(), Segments: media.MP4}, live: true},
+		{name: "a playlist that declared none", stream: playback.Playlist{Segments: media.MP4}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := &remote{}
 				d := r.device(t, 0)
-				if err := d.Play(t.Context(), execute.Playback{URL: &url.URL{Scheme: "http", Host: "castor"}, Stream: tt.stream}); err != nil {
+				if err := d.Play(t.Context(), playback.Request{URL: &url.URL{Scheme: "http", Host: "castor"}, Stream: tt.stream}); err != nil {
 					t.Fatal(err)
 				}
 				if live, length := told(r.plays[0]); live != tt.live || length != tt.length {
@@ -360,17 +359,17 @@ func TestCastorsHoldOverARemotePauseIsPressedOnceTheRemotePlaysOn(t *testing.T) 
 func TestAPlaylistTellsTheDeviceWhenItListsItsOwnCaptions(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
-		playlist execute.Playlist
+		playlist playback.Playlist
 		want     bool
 	}{
-		{"a playlist that lists the generated captions", execute.Playlist{Segments: media.MP4, EmbeddedCaptions: true}, true},
-		{"a playlist that lists none", execute.Playlist{Segments: media.MP4}, false},
+		{"a playlist that lists the generated captions", playback.Playlist{Segments: media.MP4, EmbeddedCaptions: true}, true},
+		{"a playlist that lists none", playback.Playlist{Segments: media.MP4}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := &remote{}
 				d := r.device(t, 0)
-				if err := d.Play(t.Context(), execute.Playback{URL: &url.URL{Scheme: "http", Host: "castor"}, Stream: tt.playlist}); err != nil {
+				if err := d.Play(t.Context(), playback.Request{URL: &url.URL{Scheme: "http", Host: "castor"}, Stream: tt.playlist}); err != nil {
 					t.Fatal(err)
 				}
 				if got := r.plays[0].GetPlaylist().GetEmbeddedCaptions() != nil; got != tt.want {
@@ -417,5 +416,14 @@ func TestTheDeviceIsHeldExactlyWhileSomeoneHoldsItAndNeverWithoutAStream(t *test
 	}
 	if err := d.Hold(t.Context(), Castor, true); !errors.Is(err, ErrNotPlaying) {
 		t.Errorf("holding a device moved off its stream = %v, want %v", err, ErrNotPlaying)
+	}
+}
+
+func TestPlayRejectsUnsupportedStreamBeforeCallingDevice(t *testing.T) {
+	var d Device
+	for _, s := range []playback.Stream{nil, (*playback.Served)(nil), &playback.Served{ContentType: media.MP4}} {
+		if err := d.Play(t.Context(), playback.Request{URL: fromAMinuteIn.URL, Stream: s}); err == nil {
+			t.Errorf("accepted stream %T", s)
+		}
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -128,7 +129,7 @@ func TestPlaybackJoinsTheHealthWorkerBeforeReturning(t *testing.T) {
 }
 
 // Exercise the coordinator's playback scope without acquiring real artifacts.
-func superviseFixture(ctx context.Context, dev Device, d delivery, f feed) error {
+func superviseFixture(ctx context.Context, dev playback.Device, d delivery, f feed) error {
 	c := newCoordinator(ctx, Cast{Device: dev}, recovery.Attempt{})
 
 	c.move(attempt.InspectionStarted)
@@ -136,8 +137,8 @@ func superviseFixture(ctx context.Context, dev Device, d delivery, f feed) error
 	c.move(attempt.ProductionStarted)
 	c.move(attempt.PresentationReady)
 	c.move(attempt.PlaybackRequested)
+	c.ready = &readyPresentation{route: &d, feed: f}
 	c.move(attempt.PlaybackStarted)
-	c.presentation = presentation{delivery: &d, feed: f}
 	c.watchProduction()
 	c.observePlayback()
 	c.loop()
@@ -174,7 +175,7 @@ func (fetchingAudience) Handed() (int64, time.Time) { return 1, time.Now() }
 func TestCancellationJoinsHealthControlBeforeReleasingResources(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-		reachAttemptState(t, c.machine, attempt.PlayingBack)
+		reachAttemptState(t, c, attempt.PlayingBack)
 		control := &blockedPlaybackControl{entered: make(chan struct{}), canceled: make(chan struct{}), release: make(chan struct{})}
 		c.scope.Push(func() error {
 			if !control.returned {
@@ -182,7 +183,7 @@ func TestCancellationJoinsHealthControlBeforeReleasingResources(t *testing.T) {
 			}
 			return nil
 		})
-		c.launch(attempt.HealthEnded, func() error {
+		c.launch(attempt.Failed, func() error {
 			return observeHealth(c.ctx, health.Observe(health.Monitor{Phase: health.Playing, Holdable: true, Audience: fetchingAudience{}}), control, nil)
 		})
 		done := make(chan error, 1)

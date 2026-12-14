@@ -16,6 +16,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/fetch"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
 )
@@ -52,6 +53,7 @@ type Prepared struct {
 // Plan binds a supported presentation to the producer format and artifact preparation.
 // EncoderFormat can differ from Format when an adapter packages producer bytes.
 type Plan interface {
+	Stream(timeline playback.Timeline, timeSeek bool) playback.Output
 	Format() container.Format
 	EncoderFormat() container.Format
 	Pace(burning bool) fetch.Pace

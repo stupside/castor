@@ -15,6 +15,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder"
@@ -99,7 +100,7 @@ func TestACancelledAttemptSaysSo(t *testing.T) {
 
 // headDevice is a device that says where it plays, or that it cannot.
 type headDevice struct {
-	Device
+	playback.Device
 	at    time.Duration
 	known bool
 }
@@ -117,7 +118,7 @@ func TestAnEncodeThatFailedHavingPlayedUnwatchedIsPlacedWhereTheDeviceSaysItGot(
 	for _, tt := range []struct {
 		name    string
 		ctx     context.Context
-		dev     Device
+		dev     playback.Device
 		attempt recovery.Attempt
 		e       recovery.Evidence
 		placed  bool

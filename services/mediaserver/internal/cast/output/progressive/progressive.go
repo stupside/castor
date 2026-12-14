@@ -6,6 +6,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/fetch"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
@@ -24,6 +25,10 @@ func (Adapter) Select(f media.FormatSupport, c *output.Captions) (output.Plan, b
 }
 
 type streamPlan struct{ format container.Format }
+
+func (p streamPlan) Stream(timeline playback.Timeline, timeSeek bool) playback.Output {
+	return playback.Progressive(p.format.ContentType, timeline, timeSeek)
+}
 
 func (p streamPlan) Format() container.Format { return p.format }
 

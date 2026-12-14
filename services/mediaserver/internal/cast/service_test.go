@@ -8,19 +8,17 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
-	"google.golang.org/protobuf/types/known/emptypb"
-
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
-
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/castid"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func TestACastNobodyLendsADeviceIsAbandonedAfterItsGrace(t *testing.T) {
@@ -58,7 +56,7 @@ func (retrying) Measure(_ context.Context, stream *source.Stream) (*source.Strea
 	return stream, nil
 }
 
-func (retrying) Play(ctx context.Context, _ execute.Device, _ output.Publisher, _ []*source.Stream, _ time.Duration, turns recovery.Turns, _ <-chan recovery.Seek) error {
+func (retrying) Play(ctx context.Context, _ playback.Device, _ output.Publisher, _ []*source.Stream, _ time.Duration, turns recovery.Turns, _ <-chan recovery.Seek) error {
 	turns.Attempting(1)
 	turns.Attempting(2)
 	turns.Revising(recovery.RelaxRead, "stalled")

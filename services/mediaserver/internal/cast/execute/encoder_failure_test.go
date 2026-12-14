@@ -14,6 +14,7 @@ import (
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder"
 	"github.com/stupside/castor/services/mediaserver/internal/encoder/software"
@@ -34,7 +35,7 @@ type fetchingDevice struct {
 	plays int
 }
 
-func (d *fetchingDevice) Play(ctx context.Context, p Playback) error {
+func (d *fetchingDevice) Play(ctx context.Context, p playback.Request) error {
 	ended := make(chan struct{})
 	d.mu.Lock()
 	d.ended = ended
@@ -121,7 +122,7 @@ func (h assumedHardware) Best(ctx context.Context, c media.Codec, soft bool) (en
 // faultCast casts links through testdata/ffmpeg-fault, with hardwareName as the hardware H.264 encoder.
 func faultCast(
 	t *testing.T,
-	dev Device,
+	dev playback.Device,
 	hardwareName string,
 	links ...*source.Stream,
 ) (actions []recovery.Action, ran []recovery.Attempt, outcomes []recovery.Outcome, err error) {
@@ -226,7 +227,7 @@ type playheadDevice struct {
 	plays int
 }
 
-func (d *playheadDevice) Play(context.Context, Playback) error {
+func (d *playheadDevice) Play(context.Context, playback.Request) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.plays++
