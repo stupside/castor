@@ -157,12 +157,22 @@ message CastStatus {
 }
 
 message MeasuringStatus {
+  option (buf.validate.message).cel = {
+    id: "measuring.castable"
+    message: "castable cannot exceed the number of streams"
+    expression: "!has(this.castable) || this.castable <= this.streams"
+  };
   uint32 streams = 1;
   // castable is absent until ranking finishes.
   optional uint32 castable = 2;
 }
 
 message CastingStatus {
+  option (buf.validate.message).cel = {
+    id: "casting.castable"
+    message: "castable cannot exceed the number of streams"
+    expression: "this.castable <= this.streams"
+  };
   uint32 streams = 1;
   uint32 castable = 2;
   uint32 attempt = 3 [(buf.validate.field).uint32.gte = 1];
@@ -224,11 +234,24 @@ message ListCastsResponse {
 }
 
 message Cast {
-  string id = 1;
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_bytes: 64
+  }];
   // device has an empty id for a pinned target.
-  Device device = 2;
-  Source source = 3;
-  CastStatus status = 4;
+  Device device = 2 [(buf.validate.field).required = true];
+  // Listed sources omit request headers, which may carry a viewer's session.
+  Source source = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).cel = {
+      id: "cast.source.headers"
+      message: "listed streams must omit request headers"
+      expression:
+        "(!has(this.stream) || size(this.stream.headers) == 0) && "
+        "(!has(this.streams) || this.streams.streams.all(c, size(c.stream.headers) == 0))"
+    }
+  ];
+  CastStatus status = 4 [(buf.validate.field).required = true];
 }
 
 message PauseRequest {

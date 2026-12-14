@@ -250,20 +250,6 @@ func (s *Service) ListCasts(context.Context, *castorv1.ListCastsRequest) (*casto
 	return &castorv1.ListCastsResponse{Casts: listed}, nil
 }
 
-// shareable is source without the headers captured where its stream was found, which may hold a viewer's session.
-func shareable(source *castorv1.Source) *castorv1.Source {
-	out := proto.CloneOf(source)
-	if stream := out.GetStream(); stream != nil {
-		stream.Headers = nil
-	}
-	if streams := out.GetStreams(); streams != nil {
-		for _, candidate := range streams.GetStreams() {
-			candidate.GetStream().Headers = nil
-		}
-	}
-	return out
-}
-
 func (s *Service) find(id string) (*cast, error) {
 	c, ok := s.casts.Find(id)
 	if !ok {

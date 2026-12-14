@@ -1461,7 +1461,8 @@ type Cast struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// device has an empty id for a pinned target.
-	Device        *Device     `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
+	Device *Device `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
+	// Listed sources omit request headers, which may carry a viewer's session.
 	Source        *Source     `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
 	Status        *CastStatus `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1933,17 +1934,19 @@ const file_castor_v1_cast_proto_rawDesc = "" +
 	"extracting\x12:\n" +
 	"\tmeasuring\x18\x03 \x01(\v2\x1a.castor.v1.MeasuringStatusH\x00R\tmeasuring\x124\n" +
 	"\acasting\x18\x04 \x01(\v2\x18.castor.v1.CastingStatusH\x00R\acastingB\x0e\n" +
-	"\x05state\x12\x05\xbaH\x02\b\x01\"Y\n" +
+	"\x05state\x12\x05\xbaH\x02\b\x01\"\xd8\x01\n" +
 	"\x0fMeasuringStatus\x12\x18\n" +
 	"\astreams\x18\x01 \x01(\rR\astreams\x12\x1f\n" +
-	"\bcastable\x18\x02 \x01(\rH\x00R\bcastable\x88\x01\x01B\v\n" +
-	"\t_castable\"\xca\x01\n" +
+	"\bcastable\x18\x02 \x01(\rH\x00R\bcastable\x88\x01\x01:}\xbaHz\x1ax\n" +
+	"\x12measuring.castable\x12,castable cannot exceed the number of streams\x1a4!has(this.castable) || this.castable <= this.streamsB\v\n" +
+	"\t_castable\"\xb0\x02\n" +
 	"\rCastingStatus\x12\x18\n" +
 	"\astreams\x18\x01 \x01(\rR\astreams\x12\x1a\n" +
 	"\bcastable\x18\x02 \x01(\rR\bcastable\x12!\n" +
 	"\aattempt\x18\x03 \x01(\rB\a\xbaH\x04*\x02(\x01R\aattempt\x12/\n" +
 	"\brevision\x18\x04 \x01(\v2\x13.castor.v1.RevisionR\brevision\x12/\n" +
-	"\bplayhead\x18\x05 \x01(\v2\x13.castor.v1.PlayheadR\bplayhead\"\xa7\x01\n" +
+	"\bplayhead\x18\x05 \x01(\v2\x13.castor.v1.PlayheadR\bplayhead:d\xbaHa\x1a_\n" +
+	"\x10casting.castable\x12,castable cannot exceed the number of streams\x1a\x1dthis.castable <= this.streams\"\xa7\x01\n" +
 	"\bPlayhead\x12B\n" +
 	"\bposition\x18\x01 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x022\x00R\bposition\x12?\n" +
 	"\bduration\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\bduration\x12\x16\n" +
@@ -1962,12 +1965,13 @@ const file_castor_v1_cast_proto_rawDesc = "" +
 	"\fStopResponse\"\x12\n" +
 	"\x10ListCastsRequest\":\n" +
 	"\x11ListCastsResponse\x12%\n" +
-	"\x05casts\x18\x01 \x03(\v2\x0f.castor.v1.CastR\x05casts\"\x9b\x01\n" +
-	"\x04Cast\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12)\n" +
-	"\x06device\x18\x02 \x01(\v2\x11.castor.v1.DeviceR\x06device\x12)\n" +
-	"\x06source\x18\x03 \x01(\v2\x11.castor.v1.SourceR\x06source\x12-\n" +
-	"\x06status\x18\x04 \x01(\v2\x15.castor.v1.CastStatusR\x06status\"2\n" +
+	"\x05casts\x18\x01 \x03(\v2\x0f.castor.v1.CastR\x05casts\"\x90\x03\n" +
+	"\x04Cast\x12\x19\n" +
+	"\x02id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01(@R\x02id\x121\n" +
+	"\x06device\x18\x02 \x01(\v2\x11.castor.v1.DeviceB\x06\xbaH\x03\xc8\x01\x01R\x06device\x12\x82\x02\n" +
+	"\x06source\x18\x03 \x01(\v2\x11.castor.v1.SourceB\xd6\x01\xbaH\xd2\x01\xba\x01\xcb\x01\n" +
+	"\x13cast.source.headers\x12(listed streams must omit request headers\x1a\x89\x01(!has(this.stream) || size(this.stream.headers) == 0) && (!has(this.streams) || this.streams.streams.all(c, size(c.stream.headers) == 0))\xc8\x01\x01R\x06source\x125\n" +
+	"\x06status\x18\x04 \x01(\v2\x15.castor.v1.CastStatusB\x06\xbaH\x03\xc8\x01\x01R\x06status\"2\n" +
 	"\fPauseRequest\x12\"\n" +
 	"\acast_id\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01(@R\x06castId\"\x0f\n" +
 	"\rPauseResponse\"3\n" +
