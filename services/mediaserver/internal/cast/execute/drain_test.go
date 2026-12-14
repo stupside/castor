@@ -227,6 +227,63 @@ func TestADeviceCastorHeldPlaysOutOnceTheWholeStreamWasTaken(t *testing.T) {
 	})
 }
 
+func TestRepeatedSeeksReleaseCompletedWatches(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := took(t, blocking)
+		sought := make(chan struct{})
+		d := delivery{sink: p.mech, output: p.buf.reader, sought: sought}
+		c := newCoordinator(t.Context(), Cast{Device: p.dev}, recovery.Attempt{})
+		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
+		reachAttemptState(t, c, attempt.PlayingBack)
+		c.watchProduction()
+		c.observePlayback()
+		done := make(chan error, 1)
+		go func() { c.loop(); _, err := c.finish(); done <- err }()
+		synctest.Wait()
+		initial := len(c.operations)
+		for range 100 {
+			sought <- struct{}{}
+			synctest.Wait()
+		}
+		if n := len(c.operations); n > 2*initial {
+			t.Errorf("retained %d operations after seeking with %d initial watches", n, initial)
+		}
+		c.stop(nil)
+		<-done
+	})
+}
+
+type blockedProducer struct {
+	producer
+	release chan struct{}
+}
+
+func (p blockedProducer) Done() <-chan struct{} {
+	<-p.release
+	return nil
+}
+
+func TestSettlementJoinsTheProducerWatchBeforeRelease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
+		reachAttemptState(t, c, attempt.Stopping)
+		c.made = c.ctx
+		p := blockedProducer{release: make(chan struct{})}
+		c.settle(&delivery{sink: &fakeMechanism{wait: blocking}, output: p})
+		synctest.Wait()
+		done := make(chan struct{})
+		go func() { _, _ = c.finish(); close(done) }()
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Error("attempt released while settlement still held the producer")
+		default:
+		}
+		close(p.release)
+		<-done
+	})
+}
+
 func TestCustomCancellationCauseDoesNotBecomeACleanupFailure(t *testing.T) {
 	for _, cleanupFails := range []bool{false, true} {
 		t.Run(fmt.Sprint(cleanupFails), func(t *testing.T) {

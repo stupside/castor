@@ -53,6 +53,17 @@ func (c *coordinator) start(op *operation, work func() error) *operation {
 	return op
 }
 
+// A seek invalidates the previous delivery's settlement. Keep running workers
+// and independent failures for join, even when cancellation races their result.
+func (op *operation) finishedBeforeSeek() bool {
+	select {
+	case <-op.done:
+		return op.err == nil || op.superseded()
+	default:
+		return false
+	}
+}
+
 // join ends every coordinator operation, including preparation. Resource
 // cleanup cannot race a late acquisition or an outstanding device command.
 func (c *coordinator) join() error {

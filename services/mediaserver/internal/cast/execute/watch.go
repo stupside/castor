@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/attempt"
@@ -190,13 +192,21 @@ func (c *coordinator) observePlayback() {
 // settle waits for the device to take the whole of what is made, once it is made.
 func (c *coordinator) settle(d *delivery) {
 	made := c.made
-	produced := make(chan struct{})
-	go func() {
-		if madeDone(made, d.output) != nil {
-			close(produced)
-		}
-	}()
-	c.launchUntil(made, attempt.DeliverySettled, func() error { return d.sink.Wait(made, produced) })
+	c.launchUntil(made, attempt.DeliverySettled, func() error {
+		watching, stop := context.WithCancel(made)
+		produced := make(chan struct{})
+		var watch sync.WaitGroup
+		watch.Go(func() {
+			if madeDone(watching, d.output) != nil {
+				close(produced)
+			}
+		})
+		err := d.sink.Wait(made, produced)
+		// A sink can return before the producer finishes.
+		stop()
+		watch.Wait()
+		return err
+	})
 }
 
 // watchHealth judges the playing cast until nothing is left to judge.
@@ -229,6 +239,7 @@ func (c *coordinator) watchSeeks(d *delivery) {
 func (c *coordinator) sought() {
 	d := c.ready.local()
 	c.unmade(errSuperseded)
+	c.operations = slices.DeleteFunc(c.operations, (*operation).finishedBeforeSeek)
 	c.watchProduction()
 	c.settle(d)
 	if c.stopDrain != nil {
