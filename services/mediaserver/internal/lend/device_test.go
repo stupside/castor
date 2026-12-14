@@ -20,10 +20,11 @@ import (
 
 // remote is a device that says it plays at, paused when its own remote paused it, and records every press it takes.
 type remote struct {
-	presses []string
-	plays   []*mediav1.DeviceCommand_Play
-	heads   []*castorv1.Playhead
-	paused  bool
+	presses     []string
+	plays       []*mediav1.DeviceCommand_Play
+	heads       []*castorv1.Playhead
+	paused      bool
+	refusePause bool
 	// late, where set, holds where the device says it plays until it is closed.
 	late chan struct{}
 }
@@ -48,12 +49,18 @@ func (r *remote) device(t *testing.T, at time.Duration) *Device {
 				r.plays = append(r.plays, op.Play)
 			case *mediav1.DeviceCommand_Call_Pause:
 				r.presses = append(r.presses, "pause")
+				if r.refusePause {
+					answer.Answer = &mediav1.AnswerRequest_Error{Error: &mediav1.DeviceError{Error: &mediav1.DeviceError_Message{Message: "busy"}}}
+				} else {
+					r.paused = true
+				}
 			case *mediav1.DeviceCommand_Call_Resume:
+				r.paused = false
 				r.presses = append(r.presses, "resume")
 			case *mediav1.DeviceCommand_Call_Position:
 				answer.Answer = &mediav1.AnswerRequest_Position_{Position: &mediav1.AnswerRequest_Position{At: durationpb.New(at), Paused: r.paused}}
-				if r.late != nil {
-					go func() { <-r.late; l.Answer(answer) }()
+				if late := r.late; late != nil {
+					go func() { <-late; l.Answer(answer) }()
 					continue
 				}
 			}
@@ -426,4 +433,86 @@ func TestPlayRejectsUnsupportedStreamBeforeCallingDevice(t *testing.T) {
 			t.Errorf("accepted stream %T", s)
 		}
 	}
+}
+
+func TestViewerCanPauseAgainAfterRemoteResume(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{}
+		d := r.device(t, 30*time.Second)
+		ctx := t.Context()
+		if err := d.Play(ctx, fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Hold(ctx, Viewer, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, paused, ok := d.Position(ctx); !ok || !paused {
+			t.Fatal("pause unconfirmed")
+		}
+		r.paused = false
+		if _, paused, ok := d.Position(ctx); !ok || paused {
+			t.Fatal("resume unconfirmed")
+		}
+		if r.heads[len(r.heads)-1].GetPaused() {
+			t.Error("published a pause after the receiver resumed")
+		}
+		if err := d.Hold(ctx, Viewer, true); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"play", "pause", "pause"}; !slices.Equal(r.presses, want) {
+			t.Errorf("presses %v, want %v", r.presses, want)
+		}
+	})
+}
+
+func TestLatePositionCannotRestoreAnOldPause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		late := make(chan struct{})
+		r := &remote{paused: true, late: late}
+		d := r.device(t, 30*time.Second)
+		ctx := t.Context()
+		if err := d.Play(ctx, fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		first := make(chan bool, 1)
+		go func() { _, _, ok := d.Position(ctx); first <- ok }()
+		synctest.Wait()
+		r.late = nil
+		r.paused = false
+		if _, paused, ok := d.Position(ctx); !ok || paused {
+			t.Fatal("new position missing")
+		}
+		close(late)
+		if <-first || len(r.heads) != 1 {
+			t.Errorf("accepted a stale position, published %v", r.heads)
+		}
+	})
+}
+
+func TestBufferingHoldSurvivesARefusedPauseAfterRemoteResume(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{paused: true}
+		d := r.device(t, 0)
+		ctx := t.Context()
+		if err := d.Play(ctx, fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		d.Position(ctx)
+		if err := d.Pause(ctx); err != nil {
+			t.Fatal(err)
+		}
+		r.paused = false
+		r.refusePause = true
+		d.Position(ctx)
+		r.refusePause = false
+		if _, paused, ok := d.Position(ctx); !ok || !paused {
+			t.Fatalf("buffering hold lost, presses %v", r.presses)
+		}
+		if err := d.Resume(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"play", "pause", "pause", "resume"}; !slices.Equal(r.presses, want) {
+			t.Errorf("presses %v, want %v", r.presses, want)
+		}
+	})
 }

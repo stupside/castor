@@ -24,9 +24,8 @@ type Holder uint8
 
 const (
 	Castor Holder = 1 << iota
+	// Viewer owns a user pause, whether requested through Castor or the remote.
 	Viewer
-	// deviceRemote is the device's own remote, which holds it while the device says it is paused with no one else holding it.
-	deviceRemote
 )
 
 // deviceState is what the lent device is doing, as the last stream handed and the last hold left it.
@@ -79,10 +78,11 @@ type Device struct {
 	// moves is held exactly while holders is not empty; only handStream, leaveStream and hold change either.
 	moves   *machine.Machine[deviceState, deviceEvent]
 	holders Holder
-	// changes counts each stream handed and each press; what the device said when asked before one is dropped.
-	changes         int
-	begins, runtime time.Duration
-	at              time.Duration
+	// Position calls overlap. A command invalidates all outstanding readings,
+	// and a newer accepted reading invalidates earlier ones.
+	requested, accepted uint64
+	begins, runtime     time.Duration
+	at                  time.Duration
 	// askedAt is the last time anyone asked where the device plays, saidAt the last it answered.
 	askedAt, saidAt time.Time
 }
@@ -112,7 +112,7 @@ func (d *Device) Play(ctx context.Context, p playback.Request) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.handStream(ctx)
-	d.changes++
+	d.accepted = d.requested
 	d.begins, d.runtime, d.saidAt = p.Begins, p.Stream.Length(), time.Time{}
 	return nil
 }
@@ -184,7 +184,7 @@ func (d *Device) Reload() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.leaveStream()
-	d.changes++
+	d.accepted = d.requested
 }
 
 // handStream is a stream handed, which plays whatever pause came before.
@@ -229,15 +229,11 @@ func (d *Device) Hold(ctx context.Context, by Holder, held bool) error {
 	if held {
 		holders |= by
 	}
-	// The viewer's resume ends their pause wherever they pressed it.
-	if by == Viewer && !held {
-		holders &^= deviceRemote
-	}
 	if pause := holders != 0; pause != (d.holders != 0) {
 		if err := d.done(ctx, press(pause)); err != nil {
 			return err
 		}
-		d.changes++
+		d.accepted = d.requested
 	}
 	d.hold(ctx, holders)
 	d.publish()
@@ -254,7 +250,8 @@ func press(pause bool) *mediav1.DeviceCommand_Call {
 
 func (d *Device) Position(ctx context.Context) (at time.Duration, paused, ok bool) {
 	d.mu.Lock()
-	changes := d.changes
+	d.requested++
+	request := d.requested
 	d.askedAt = time.Now()
 	d.mu.Unlock()
 	a, err := d.line.Call(ctx, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Position{Position: &mediav1.DeviceCommand_Position{}}})
@@ -265,24 +262,28 @@ func (d *Device) Position(ctx context.Context) (at time.Duration, paused, ok boo
 	at, paused = p.GetAt().AsDuration(), p.GetPaused()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.changes != changes || !d.streaming() {
+	if request <= d.accepted || !d.streaming() {
 		return 0, false, false
 	}
-	d.at, d.saidAt = at, time.Now()
+	d.accepted = request
+
 	switch {
-	case !paused && d.holders&deviceRemote != 0:
-		// The viewer played on from the device's own remote, ending their pause; castor's, which no press made, is pressed now.
-		holders := d.holders &^ (deviceRemote | Viewer)
-		if holders != 0 && d.done(ctx, press(true)) == nil {
-			d.changes++
-			paused = true
-		} else {
-			holders = 0
+	case paused && d.holders == 0:
+		d.hold(ctx, Viewer)
+	case !paused && d.holders&Castor != 0:
+		// The viewer resumed, but buffering still requires a pause. Keep
+		// that hold on failure so the next observation can retry it.
+		d.hold(ctx, Castor)
+		if err := d.done(ctx, press(true)); err != nil {
+			return 0, false, false
 		}
-		d.hold(ctx, holders)
-	case d.holders == 0 && paused:
-		d.hold(ctx, deviceRemote)
+		d.accepted = d.requested
+		paused = true
+	case !paused && d.holders == Viewer:
+		d.hold(ctx, 0)
 	}
+
+	d.at, d.saidAt = at, time.Now()
 	d.publish()
 	return at, paused, true
 }
