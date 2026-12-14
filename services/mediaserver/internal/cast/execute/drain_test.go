@@ -312,3 +312,54 @@ func TestCustomCancellationCauseDoesNotBecomeACleanupFailure(t *testing.T) {
 		})
 	}
 }
+
+type bufferedDevice struct {
+	observedDevice
+	start   time.Time
+	missing int
+	polls   int
+}
+
+func (d *bufferedDevice) Position(context.Context) (time.Duration, bool, bool) {
+	d.polls++
+	if d.polls == d.missing {
+		return 0, false, false
+	}
+	return time.Since(d.start), false, true
+}
+
+func TestDrainingWhilePlaybackAdvances(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		missing int
+	}{
+		{"continuous", 0}, {"initial position unavailable", 1}, {"one missed update", 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := took(t, over)
+				const length = 12 * time.Minute
+				d := delivery{sink: p.mech, output: madeUpTo{producer: p.buf.reader, length: length}}
+				dev := &bufferedDevice{wait: blocking, start: time.Now(), missing: tt.missing}
+				c := newCoordinator(t.Context(), Cast{Device: dev}, recovery.Attempt{})
+				c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
+				reachAttemptState(t, c, attempt.PlayingBack)
+				c.launch(attempt.DeliverySettled, func() error { return nil })
+				c.launch(attempt.PlaybackEnded, func() error {
+					select {
+					case <-time.After(length):
+					case <-c.ctx.Done():
+					}
+					return nil
+				})
+				c.loop()
+				if _, err := c.finish(); err != nil {
+					t.Fatal(err)
+				}
+				if elapsed := time.Since(dev.start); elapsed != length || c.terminal.event != attempt.PlaybackEnded {
+					t.Errorf("ended after %v, want the device's end at %v", elapsed, length)
+				}
+			})
+		})
+	}
+}

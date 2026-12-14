@@ -248,7 +248,7 @@ func (c *coordinator) startPlayback() {
 const (
 	// drainGrace is how long past the media it holds a device that took the whole stream is given to say it ended.
 	drainGrace = 30 * time.Second
-	// drainMost bounds that wait for a device that cannot say where it is.
+	// drainMost limits the interval between checks, even for long buffers.
 	drainMost = 5 * time.Minute
 	askFor    = 5 * time.Second
 )
@@ -266,30 +266,58 @@ func (c *coordinator) drain() {
 		if err := c.device.Resume(waiting); err != nil {
 			slog.WarnContext(waiting, "the device castor held would not resume", "error", err)
 		}
-		left, _, _ := c.leftToPlay(waiting, d)
-		slog.InfoContext(waiting, "the device took the whole stream and plays out what it holds", "left", left.Round(time.Second))
+		last := c.drainPosition(waiting, d)
+		slog.InfoContext(waiting, "the device took the whole stream and plays out what it holds", "left", last.left.Round(time.Second), "known", last.known)
 		for {
 			select {
-			case <-time.After(left + drainGrace):
+			case <-time.After(last.wait()):
 			case <-waiting.Done():
 				return nil
 			}
-			// A paused device, or one still moving through what it holds, has not played out yet.
-			next, held, known := c.leftToPlay(waiting, d)
-			if !known || !held && (next == 0 || next >= left) {
+
+			next := c.drainPosition(waiting, d)
+			if next.finishedAfter(last) {
 				slog.WarnContext(waiting, "the device never said it ended; the cast ends with the media it held")
 				return nil
 			}
-			left = next
+			last = next
 		}
 	})
 }
 
-// leftToPlay is what the device has yet to play of d, and whether it is paused.
-func (c *coordinator) leftToPlay(ctx context.Context, d *delivery) (left time.Duration, held, known bool) {
-	at, held, known := askPosition(ctx, c.device)
+type drainPosition struct {
+	left          time.Duration
+	paused, known bool
+}
+
+func (c *coordinator) drainPosition(ctx context.Context, d *delivery) drainPosition {
+	at, paused, known := askPosition(ctx, c.device)
 	if !known {
-		return drainMost, false, false
+		return drainPosition{}
 	}
-	return min(drainMost, max(0, d.output.Progress().Position-at)), held, true
+	return drainPosition{left: max(0, d.output.Progress().Position-at), paused: paused, known: true}
+}
+
+func (p drainPosition) wait() time.Duration {
+	if !p.known {
+		return drainMost + drainGrace
+	}
+	return min(drainMost, p.left) + drainGrace
+}
+
+// Only compare actual playback samples. A missing reading or a pause
+// breaks the interval over which we can conclude playback has stalled.
+func (p drainPosition) finishedAfter(last drainPosition) bool {
+	switch {
+	case !p.known:
+		// An unavailable receiver gets one bounded wait. A short buffer
+		// already had its full playing time plus grace.
+		return !last.known || !last.paused && last.left <= drainMost
+	case p.paused:
+		return false
+	case p.left == 0:
+		return true
+	default:
+		return last.known && !last.paused && p.left == last.left
+	}
 }
