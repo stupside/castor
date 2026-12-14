@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice/mpegts"
@@ -395,7 +396,7 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 		t.Fatal("the first cut is not waiting for the device")
 	}
 	// A slow host measures a warm-up that would place the next cut past the waiting one.
-	chain.spec.warm.note(4 * time.Second)
+	chain.spec.warm.Observe(4 * time.Second)
 	if _, err := chain.Switch(ctx, 900_000); err != nil {
 		t.Fatalf("second switch: %v", err)
 	}
@@ -440,18 +441,18 @@ func TestADeliveryRunsAheadOfASlowDeviceByWhatItTakesNotWhatTheStreamWeighs(t *t
 	defer resp.Body.Close()
 	// A device on a link far under the stream's 2.5 Mbit/s, reading 20 kB a second for longer than half a span.
 	chunk := make([]byte, 2_000)
-	for range takeSpan.Milliseconds() / 100 {
+	for range production.LeadWindow.Milliseconds() / 100 {
 		if _, err := io.ReadFull(resp.Body, chunk); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	made := chain.Progress()
-	weighed := int64(float64(made.Bytes) / made.Position.Seconds() * lead.Seconds())
-	if weighed <= leadFloor {
+	weighed := int64(float64(made.Bytes) / made.Position.Seconds() * production.LeadWindow.Seconds())
+	if weighed <= production.MinLead {
 		t.Skipf("the stream is too light (%d bytes of lead) for the floor to tell the two apart", weighed)
 	}
-	if got := chain.allowance(); got != leadFloor {
-		t.Errorf("allowance = %d, want only the floor of %d for a device taking 20 kB/s, not the %d the stream weighs", got, leadFloor, weighed)
+	if got := chain.lead.Allowance(made, chain.from, chain.handed()); got != production.MinLead {
+		t.Errorf("allowance = %d, want only the floor of %d for a device taking 20 kB/s, not the %d the stream weighs", got, production.MinLead, weighed)
 	}
 }

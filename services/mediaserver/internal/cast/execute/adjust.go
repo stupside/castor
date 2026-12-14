@@ -174,7 +174,7 @@ func (a *adjustable) begin(ctx context.Context, ceiling media.Bitrate) (int64, e
 	}
 	// A device that is written more while the encoder warms up is cut further on the next time.
 	for attempt := range cutAttempts {
-		cut, first, err := change.cut(ctx, handed()+a.spec.warm.margin(read, attempt))
+		cut, first, err := change.cut(ctx, handed()+a.spec.warm.Margin(read.Progress(), attempt))
 		if err != nil {
 			change.abandon()
 			return 0, err

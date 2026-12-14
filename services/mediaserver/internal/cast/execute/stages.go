@@ -21,13 +21,8 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
-const (
-	// cutMargin is the least a cut is taken past what an encoder has read, so the encoder can still be stopped there.
-	cutMargin = 256 << 10
-
-	// cutWait is how long a change waits for the read to reach a keyframe past the encoder.
-	cutWait = 30 * time.Second
-)
+// cutWait bounds the wait for the next usable keyframe.
+const cutWait = 30 * time.Second
 
 // errCutMissed is an encoder that read past every cut offered before it could be stopped at one.
 var errCutMissed = errors.New("the encoder read past the cut before it could be stopped")
@@ -71,7 +66,7 @@ type stageSpec struct {
 	pool    Encoders
 	// ladder moves the read between the source's rungs, nil where it has one.
 	ladder *ladder
-	warm   *warmth
+	warm   *production.Warmup
 }
 
 // stages is a chain of encoders over one buffer, each cut in where the last stopped, served as one stream no more than lead ahead of the device.
@@ -95,15 +90,9 @@ type stages struct {
 	// base is the bytes the retired stages made.
 	base int64
 
-	// taken is the bytes the device took, sampled every takeEvery, for the lead it is given.
-	takesMu sync.Mutex
-	taken   media.Trail
-	sampled time.Time
-
+	lead     production.Lead
 	passed   atomic.Int64
 	withheld atomic.Bool
-	origin   atomic.Int64
-	origined atomic.Bool
 }
 
 // startStages starts the chain at first, from where in the program it begins, writing what it makes through write.
@@ -125,7 +114,6 @@ func startStages(
 		handed: handed,
 		cur:    first,
 		done:   make(chan struct{}),
-		taken:  media.Trail{Span: takeSpan},
 	}
 	f.out = first.opts.Format.Cuts.Joiner(first.out)
 	f.stop = func() {
@@ -173,6 +161,26 @@ func (f *stages) results() error {
 	}
 	return err
 }
+
+// gate holds the delivery back while it is further ahead of the device than lead.
+func (f *stages) gate() error {
+	defer f.withheld.Store(false)
+	for {
+		handed := f.handed()
+		if f.passed.Load()-handed <= f.lead.Allowance(f.Progress(), f.from, handed) {
+			return nil
+		}
+		f.withheld.Store(true)
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-f.ctx.Done():
+			return context.Cause(f.ctx)
+		}
+	}
+}
+
+// Withheld says the delivery is waiting for the device, so a device that took all it had been given did not outrun it.
+func (f *stages) Withheld() bool { return f.withheld.Load() }
 
 // Read is the stream the delivery writes: each encoder's output in turn, held back while the device is the lead behind.
 func (f *stages) Read(p []byte) (int, error) {
@@ -232,7 +240,7 @@ func (f *stages) Switch(ctx context.Context, ceiling media.Bitrate) (int64, erro
 	// An encoder that runs ahead while the new one warms up is cut further on the next time.
 	for attempt := range cutAttempts {
 		cur = f.current()
-		cut, next, err := change.cut(ctx, cur.in.OffsetAfter(f.spec.warm.margin(cur.src, attempt)))
+		cut, next, err := change.cut(ctx, cur.in.OffsetAfter(f.spec.warm.Margin(cur.src.Progress(), attempt)))
 		if err != nil {
 			change.abandon()
 			return 0, err
@@ -341,7 +349,7 @@ func cutStage(
 			}
 			return nil, fmt.Errorf("the encoder made nothing at the cut: %w", errors.Join(err, failed))
 		}
-		spec.warm.note(time.Since(began))
+		spec.warm.Observe(time.Since(began))
 		return next, nil
 	case <-time.After(health.Warmup):
 		next.close()
@@ -352,19 +360,6 @@ func cutStage(
 	}
 }
 
-// setOrigin is where the read's picture begins on its clock, which the delivery's media is counted from.
-func (f *stages) setOrigin() time.Duration {
-	if f.origined.Load() {
-		return time.Duration(f.origin.Load())
-	}
-	if first, ok := f.reader.index.First(); ok {
-		f.origin.Store(int64(first))
-		f.origined.Store(true)
-		return first
-	}
-	return 0
-}
-
 // Progress is what the chain has made: the bytes of every encoder, and the media since the read's picture began.
 func (f *stages) Progress() media.Progress {
 	f.mu.Lock()
@@ -373,7 +368,8 @@ func (f *stages) Progress() media.Progress {
 	made := cur.proc.Progress()
 	// ffmpeg's out_time does not follow the media under -copyts, so the media is where the encoder has read the buffer to.
 	at, _ := cur.src.index.At(cur.in.Offset())
-	return media.Progress{Position: max(0, at-f.setOrigin()), Bytes: base + made.Bytes, Speed: made.Speed}
+	origin, _ := f.reader.index.First()
+	return media.Progress{Position: max(0, at-origin), Bytes: base + made.Bytes, Speed: made.Speed}
 }
 
 func (f *stages) Done() <-chan struct{} { return f.done }

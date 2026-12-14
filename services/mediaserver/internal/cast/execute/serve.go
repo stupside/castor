@@ -312,7 +312,7 @@ func (s *preparation) stageSpec(opts encodePlan, dir, work string, reader *pull)
 		encoder: production.Encoder{Path: s.FFmpegPath, Dir: dir},
 		pool:    s.Encoders,
 		ladder:  rungs,
-		warm:    &warmth{},
+		warm:    &production.Warmup{},
 	}
 }
 
