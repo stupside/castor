@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.6.1](https://github.com/stupside/castor/compare/v2.6.0...v2.6.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** restrict listed casts to public metadata and validate response fields ([a7407d7](https://github.com/stupside/castor/commit/a7407d791569b09599e433d0b13fe45113416d75))
+* **app:** regenerate device bindings for the split container enums ([2f2a3b1](https://github.com/stupside/castor/commit/2f2a3b1a8381a4aca5f49c6ed1a351600385efa9))
+* **execute:** join producer watches and discard completed operations on seek ([19babbe](https://github.com/stupside/castor/commit/19babbe2db992367d244867e9750f4a60b8d117f))
+* **execute:** measure remaining playback independently of the drain timer ([4fecdd2](https://github.com/stupside/castor/commit/4fecdd290e7e6a65725352aa99a693f4e1f0781c))
+* **execute:** release superseded reads and join retired seek scopes ([e80e317](https://github.com/stupside/castor/commit/e80e3179bb2ec10dbb93f1be139d6269cc883ca0))
+* **lend:** reconcile viewer and buffering pauses with ordered device readings ([cc7c166](https://github.com/stupside/castor/commit/cc7c166bcd2711ca545439644e48fa8724176a4d))
+
+
+### Refactors
+
+* **cast:** model playback routes and timelines with distinct types ([b02b0cf](https://github.com/stupside/castor/commit/b02b0cf1dc78a68e7987cfd062898a60b1e490aa))
+* **execute:** group encoder pacing and warmup estimates in production ([1a6e2ed](https://github.com/stupside/castor/commit/1a6e2ed4c27718c272287e59c55de124d1aa2ffa))
+* **proto:** distinguish progressive and playlist containers on device commands ([835a25a](https://github.com/stupside/castor/commit/835a25a83d780b6694cbe4ba3ad86e1c1976c928))
+
 ## [2.6.0](https://github.com/stupside/castor/compare/v2.5.0...v2.6.0) (2026-12-13)
 
 
