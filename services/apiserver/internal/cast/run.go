@@ -30,18 +30,11 @@ func (s *Service) play(ctx context.Context, c *cast, target device.Info, asked *
 	ended, err := s.run(ctx, c, target, asked)
 	cause := context.Cause(ctx)
 	switch {
-	case cause != nil && !errors.Is(cause, errStopped) && !errors.Is(cause, context.Canceled):
-		code := castorv1.FailureCode_FAILURE_CODE_INTERNAL
-		if errors.Is(cause, errShutdown) {
-			code = castorv1.FailureCode_FAILURE_CODE_SERVER_SHUTDOWN
-		}
-		if failure, ok := errors.AsType[*castFailure](cause); ok {
-			code = failure.code
-		}
+	case errors.Is(cause, errShutdown):
 		if failure := ended.GetFailed(); failure != nil {
 			cause = errors.Join(cause, errors.New(failure.Message))
 		}
-		return failedResult(code, cause)
+		return failedResult(castorv1.FailureCode_FAILURE_CODE_SERVER_SHUTDOWN, cause)
 	case ended != nil:
 		return ended
 	case cause != nil:
