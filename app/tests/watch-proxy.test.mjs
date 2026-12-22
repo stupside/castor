@@ -43,9 +43,8 @@ function request(options = {}) {
   });
 }
 
-test("the watch proxy relays bytes with server credentials and strips browser credentials and decoded HTTP headers", async (t) => {
+test("the watch proxy relays bytes with server credentials and strips browser credentials and private HTTP headers", async (t) => {
   const payload = new Uint8Array([0, 0, 0, 0, 2, 8, 1]);
-  const compressed = gzipSync(payload);
   let received;
   const url = await serve(t, async (req, res) => {
     const chunks = [];
@@ -57,13 +56,11 @@ test("the watch proxy relays bytes with server credentials and strips browser cr
     };
     res.writeHead(200, {
       "content-type": "application/connect+proto",
-      "content-encoding": "gzip",
-      "content-length": compressed.length,
       "set-cookie": "api-session=private",
       "access-control-allow-origin": "*",
       "x-private": "secret",
     });
-    res.end(compressed);
+    res.end(payload);
   });
   const response = await proxyWatch(
     watch,
@@ -91,8 +88,6 @@ test("the watch proxy relays bytes with server credentials and strips browser cr
   for (const name of [
     "set-cookie",
     "access-control-allow-origin",
-    "content-encoding",
-    "content-length",
     "x-private",
   ]) {
     assert.equal(response.headers.get(name), null, name);
@@ -118,6 +113,28 @@ test("a watch redirect is refused before credentials reach another endpoint", as
   });
   assert.deepEqual(paths, ["/castor.v1.CastService/Watch"]);
   assert.equal((await endedWith(response)).code, Code.Unavailable);
+});
+
+test("a reply compressed against the request is refused, not relayed as noise", async (t) => {
+  const url = await serve(t, (req, res) => {
+    res.writeHead(200, {
+      "content-type": "application/connect+proto",
+      "content-encoding": "gzip",
+    });
+    res.end(gzipSync(new Uint8Array([0, 0, 0, 0, 0])));
+  });
+  const response = await proxyWatch(watch, request(), { url, token: "" });
+  assert.equal((await endedWith(response)).code, Code.Unavailable);
+});
+
+test("a watch cut mid-stream fails instead of ending cleanly", async (t) => {
+  const url = await serve(t, (req, res) => {
+    res.writeHead(200, { "content-type": "application/connect+proto" });
+    res.write(new Uint8Array([0, 0, 0, 0, 0]));
+    setTimeout(() => req.socket.resetAndDestroy(), 50);
+  });
+  const response = await proxyWatch(watch, request(), { url, token: "" });
+  await assert.rejects(response.arrayBuffer());
 });
 
 for (const cancelVia of ["response body", "request signal"]) {

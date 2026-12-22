@@ -1,3 +1,10 @@
+import { once } from "node:events";
+import http, {
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+} from "node:http";
+import https from "node:https";
+import { Readable } from "node:stream";
 import type { DescMethodServerStreaming } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { encodeEnvelope } from "@connectrpc/connect/protocol";
@@ -16,11 +23,11 @@ const protocolHeaders = [
   "connect-accept-encoding",
 ];
 
-function copyProtocolHeaders(from: Headers) {
+function copyProtocolHeaders(from: IncomingHttpHeaders) {
   const headers = new Headers();
   for (const name of protocolHeaders) {
-    const value = from.get(name);
-    if (value !== null) headers.set(name, value);
+    const value = from[name];
+    if (typeof value === "string") headers.set(name, value);
   }
   return headers;
 }
@@ -31,72 +38,41 @@ export async function proxyWatch(
   req: Request,
   api: { url: string; token: string },
 ): Promise<Response> {
-  const abort = new AbortController();
-  const cancel = () => abort.abort(req.signal.reason);
-  req.signal.addEventListener("abort", cancel, { once: true });
-  if (req.signal.aborted) cancel();
-  const release = () => req.signal.removeEventListener("abort", cancel);
-  const headers = copyProtocolHeaders(req.headers);
+  const headers = copyProtocolHeaders(Object.fromEntries(req.headers));
   propagation.inject(context.active(), headers, {
     set: (carrier, key, value) => carrier.set(key, value),
   });
-  // Fetch decodes HTTP compression; never advertise the browser's encodings or relay its credentials.
   headers.set("accept-encoding", "identity");
   if (api.token) headers.set("authorization", `Bearer ${api.token}`);
 
   try {
-    const init: RequestInit & { duplex: "half" } = {
+    const url = `${api.url.replace(/\/+$/, "")}/${method.parent.typeName}/${method.name}`;
+    const body = Buffer.from(await req.arrayBuffer());
+    // Not fetch: it cuts a stream that stays quiet for five minutes, as a paused cast's does.
+    const { request } = url.startsWith("https:") ? https : http;
+    const upstream = request(url, {
       method: "POST",
-      headers,
-      body: req.body,
-      duplex: "half",
-      signal: abort.signal,
-      cache: "no-store",
-      redirect: "error",
-    };
-    const upstream = await fetch(
-      `${api.url.replace(/\/+$/, "")}/${method.parent.typeName}/${method.name}`,
-      init,
-    );
-    const responseHeaders = copyProtocolHeaders(upstream.headers);
+      headers: Object.fromEntries(headers),
+      signal: req.signal,
+    });
+    upstream.end(body);
+    const [response]: IncomingMessage[] = await once(upstream, "response");
+    const status = response.statusCode ?? 502;
+    if (
+      (status >= 300 && status < 400) ||
+      response.headers["content-encoding"]
+    ) {
+      response.destroy();
+      return unavailable(req.headers.get("content-type"));
+    }
+    const responseHeaders = copyProtocolHeaders(response.headers);
     responseHeaders.set("cache-control", "no-store");
     responseHeaders.set("x-accel-buffering", "no");
-    if (!upstream.body) {
-      release();
-      return new Response(null, {
-        status: upstream.status,
-        headers: responseHeaders,
-      });
-    }
-    const reader = upstream.body.getReader();
-    const body = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        try {
-          const { done, value } = await reader.read();
-          if (done) {
-            release();
-            controller.close();
-          } else controller.enqueue(value);
-        } catch (e) {
-          release();
-          controller.error(e);
-        }
-      },
-      async cancel(reason) {
-        release();
-        try {
-          await reader.cancel(reason);
-        } finally {
-          abort.abort(reason);
-        }
-      },
-    });
-    return new Response(body, {
-      status: upstream.status,
-      headers: responseHeaders,
-    });
+    return new Response(
+      Readable.toWeb(response) as ReadableStream<Uint8Array>,
+      { status, headers: responseHeaders },
+    );
   } catch {
-    release();
     return unavailable(req.headers.get("content-type"));
   }
 }
