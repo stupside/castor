@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/source/timeline"
@@ -58,78 +59,108 @@ type slot struct {
 	err  error
 }
 
+// prefetcher reads segments ahead of the reader, several at once, each asked for again when it runs slow.
+type prefetcher struct {
+	// input names the feed in logs.
+	input string
+	// life bounds every read, which outlives the request that asked for it.
+	life context.Context
+	// listed is the segment published under a sequence, and read fetches one whole.
+	listed func(sequence int64) (timeline.Segment, bool)
+	read   func(ctx context.Context, s timeline.Segment) ([]byte, error)
+	work   sync.WaitGroup
+
+	// mu is never taken under the feed's: listed takes that one.
+	mu sync.Mutex
+	// reached is the furthest segment the reader asked for.
+	reached  int64
+	slots    map[int64]*slot
+	inFlight int
+	// took is how long the last few reads took, which sets when a slow one is asked for again.
+	took ring
+}
+
+// extend reads on into what the origin listed since, once a reader has asked for a segment.
+func (p *prefetcher) extend() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.reached >= 0 {
+		p.pump()
+	}
+}
+
 // fetched is a segment's bytes, decrypted, read ahead when the reader asked for one before it; it reads ahead past it.
-func (f *feed) fetched(ctx context.Context, sequence int64, s timeline.Segment) ([]byte, error) {
-	f.mu.Lock()
-	f.reached = max(f.reached, sequence)
-	sl, ok := f.slots[sequence]
+func (p *prefetcher) fetched(ctx context.Context, sequence int64, s timeline.Segment) ([]byte, error) {
+	p.mu.Lock()
+	p.reached = max(p.reached, sequence)
+	sl, ok := p.slots[sequence]
 	if !ok || sl.err != nil {
 		// The reader is waiting on it, so it does not wait for a free slot; a read ahead that failed is asked for afresh.
-		sl = f.launch(sequence, s)
+		sl = p.launch(sequence, s)
 	}
-	f.pump()
-	f.mu.Unlock()
+	p.pump()
+	p.mu.Unlock()
 
 	select {
 	case <-sl.done:
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for held := range f.slots {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for held := range p.slots {
 		// One behind is kept for a reader that retries the segment it just failed to finish.
 		if held < sequence-1 {
-			delete(f.slots, held)
+			delete(p.slots, held)
 		}
 	}
-	if sl.err != nil && f.slots[sequence] == sl {
-		delete(f.slots, sequence)
+	if sl.err != nil && p.slots[sequence] == sl {
+		delete(p.slots, sequence)
 	}
 	return sl.body, sl.err
 }
 
-// pump starts reads past the reader, playhead order first, until the window is covered or every slot is busy; f.mu is held.
-func (f *feed) pump() {
-	if f.life.Err() != nil {
+// pump starts reads past the reader, playhead order first, until the window is covered or every slot is busy; p.mu is held.
+func (p *prefetcher) pump() {
+	if p.life.Err() != nil {
 		return
 	}
 	var covered time.Duration
-	for next := f.reached + 1; covered < ahead && f.inFlight < parallel; next++ {
-		s, listed := f.ledger.Entry(next)
+	for next := p.reached + 1; covered < ahead && p.inFlight < parallel; next++ {
+		s, listed := p.listed(next)
 		if !listed {
 			return
 		}
 		covered += s.Duration
-		if _, held := f.slots[next]; !held {
-			f.launch(next, s)
+		if _, held := p.slots[next]; !held {
+			p.launch(next, s)
 		}
 	}
 }
 
-// launch starts reading one segment under the feed's lifetime; f.mu is held.
-func (f *feed) launch(sequence int64, s timeline.Segment) *slot {
+// launch starts reading one segment under the prefetcher's lifetime; p.mu is held.
+func (p *prefetcher) launch(sequence int64, s timeline.Segment) *slot {
 	sl := &slot{done: make(chan struct{})}
-	f.slots[sequence] = sl
-	f.inFlight++
-	f.work.Go(func() {
+	p.slots[sequence] = sl
+	p.inFlight++
+	p.work.Go(func() {
 		began := time.Now()
-		body, err := f.hedged(f.life, s)
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.inFlight--
+		body, err := p.hedged(p.life, s)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.inFlight--
 		sl.body, sl.err = body, err
 		if err == nil {
-			f.took.add(time.Since(began))
+			p.took.add(time.Since(began))
 		}
 		close(sl.done)
-		f.pump()
+		p.pump()
 	})
 	return sl
 }
 
 // hedged reads s, asking again on a fresh connection when a read runs well past recent ones or fails, and keeps the first whole answer.
-func (f *feed) hedged(ctx context.Context, s timeline.Segment) ([]byte, error) {
+func (p *prefetcher) hedged(ctx context.Context, s timeline.Segment) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type answer struct {
@@ -142,7 +173,7 @@ func (f *feed) hedged(ctx context.Context, s timeline.Segment) ([]byte, error) {
 		asked++
 		running++
 		go func() {
-			body, err := f.read(ctx, s)
+			body, err := p.read(ctx, s)
 			answers <- answer{body, err}
 		}()
 	}
@@ -153,7 +184,7 @@ func (f *feed) hedged(ctx context.Context, s timeline.Segment) ([]byte, error) {
 		}
 	}()
 	ask()
-	hedge := time.NewTimer(f.hedgeAfter())
+	hedge := time.NewTimer(p.hedgeAfter())
 	defer hedge.Stop()
 	// retry is the pause after a failure, nil while none is pending.
 	var retry <-chan time.Time
@@ -164,7 +195,7 @@ func (f *feed) hedged(ctx context.Context, s timeline.Segment) ([]byte, error) {
 			running--
 			if a.err == nil {
 				if asked > 1 {
-					slog.DebugContext(ctx, "a hedged segment read answered", "input", f.name, "uri", s.URI, "asked", asked)
+					slog.DebugContext(ctx, "a hedged segment read answered", "input", p.input, "uri", s.URI, "asked", asked)
 				}
 				return a.body, nil
 			}
@@ -185,9 +216,9 @@ func (f *feed) hedged(ctx context.Context, s timeline.Segment) ([]byte, error) {
 			}
 		case <-hedge.C:
 			if asked < attempts {
-				slog.DebugContext(ctx, "a segment read is running slow; asking again on a fresh connection", "input", f.name, "uri", s.URI, "asked", asked)
+				slog.DebugContext(ctx, "a segment read is running slow; asking again on a fresh connection", "input", p.input, "uri", s.URI, "asked", asked)
 				ask()
-				hedge.Reset(f.hedgeAfter())
+				hedge.Reset(p.hedgeAfter())
 			}
 		case <-ctx.Done():
 			return nil, context.Cause(ctx)
@@ -195,11 +226,11 @@ func (f *feed) hedged(ctx context.Context, s timeline.Segment) ([]byte, error) {
 	}
 }
 
-// hedgeAfter is twice the median of recent reads, within its floor and the feed's patience; with none yet, a default.
-func (f *feed) hedgeAfter() time.Duration {
-	f.mu.Lock()
-	median, any := f.took.median()
-	f.mu.Unlock()
+// hedgeAfter is twice the median of recent reads, within its floor and the origin's patience; with none yet, a default.
+func (p *prefetcher) hedgeAfter() time.Duration {
+	p.mu.Lock()
+	median, any := p.took.median()
+	p.mu.Unlock()
 	if !any {
 		return min(hedgeDefault, patience)
 	}

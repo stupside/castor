@@ -71,13 +71,11 @@ func played(t *testing.T, f *feed, segments int) time.Duration {
 	t.Helper()
 	began := time.Now()
 	for i := range segments {
-		f.mu.Lock()
-		s, ok := f.ledger.Entry(int64(i))
-		f.mu.Unlock()
+		s, ok := f.listed(int64(i))
 		if !ok {
 			t.Fatalf("segment %d is not listed", i)
 		}
-		b, err := f.fetched(t.Context(), int64(i), s)
+		b, err := f.prefetch.fetched(t.Context(), int64(i), s)
 		if err != nil || string(b) != s.URI {
 			t.Fatalf("segment %d = %q, %v; want its bytes", i, b, err)
 		}
@@ -161,11 +159,11 @@ func TestASegmentThatFailedAheadOfTheReaderIsReadAgainWhenAskedFor(t *testing.T)
 			t.Fatal(err)
 		}
 		s, _ := f.ledger.Entry(1)
-		f.mu.Lock()
-		f.slots[1] = &slot{done: make(chan struct{}), err: errors.New("stale failure")}
-		close(f.slots[1].done)
-		f.mu.Unlock()
-		b, err := f.fetched(t.Context(), 1, s)
+		f.prefetch.mu.Lock()
+		f.prefetch.slots[1] = &slot{done: make(chan struct{}), err: errors.New("stale failure")}
+		close(f.prefetch.slots[1].done)
+		f.prefetch.mu.Unlock()
+		b, err := f.prefetch.fetched(t.Context(), 1, s)
 		if err != nil || string(b) != uri {
 			t.Errorf("segment 1 = %q, %v; want it read again, not the earlier failure replayed", b, err)
 		}
@@ -228,7 +226,7 @@ func TestWinningHedgeJoinsTheCancelledOriginRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := origin(1, time.Second, "https://origin.example/0.ts")
 		f := testFeed(t.Context(), "primary", o, nil)
-		if _, err := f.hedged(t.Context(), o.window.Segments[0]); err != nil {
+		if _, err := f.prefetch.hedged(t.Context(), o.window.Segments[0]); err != nil {
 			t.Fatal(err)
 		}
 		o.mu.Lock()

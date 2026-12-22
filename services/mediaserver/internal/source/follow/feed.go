@@ -44,14 +44,10 @@ type feed struct {
 	initsHeld resources[timeline.Map]
 	keysHeld  resources[string]
 
-	// life bounds every read ahead of the reader; reached is the furthest segment it asked for.
-	work     sync.WaitGroup
+	// life bounds what the feed reads on its own; work is the follower running under it.
 	life     context.Context
-	reached  int64
-	slots    map[int64]*slot
-	inFlight int
-	// took is how long the last few segment reads took, which sets when a slow one is asked for again.
-	took ring
+	work     sync.WaitGroup
+	prefetch *prefetcher
 }
 
 // playlistResult is the published response. A refusal replaces the playlist;
@@ -63,17 +59,24 @@ type playlistResult struct {
 
 // newFeed follows source under name; repackage, when set, serves fMP4 as MPEG-TS.
 func newFeed(ctx context.Context, name string, reading timeline.Reading, repackage Repackage) *feed {
-	return &feed{
+	f := &feed{
 		name:      name,
 		source:    reading.Source,
 		decoder:   reading.Decoder,
 		repackage: repackage,
 		requested: make(chan struct{}, 1),
 		carriage:  make(map[timeline.Map]bool),
-		slots:     make(map[int64]*slot),
-		reached:   -1,
 		life:      ctx,
 	}
+	f.prefetch = &prefetcher{input: name, life: ctx, listed: f.listed, read: f.read, reached: -1, slots: make(map[int64]*slot)}
+	return f
+}
+
+// listed is the segment the ledger holds under sequence.
+func (f *feed) listed(sequence int64) (timeline.Segment, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ledger.Entry(sequence)
 }
 
 // refresh reads and merges one window, returning its published result before another reload can replace it.
@@ -161,10 +164,10 @@ func (f *feed) readWindow(ctx context.Context, background bool) error {
 		f.served = append([]entry{}, f.ledger.entries...)
 	}
 	merged := f.ledger.Merge(w)
-	if background && f.reached >= 0 {
-		f.pump()
-	}
 	f.mu.Unlock()
+	if background {
+		f.prefetch.extend()
+	}
 	if merged.Restarts > 0 || merged.Gaps > 0 {
 		slog.WarnContext(ctx, "the origin's timeline broke; castor marked a seam and carried on",
 			"input", f.name, "restarts", merged.Restarts, "gaps", merged.Gaps)
@@ -357,6 +360,7 @@ func (f *feed) pruneResources() {
 // wait runs after callers and request handlers have stopped launching work.
 func (f *feed) wait() {
 	f.work.Wait()
+	f.prefetch.work.Wait()
 	f.initsHeld.reads.Wait()
 	f.keysHeld.reads.Wait()
 }
