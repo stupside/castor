@@ -981,3 +981,53 @@ type makingFor struct {
 func (m makingFor) Progress() media.Progress { return m.making(time.Since(m.start)) }
 
 func (makingFor) Err() error { return nil }
+
+// aheadDevice takes a buffer more than it has played, and nothing while its viewer holds it.
+type aheadDevice struct {
+	pausingDevice
+	rate float64
+}
+
+func (d *aheadDevice) Handed() (int64, time.Time) {
+	at, _, _ := d.Position(context.Background())
+	return int64((at + 10*time.Second).Seconds() * d.rate), time.Now()
+}
+
+// A heavier rate is tried on a device that plays, so the time its viewer holds it proves nothing either way.
+func TestATrialNeitherHoldsNorFailsWhileTheViewerHoldsTheDevice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		dev := &aheadDevice{since: start, rate: 500_000}
+		w := newWeighing(start, dev, dev.rate)
+		o := Observe(Monitor{
+			Subject: "the playing cast", Phase: Playing,
+			Producer: w, Telemetry: w, Served: w, Audience: dev, Playhead: dev,
+			Switchable: true, Asked: 4_000_000,
+		})
+		if d, err := o.Next(t.Context()); d != ChangeRate || err != nil {
+			t.Fatalf("decision = %v, %v, want a heavier rate asked", d, err)
+		}
+		if err := o.Rated(t.Context(), 0, nil); err != nil {
+			t.Fatal(err)
+		}
+		watch := func(d time.Duration) {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(t.Context(), d)
+			defer cancel()
+			if decision, err := o.Next(ctx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("the watch asked for %v to %s, %v, want the trial left to run", decision, o.Target(), err)
+			}
+		}
+		watch(settle + 5*time.Second)
+		dev.hold(true)
+		watch(5 * time.Minute)
+		if !o.asked.onTrial() {
+			t.Fatalf("the rate is %s after five minutes held by the viewer, want it still on trial", o.asked.machine.State())
+		}
+		dev.hold(false)
+		watch(probeFor)
+		if !o.asked.machine.Is(rateProven) {
+			t.Errorf("the rate is %s once the device played the trial out, want it proven", o.asked.machine.State())
+		}
+	})
+}

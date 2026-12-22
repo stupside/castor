@@ -125,6 +125,13 @@ func (p *pacing) sinceChange(now time.Time) time.Duration {
 	return now.Sub(p.since)
 }
 
+// idle leaves d out of how long the rate has stood, as a device that did not play tried nothing.
+func (p *pacing) idle(d time.Duration) {
+	if !p.since.IsZero() {
+		p.since = p.since.Add(d)
+	}
+}
+
 // weighs reads a rate of zero as no bound, for comparing.
 func weighs(r media.Bitrate) media.Bitrate {
 	if r == 0 {

@@ -52,7 +52,9 @@ type tracker struct {
 	held        time.Duration
 	viewerAt    time.Time
 	viewerHolds time.Duration
-	playback    *machine.Machine[playbackState, controlEvent]
+	// heldAt is the last reading where it found the device held, zero where the device played.
+	heldAt   time.Time
+	playback *machine.Machine[playbackState, controlEvent]
 
 	reported time.Time
 }
@@ -80,6 +82,13 @@ func (r *reading) restart() {
 // read takes one reading of every port.
 func (t *tracker) read(ctx context.Context) (Vitals, error) {
 	now := time.Now()
+	if !t.heldAt.IsZero() {
+		t.asked.idle(now.Sub(t.heldAt))
+		// What a held device takes says nothing of its link.
+		t.reading.intake.Reset()
+		t.reading.laterIntake.Reset()
+		t.heldAt = time.Time{}
+	}
 	h := Vitals{subtitles: t.m.Lead != nil, holdable: t.m.Holdable && !t.playback.Is(pauseUnavailable)}
 
 	if t.m.Landed != nil {
@@ -188,6 +197,9 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 		case !h.viewerHeld && !t.viewerAt.IsZero():
 			t.viewerHolds += now.Sub(t.viewerAt)
 			t.viewerAt = time.Time{}
+		}
+		if h.paused || h.viewerHeld {
+			t.heldAt = now
 		}
 		h.held = t.held
 		if h.paused {
