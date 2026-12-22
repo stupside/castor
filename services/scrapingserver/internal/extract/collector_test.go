@@ -423,6 +423,27 @@ func TestExplicitAdsWaitForContentAndAreNotReturned(t *testing.T) {
 	})
 }
 
+func TestAnAdvertisementsMasterDoesNotEndTheSearchForContent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const content = "https://cdn.example/film/1080.m3u8"
+		c := timedCollector(t, time.Second)
+		captureWithBody(c, "https://cdn.example/ads/preroll/master.m3u8", "ad", masterDocument)
+		if c.hasMaster() {
+			t.Error("an ad's master stopped the page from being driven to its content")
+		}
+		time.AfterFunc(100*time.Millisecond, func() { captureWithBody(c, content, "film", mediaDocument) })
+		start := time.Now()
+		entries, err := c.Wait(t.Context())
+		if err != nil || !slices.Equal(urls(entries), []string{content}) {
+			t.Fatalf("collected %v, %v; want the content", urls(entries), err)
+		}
+		// The content's own window still runs, in case its master follows.
+		if took := time.Since(start); took != 150*time.Millisecond {
+			t.Errorf("collection took %v, want the content's 50ms window after it arrived", took)
+		}
+	})
+}
+
 func TestCollectorCancellationDiscardsQueuedReads(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
