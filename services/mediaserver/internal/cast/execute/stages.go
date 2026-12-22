@@ -64,22 +64,16 @@ type stageSpec struct {
 	probe   func(src *pull) media.ProbeInfo
 	encoder production.Encoder
 	pool    Encoders
-	// scope releases the reads a change of rung opens.
-	scope *teardown.Scope
 	// ladder moves the read between the source's rungs, nil where it has one.
 	ladder *ladder
 	warm   *production.Warmup
 }
 
-// releasedWith is sp opening its reads in rel.
-func (sp stageSpec) releasedWith(rel *teardown.Scope) stageSpec {
-	sp.scope = rel
-	return sp
-}
-
 // stages is a chain of encoders over one buffer, each cut in where the last stopped, served as one stream no more than lead ahead of the device.
 type stages struct {
-	ctx    context.Context
+	ctx context.Context
+	// run releases the reads the chain moves to, and the chain with them.
+	run    *teardown.Scope
 	reader *pull
 	spec   stageSpec
 	out    splice.Joiner
@@ -106,6 +100,7 @@ type stages struct {
 // startStages starts the chain at first, from where in the program it begins, writing what it makes through write.
 func startStages(
 	parent context.Context,
+	run *teardown.Scope,
 	reader *pull,
 	first *stage,
 	from time.Duration,
@@ -116,6 +111,7 @@ func startStages(
 	ctx, cancel := context.WithCancel(parent)
 	f := &stages{
 		ctx:    ctx,
+		run:    run,
 		reader: reader,
 		spec:   spec,
 		from:   from,
@@ -140,6 +136,10 @@ func startStages(
 		f.release()
 		f.err = errors.Join(teardown.Failures(ctx, packaging), f.results())
 	}()
+	run.Worker(f.stop, func() error {
+		<-f.done
+		return f.err
+	})
 	return f
 }
 
@@ -222,9 +222,8 @@ func (f *stages) advance() bool {
 	f.retired = append(f.retired, f.cur)
 	f.base += f.cur.passed
 	_ = f.cur.in.Close()
-	if left := f.cur.src; left.rung && left != f.next.src {
-		// Nothing reads the rung left again; its scope reports a removal that failed.
-		_ = left.spool.Close()
+	if left := f.cur.src; left.own != nil && left != f.next.src {
+		left.own.Retire()
 	}
 	f.out.Next(f.next.out)
 	f.cur, f.next = f.next, nil
@@ -236,7 +235,7 @@ func (f *stages) Switch(ctx context.Context, ceiling media.Bitrate) (int64, erro
 	f.switching.Lock()
 	defer f.switching.Unlock()
 	cur := f.current()
-	change, err := f.spec.begin(ctx, f.ctx, cur.src, cur.in.Offset, ceiling)
+	change, err := f.spec.begin(ctx, f.ctx, f.run, cur.src, cur.in.Offset, ceiling)
 	if err != nil {
 		return 0, err
 	}
@@ -264,6 +263,9 @@ func (f *stages) Switch(ctx context.Context, ceiling media.Bitrate) (int64, erro
 		if stopped {
 			if superseded != nil {
 				f.discard(superseded)
+				if left := superseded.src; left.own != nil && left != cur.src && left != next.src {
+					left.own.Retire()
+				}
 			}
 			change.done()
 			slog.InfoContext(ctx, "the delivery is cut to a new encoder", append([]any{

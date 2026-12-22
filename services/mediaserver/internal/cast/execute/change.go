@@ -11,6 +11,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 )
@@ -48,11 +49,11 @@ type change struct {
 
 func (c *change) moved() bool { return c.to != c.from }
 
-// begin plans the change to ceiling, on another rung of the source when the ladder says; offset is the byte of the read the delivery has passed.
-func (sp stageSpec) begin(ctx, life context.Context, from *pull, offset func() int64, ceiling media.Bitrate) (*change, error) {
+// begin plans the change to ceiling, on another rung of the source when the ladder says; offset is the byte of the read the delivery has passed, and run releases what the change starts.
+func (sp stageSpec) begin(ctx, life context.Context, run *teardown.Scope, from *pull, offset func() int64, ceiling media.Bitrate) (*change, error) {
 	if sp.ladder != nil {
 		if rung, ok := sp.ladder.choose(ceiling); ok {
-			c, err := sp.moveTo(ctx, life, from, offset, rung, ceiling)
+			c, err := sp.moveTo(ctx, life, run, from, offset, rung, ceiling)
 			if err == nil {
 				return c, nil
 			}
@@ -69,6 +70,7 @@ func (sp stageSpec) begin(ctx, life context.Context, from *pull, offset func() i
 // moveTo starts reading rung from a little before the next cut of the read being left, so that it has the keyframe to meet it at.
 func (sp stageSpec) moveTo(
 	ctx, life context.Context,
+	run *teardown.Scope,
 	from *pull,
 	offset func() int64,
 	rung source.Rendition,
@@ -86,13 +88,13 @@ func (sp stageSpec) moveTo(
 		return nil, fmt.Errorf("finding a keyframe to cut at: %w", err)
 	}
 	first, _ := from.index.First()
-	to, err := sp.ladder.open(ctx, sp.scope, rung, max(0, from.begins+cut.PTS-first-lookback), from)
+	to, err := sp.ladder.open(ctx, run, rung, max(0, from.begins+cut.PTS-first-lookback), from)
 	if err != nil {
 		return nil, err
 	}
 	c, err := sp.arrive(ctx, life, from, to, rung, ceiling)
 	if err != nil {
-		to.stop()
+		to.own.Retire()
 		return nil, err
 	}
 	return c, nil
@@ -178,6 +180,6 @@ func (c *change) done() {
 // abandon drops what a change started that was not cut in.
 func (c *change) abandon() {
 	if c.moved() {
-		c.to.stop()
+		c.to.own.Retire()
 	}
 }

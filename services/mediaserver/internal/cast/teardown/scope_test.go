@@ -109,11 +109,11 @@ func TestShutdownJoinsWorkersRegisteredByAnOutstandingRequest(t *testing.T) {
 func TestRetiredSeeksJoinBeforeStorageRelease(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		attempt := teardown.NewScope(t.Context())
-		previous := teardown.NewScope(t.Context())
+		previous := attempt.Child()
 		failed := errors.New("seek cleanup failed")
 		unblock := make(chan struct{})
 		previous.Push(func() error { <-unblock; return failed })
-		attempt.Retire(previous)
+		previous.Retire()
 		released := false
 		attempt.Push(func() error { released = true; return nil })
 		done := make(chan error, 1)
@@ -127,4 +127,34 @@ func TestRetiredSeeksJoinBeforeStorageRelease(t *testing.T) {
 			t.Fatalf("released=%v err=%v", released, err)
 		}
 	})
+}
+
+func TestAChildIsStoppedAndReleasedWithItsParentUnlessItWasBefore(t *testing.T) {
+	attempt := teardown.NewScope(t.Context())
+	var order []string
+	attempt.Push(func() error { order = append(order, "attempt"); return nil })
+	failed := errors.New("read failed to close")
+	open := func(name string, err error) *teardown.Scope {
+		child := attempt.Child()
+		child.Worker(func() { order = append(order, "stop "+name) }, func() error { return nil })
+		child.Push(func() error { order = append(order, name); return err })
+		return child
+	}
+	seek, read := open("seek", nil), open("read", failed)
+	if err := seek.Release(); err != nil {
+		t.Fatal(err)
+	}
+	attempt.Signal()
+	if err := attempt.Release(); !errors.Is(err, failed) {
+		t.Errorf("release = %v, want the child's failure", err)
+	}
+	if want := []string{"stop seek", "seek", "stop read", "read", "attempt"}; !slices.Equal(order, want) {
+		t.Errorf("released %v, want %v", order, want)
+	}
+	read.Retire()
+	started := false
+	attempt.Child().Worker(func() { started = true }, func() error { return nil })
+	if !started {
+		t.Error("a child opened during shutdown was not told to stop")
+	}
 }

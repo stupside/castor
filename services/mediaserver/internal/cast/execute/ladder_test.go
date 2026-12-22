@@ -315,8 +315,13 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 		}
 	}
 	light := filepath.Join(p.local().rate.(*adjustable).spec.ladder.work, "spool-rung-1"+encoding.SpoolFormat.Extension)
-	if _, err := os.Stat(light); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the buffer of the rung left behind: %v, want it removed while the cast plays", err)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(light); errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the buffer of the rung left behind is still on disk while the cast plays")
+		}
 	}
 	served = served[:len(served)/packet*packet]
 	file := filepath.Join(t.TempDir(), "served.ts")
@@ -356,15 +361,16 @@ func (failingResolver) Resolve(context.Context, *source.Stream, source.Rendition
 	return source.Resolution{}, errors.New("origin unreachable now")
 }
 
-// A move to another rung still waiting stands when the rate made is asked again, since the read it leaves has stopped.
-func TestAMoveToAnotherRungStillWaitingStands(t *testing.T) {
+// movingToALighterRung is a cast whose move to the lighter rung waits for the device to reach the cut.
+func movingToALighterRung(t *testing.T) (context.Context, *adjustable, *stages) {
+	t.Helper()
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
 	ladder := serveLadder(t, ffmpegPath)
 	c := realCast(&fakeDevice{caps: ac3Only()}, ffmpegPath, ffprobePath)
 	c.Resolver = ladder
 	program := ladder.programs[ladder.hi.URL.String()]
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
-	defer cancel()
+	t.Cleanup(cancel)
 	s := testPreparation(ctx, c, recovery.Attempt{
 		Try: 1, Program: program, Fetch: ladderPlan(program),
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
@@ -380,21 +386,49 @@ func TestAMoveToAnotherRungStillWaitingStands(t *testing.T) {
 	if _, err := chain.Switch(ctx, 1_200_000); err != nil {
 		t.Fatalf("switching to the lighter rung: %v", err)
 	}
-	chain.mu.Lock()
-	waiting := chain.next
-	chain.mu.Unlock()
-	if waiting == nil || waiting.src == chain.current().src {
+	if waiting := chain.waiting(); waiting == nil || waiting.src == chain.current().src {
 		t.Fatal("no move to another rung is waiting for the device")
 	}
+	return ctx, a, chain
+}
+
+func (f *stages) waiting() *stage {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.next
+}
+
+// A move to another rung still waiting stands when the rate made is asked again, since the read it leaves has stopped.
+func TestAMoveToAnotherRungStillWaitingStands(t *testing.T) {
+	ctx, a, chain := movingToALighterRung(t)
+	waiting := chain.waiting()
 	// The heavy rung cannot be read again, so the ask is planned on the read the move left.
 	a.spec.ladder.resolver = failingResolver{}
 	if _, err := chain.Switch(ctx, a.Ceiling()); err != nil {
 		t.Fatalf("asking for the rate made: %v", err)
 	}
-	chain.mu.Lock()
-	pending := chain.next
-	chain.mu.Unlock()
-	if pending != waiting {
+	if chain.waiting() != waiting {
 		t.Error("the waiting move was withdrawn, leaving the delivery to end on the read it stopped")
+	}
+}
+
+func TestAMoveThatIsReplacedBeforeItIsMadeFreesTheRungItRead(t *testing.T) {
+	ctx, _, chain := movingToALighterRung(t)
+	replaced := chain.waiting().src
+	if _, err := chain.Switch(ctx, 0); err != nil {
+		t.Fatalf("switching back to the heavy rung: %v", err)
+	}
+	select {
+	case <-replaced.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the rung nothing plays is still being read")
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(replaced.spool.Path()); errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the buffer of the rung nothing plays is still on disk")
+		}
 	}
 }

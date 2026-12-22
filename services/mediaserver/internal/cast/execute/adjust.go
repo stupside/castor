@@ -23,7 +23,7 @@ import (
 // adjustable is a delivery whose rate and position change while the device plays it: the read's buffer as it is, or encoders over it.
 type adjustable struct {
 	reads *sourceReads
-	// attempt outlives every seek, and releases what the last one started.
+	// attempt outlives every seek.
 	attempt  *teardown.Scope
 	spec     stageSpec
 	dir      string
@@ -67,17 +67,11 @@ func newAdjustable(
 ) *adjustable {
 	a := &adjustable{
 		reads: s.sourceReads, attempt: s.scope, spec: spec, dir: dir, stream: stream, audience: audience, reader: reader,
-		sought: make(chan struct{}, 1), ceiling: s.MaxBitrate, run: teardown.NewScope(s.ctx),
+		sought: make(chan struct{}, 1), ceiling: s.MaxBitrate, run: s.scope.Child(),
 	}
 	// The attempt joins the read and reports how it ended; a seek only waits for it before its buffer goes.
 	a.run.Worker(nil, func() error { <-reader.done; return nil })
 	a.run.Push(reader.spool.Close)
-	s.scope.Push(func() error {
-		a.mu.Lock()
-		run := a.run
-		a.mu.Unlock()
-		return run.Release()
-	})
 	return a
 }
 
@@ -169,7 +163,7 @@ func (a *adjustable) begin(ctx context.Context, ceiling media.Bitrate) (int64, e
 	}
 	read := a.reader.tail()
 	handed := func() int64 { n, _ := a.audience.Handed(); return n }
-	change, err := a.spec.releasedWith(a.scope()).begin(ctx, a.reads.ctx, read, handed, ceiling)
+	change, err := a.spec.begin(ctx, a.reads.ctx, a.scope(), read, handed, ceiling)
 	if err != nil {
 		return 0, err
 	}
@@ -229,7 +223,7 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 			return err
 		}
 	}
-	run := teardown.NewScope(a.reads.ctx)
+	run := a.attempt.Child()
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, run.Release())
@@ -278,7 +272,7 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 	left := a.run
 	a.run = run
 	a.mu.Unlock()
-	a.attempt.Retire(left)
+	left.Retire()
 	select {
 	case a.sought <- struct{}{}:
 	default:
@@ -344,10 +338,5 @@ func (a *adjustable) startIn(rel *teardown.Scope, first *stage, out *storage.Spo
 }
 
 func (a *adjustable) startChain(rel *teardown.Scope, first *stage, from time.Duration, handed func() int64, write func(context.Context, io.Reader) error) *stages {
-	chain := startStages(a.reads.ctx, a.reader, first, from, handed, a.spec.releasedWith(rel), write)
-	rel.Worker(chain.stop, func() error {
-		<-chain.Done()
-		return chain.Err()
-	})
-	return chain
+	return startStages(a.reads.ctx, rel, a.reader, first, from, handed, a.spec, write)
 }

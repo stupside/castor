@@ -2,6 +2,7 @@ package execute
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sync"
@@ -74,8 +75,8 @@ func (l *ladder) arrived(rung source.Rendition) {
 	l.mu.Unlock()
 }
 
-// open starts reading rung from the program time at, on the clock of the read it takes over from, released with rel.
-func (l *ladder) open(ctx context.Context, rel *teardown.Scope, rung source.Rendition, at time.Duration, from *pull) (*pull, error) {
+// open starts reading rung from the program time at, on the clock of the read it takes over from, in a scope of its own within run.
+func (l *ladder) open(ctx context.Context, run *teardown.Scope, rung source.Rendition, at time.Duration, from *pull) (*pull, error) {
 	resolved, err := l.resolver.Resolve(ctx, l.stream, rung, 0)
 	if err != nil {
 		return nil, fmt.Errorf("reading the rung: %w", err)
@@ -84,11 +85,12 @@ func (l *ladder) open(ctx context.Context, rel *teardown.Scope, rung source.Rend
 	l.opened++
 	path := filepath.Join(l.work, fmt.Sprintf("spool-rung-%d%s", l.opened, encoding.SpoolFormat.Extension))
 	l.mu.Unlock()
-	read, err := l.reads.at(ctx, rel, resolved.Program, at, from, path, nil)
+	own := run.Child()
+	read, err := l.reads.at(ctx, own, resolved.Program, at, from, path, nil)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, own.Release())
 	}
-	read.rung = true
+	read.own = own
 	return read, nil
 }
 

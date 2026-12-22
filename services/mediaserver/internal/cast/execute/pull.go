@@ -38,8 +38,8 @@ type pull struct {
 	proc  *ffmpeg.Process
 
 	stop func()
-	// rung is a read of another rung, whose buffer only encoders read; any other may be served as it is.
-	rung bool
+	// own releases this read alone, once no encoder is left on it; nil for one whose buffer may be served as it is, released with the delivery.
+	own *teardown.Scope
 	// begins is where in the program the read started.
 	begins time.Duration
 	// continuedBy is the read that took this one's place, which is then what is said of the read.
