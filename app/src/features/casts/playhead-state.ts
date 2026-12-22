@@ -13,9 +13,11 @@ export function elapsedAfter(
   };
 }
 
-// livePosition is where the device plays now: its last report and the time played since, paused or not.
+// livePosition is where the device plays now, in whole milliseconds as a seek takes it: its last report and the time played since.
 export function livePosition(elapsed: Elapsed, position: number): number {
-  return elapsed.from === position ? position + elapsed.ms : position;
+  return elapsed.from === position
+    ? position + Math.round(elapsed.ms)
+    : position;
 }
 
 // A seek asked of the device: which request, where to, its last report before, and whether that request was answered.
