@@ -312,8 +312,8 @@ type movingWindow struct {
 	last atomic.Int64
 }
 
-func (w *movingWindow) Window(context.Context) (timeline.Window, error) {
-	return listed("track", 0, w.last.Load()), nil
+func (w *movingWindow) Window(ctx context.Context) (timeline.Window, error) {
+	return listed("track", 0, w.last.Load()), ctx.Err()
 }
 
 func TestLiveTracksOpenOnTheSamePublication(t *testing.T) {
@@ -350,6 +350,34 @@ func TestLiveTracksOpenOnTheSamePublication(t *testing.T) {
 	_, sound = fetch(t, s.URL("audio").String())
 	if strings.Count(picture, "#EXTINF") != 6 || strings.Count(sound, "#EXTINF") != 6 {
 		t.Errorf("production windows differ: video %q audio %q", picture, sound)
+	}
+}
+
+func TestACancelledOpeningKeepsTheOtherTracksSnapshot(t *testing.T) {
+	video, audio := new(movingWindow), new(movingWindow)
+	video.last.Store(3)
+	audio.last.Store(3)
+	v := testFeed(t.Context(), "video", video, nil)
+	a := testFeed(t.Context(), "audio", audio, nil)
+	for _, f := range []*feed{v, a} {
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := serve(v, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	video.last.Store(4)
+	audio.last.Store(4)
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _ = v.requestedWindow(gone)
+	_, sound := fetch(t, s.URL("audio").String())
+	if strings.Count(sound, "#EXTINF") != 5 {
+		t.Errorf("the sound opened on a stale window after the video's reader left: %q", sound)
 	}
 }
 

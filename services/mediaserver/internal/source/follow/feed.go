@@ -263,6 +263,8 @@ func (f *feed) view(s timeline.Segment, sequence int64) timeline.Segment {
 // common snapshot for each round so probing one track cannot advance
 // the others to a different live edge.
 type publicationGroup struct {
+	// life bounds a round's reads: a request that goes away must not cost the other tracks their snapshot.
+	life    context.Context
 	mu      sync.Mutex
 	tracks  []*feed
 	pending map[*feed]bool
@@ -286,7 +288,7 @@ func (f *feed) requestedWindow(ctx context.Context) (playlistResult, error) {
 			g.pending[track] = true
 			reads.Go(func() {
 				// refresh stores the render or refusal for each reader.
-				_, _ = track.refresh(ctx)
+				_, _ = track.refresh(g.life)
 			})
 		}
 		reads.Wait()
