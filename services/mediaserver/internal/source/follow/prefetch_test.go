@@ -134,6 +134,50 @@ func TestReadingAheadStopsAtTheWindow(t *testing.T) {
 	})
 }
 
+func TestReadingAheadIsBoundedWhereNoDurationIsDeclared(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := origin(400, 100*time.Millisecond)
+		for i := range o.window.Segments {
+			o.window.Segments[i].Duration = 0
+		}
+		f := testFeed(t.Context(), "primary", o, nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		played(t, f, 1)
+		f.prefetch.work.Wait()
+		if read := len(o.asked); read != 1+farthest {
+			t.Errorf("read %d of 400 segments for a reader at the first, want it and the %d after", read, farthest)
+		}
+	})
+}
+
+func TestReadingAheadStopsOnceEnoughBytesAreHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := origin(8, time.Second)
+		f := testFeed(t.Context(), "primary", o, nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		f.prefetch.read = func(ctx context.Context, s timeline.Segment) ([]byte, error) {
+			body, err := o.Read(ctx, s.URI, s.Range)
+			if err == nil {
+				err = body.Close()
+			}
+			return make([]byte, heldLimit/parallel), err
+		}
+		first, _ := f.listed(0)
+		if _, err := f.prefetch.fetched(t.Context(), 0, first); err != nil {
+			t.Fatal(err)
+		}
+		f.prefetch.work.Wait()
+		// Reads already under way when the limit is reached still finish.
+		if read := len(o.asked); read >= 8 {
+			t.Errorf("read all %d segments, want reading ahead to stop at %d bytes held", read, heldLimit)
+		}
+	})
+}
+
 // flaky fails the first read of each uri it is told to, then serves it.
 type flaky struct {
 	*throttled

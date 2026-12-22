@@ -3,6 +3,7 @@ package hls
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -62,7 +63,11 @@ func scanMedia(body string, base *url.URL) (listing, error) {
 			if err != nil {
 				return listing{}, fmt.Errorf("reading %s: %w", line, err)
 			}
-			pending.Duration = seconds(d)
+			if math.IsNaN(d) || d >= math.MaxInt64/float64(time.Second) {
+				return listing{}, fmt.Errorf("reading %s: not a duration", line)
+			}
+			// Some packagers write -1 for a duration they do not know.
+			pending.Duration = seconds(max(d, 0))
 		case tag == timeline.TagByteRange:
 			span, ok := byteRange(value)
 			if !ok {

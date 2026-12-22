@@ -17,6 +17,10 @@ const (
 	// ahead is how much media past the reader's last request is read before it is asked for.
 	ahead = 30 * time.Second
 
+	// farthest and heldLimit bound reading ahead where an origin declares no duration, or segments far larger than their duration.
+	farthest  = 64
+	heldLimit = segmentLimit
+
 	// attempts is how many requests one segment may have in flight, the first and its hedges.
 	attempts = 3
 
@@ -120,13 +124,20 @@ func (p *prefetcher) fetched(ctx context.Context, sequence int64, s timeline.Seg
 	return sl.body, sl.err
 }
 
-// pump starts reads past the reader, playhead order first, until the window is covered or every slot is busy; p.mu is held.
+// pump starts reads past the reader, playhead order first, until the window is covered, enough is held or every slot is busy; p.mu is held.
 func (p *prefetcher) pump() {
 	if p.life.Err() != nil {
 		return
 	}
+	held := 0
+	for _, sl := range p.slots {
+		held += len(sl.body)
+	}
+	if held >= heldLimit {
+		return
+	}
 	var covered time.Duration
-	for next := p.reached + 1; covered < ahead && p.inFlight < parallel; next++ {
+	for next := p.reached + 1; covered < ahead && next <= p.reached+farthest && p.inFlight < parallel; next++ {
 		s, listed := p.listed(next)
 		if !listed {
 			return

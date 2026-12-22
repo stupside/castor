@@ -84,3 +84,15 @@ func TestSpacesAroundADurationAreRead(t *testing.T) {
 		t.Errorf("read %+v, want segments of 6s and 4.5s", got.segments)
 	}
 }
+
+func TestADurationThatIsNotATimeIsRefused(t *testing.T) {
+	for _, duration := range []string{"NaN", "Inf", "1e30"} {
+		if _, err := scanMedia("#EXTM3U\n#EXTINF:"+duration+",\na.ts\n", &url.URL{}); err == nil {
+			t.Errorf("read a segment of duration %s", duration)
+		}
+	}
+	got, err := scanMedia("#EXTM3U\n#EXTINF:-1,\na.ts\n", &url.URL{})
+	if err != nil || got.segments[0].Duration != 0 {
+		t.Errorf("an unknown duration of -1 read as %+v, %v; want none", got.segments, err)
+	}
+}
