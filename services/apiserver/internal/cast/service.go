@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -69,6 +70,7 @@ type Service struct {
 	defaults *mediav1.PlaybackSettings
 	devices  Devices
 	casts    *registry.Registry[*cast]
+	accepted atomic.Int64
 }
 
 // New casts on devices through media, every cast asking defaults unless its request says otherwise.
@@ -109,6 +111,7 @@ func (s *Service) Cast(ctx context.Context, req *castorv1.CastRequest) (*castorv
 	id := castid.New()
 	run, stop := context.WithCancelCause(castid.With(telemetry.WithTrace(s.ctx, ctx), id))
 	c := newCast(id, target.Public(), req, stop)
+	c.order = s.accepted.Add(1)
 	if err := s.casts.Add(c.id, c, c.done); err != nil {
 		stop(nil)
 		if errors.Is(err, registry.ErrCapacity) {
@@ -248,7 +251,7 @@ func (s *Service) ListCasts(context.Context, *castorv1.ListCastsRequest) (*casto
 			playing = append(playing, c)
 		}
 	}
-	slices.SortFunc(playing, func(a, b *cast) int { return cmp.Or(a.started.Compare(b.started), cmp.Compare(a.id, b.id)) })
+	slices.SortFunc(playing, func(a, b *cast) int { return cmp.Compare(a.order, b.order) })
 	listed := make([]*castorv1.Cast, len(playing))
 	for i, c := range playing {
 		v, _ := c.now.Load()

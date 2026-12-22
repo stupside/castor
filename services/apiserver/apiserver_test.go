@@ -1428,6 +1428,30 @@ func TestLostWatchStopsRemoteCastBeforeReleasingDevice(t *testing.T) {
 	}
 }
 
+func TestTheNewestOfTwoReplacementsKeepsTheDevice(t *testing.T) {
+	// Which replacement reaches the device first is the scheduler's choice.
+	for range 20 {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFamily()
+			c := serve(t, setup{media: newMedia(true), family: f})
+			first := cast(t, c, streamOf("https://cdn.example/first"))
+			<-f.played
+			older := cast(t, c, streamOf("https://cdn.example/older"))
+			newest := cast(t, c, streamOf("https://cdn.example/newest"))
+			for _, id := range []string{first, older} {
+				if w := watch(t, c, id); w.ended.GetStopped() == nil {
+					t.Errorf("a replaced cast ended %v, want stopped", w.ended)
+				}
+			}
+			synctest.Wait()
+			listed, err := c.casts.ListCasts(t.Context(), &castorv1.ListCastsRequest{})
+			if err != nil || len(listed.GetCasts()) != 1 || listed.GetCasts()[0].GetId() != newest {
+				t.Errorf("casting %v (%v), want only the newest cast %s", listed.GetCasts(), err, newest)
+			}
+		})
+	}
+}
+
 func TestReplacementWaitsForOldSessionAndIgnoresStaleStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f, m := newFamily(), newMedia(true)
