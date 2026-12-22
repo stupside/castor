@@ -58,7 +58,7 @@ func scanMedia(body string, base *url.URL) (listing, error) {
 			}
 		case tag == timeline.TagInf:
 			duration, _, _ := strings.Cut(value, ",")
-			d, err := strconv.ParseFloat(duration, 64)
+			d, err := strconv.ParseFloat(strings.TrimSpace(duration), 64)
 			if err != nil {
 				return listing{}, fmt.Errorf("reading %s: %w", line, err)
 			}

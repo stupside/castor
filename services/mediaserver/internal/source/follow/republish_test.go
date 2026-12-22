@@ -20,25 +20,16 @@ import (
 )
 
 // shape is a format whose inputs follow a timeline, or are read directly when it is nil.
-type shape struct {
-	timeline       timeline.Source
-	contentType    string
-	directFallback bool
-}
+type shape struct{ timeline timeline.Source }
 
-func (s shape) Identity() source.Identity {
-	if s.contentType != "" {
-		return source.Identity{ContentType: s.contentType}
-	}
-	return source.Identity{ContentType: media.HLS}
-}
+func (shape) Identity() source.Identity { return source.Identity{ContentType: media.HLS} }
 
 func (shape) Recognize(string) bool { return false }
 
 func (shape) InputArgs(int) []string { return nil }
 
 func (s shape) Timeline(source.Client, media.Input, media.TrackKind) timeline.Reading {
-	return timeline.Reading{Source: s.timeline, Decoder: timeline.IdentityDecoder{}, DirectFallback: s.directFallback}
+	return timeline.Reading{Source: s.timeline, Decoder: timeline.IdentityDecoder{}}
 }
 
 func (shape) Resolve(context.Context, source.Env, source.Subject) (source.Resolution, error) {
@@ -70,23 +61,6 @@ func TestAnHLSPlaylistCastorCannotFollowIsNotReadDirectly(t *testing.T) {
 	}
 	if _, _, err := New(&sourcetest.Document{}, source.Formats{shape{timeline: refused}}, nil).Republish(t.Context(), program); err == nil {
 		t.Fatal("unreadable HLS playlist fell back to direct FFmpeg access")
-	}
-}
-
-func TestAFormatThatPermitsDirectFallbackUsesIt(t *testing.T) {
-	refused := &scripted{replies: []reply{{err: &timeline.Failure{Status: http.StatusForbidden, Err: errors.New("expired")}}}}
-	program, err := source.ProgramFor(&source.Stream{URL: sourcetest.URL(t, "https://cdn.example/live/index.mpd"), ContentType: media.DASH})
-	if err != nil {
-		t.Fatal(err)
-	}
-	followed, stop, err := New(&sourcetest.Document{}, source.Formats{shape{timeline: refused, contentType: media.DASH, directFallback: true}}, nil).Republish(t.Context(), program)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stop()
-	input, _ := followed.PrimaryInput()
-	if got := input.URL.String(); got != "https://cdn.example/live/index.mpd" {
-		t.Errorf("unreadable timeline reads %s, want the origin's own", got)
 	}
 }
 

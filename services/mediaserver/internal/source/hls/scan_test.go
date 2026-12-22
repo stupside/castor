@@ -73,3 +73,14 @@ func TestAStartWithoutAnOffsetIsSkippedAndABrokenByteRangeIsRefused(t *testing.T
 		t.Error("read a byte range that is not a number")
 	}
 }
+
+func TestSpacesAroundADurationAreRead(t *testing.T) {
+	base, _ := url.Parse("https://cdn.example/v/index.m3u8")
+	got, err := scanMedia("#EXTM3U\n#EXTINF: 6.0,\na.ts\n#EXTINF:4.5 ,title\nb.ts\n", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.segments) != 2 || got.segments[0].Duration != 6*time.Second || got.segments[1].Duration != 4500*time.Millisecond {
+		t.Errorf("read %+v, want segments of 6s and 4.5s", got.segments)
+	}
+}

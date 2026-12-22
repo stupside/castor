@@ -83,12 +83,10 @@ type Decoder interface {
 }
 
 // Reading is a format's contract with the shared timeline relay. A followed
-// source needs a decoder. DirectFallback explicitly permits FFmpeg to read the
-// origin URL if Castor cannot open the first window.
+// source needs a decoder.
 type Reading struct {
-	Source         Source
-	Decoder        Decoder
-	DirectFallback bool
+	Source  Source
+	Decoder Decoder
 }
 
 // IdentityDecoder passes resources through when a format has no resource envelope.
