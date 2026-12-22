@@ -242,6 +242,29 @@ func TestAnOriginThatGoesQuietMidReadIsGivenUpOn(t *testing.T) {
 	})
 }
 
+func TestASegmentTooLargeToRelayIsAskedForOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := testFeed(t.Context(), "primary", origin(1, 0), nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		asked := 0
+		f.prefetch.read = func(context.Context, timeline.Segment) ([]byte, error) {
+			asked++
+			return nil, fmt.Errorf("%w: a film", errTooLarge)
+		}
+		s, _ := f.listed(0)
+		for range 2 {
+			if _, err := f.prefetch.fetched(t.Context(), 0, s); !errors.Is(err, errTooLarge) {
+				t.Errorf("fetched = %v, want the size refused", err)
+			}
+		}
+		if asked != 1 {
+			t.Errorf("asked the origin %d times for a segment too large to relay, want once", asked)
+		}
+	})
+}
+
 func TestAResourceLargerThanItsLimitIsRefused(t *testing.T) {
 	body := strings.Repeat("x", 100)
 	f := testFeed(t.Context(), "primary", readerSource{strings.NewReader(body)}, nil)

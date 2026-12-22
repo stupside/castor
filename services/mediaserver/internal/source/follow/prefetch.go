@@ -2,6 +2,7 @@ package follow
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -63,6 +64,9 @@ type slot struct {
 	err  error
 }
 
+// failed is a read worth asking for again.
+func (s *slot) failed() bool { return s.err != nil && !errors.Is(s.err, errTooLarge) }
+
 // prefetcher reads segments ahead of the reader, several at once, each asked for again when it runs slow.
 type prefetcher struct {
 	// input names the feed in logs.
@@ -98,7 +102,7 @@ func (p *prefetcher) fetched(ctx context.Context, sequence int64, s timeline.Seg
 	p.mu.Lock()
 	p.reached = max(p.reached, sequence)
 	sl, ok := p.slots[sequence]
-	if !ok || sl.err != nil {
+	if !ok || sl.failed() {
 		// The reader is waiting on it, so it does not wait for a free slot; a read ahead that failed is asked for afresh.
 		sl = p.launch(sequence, s)
 	}
@@ -118,7 +122,7 @@ func (p *prefetcher) fetched(ctx context.Context, sequence int64, s timeline.Seg
 			delete(p.slots, held)
 		}
 	}
-	if sl.err != nil && p.slots[sequence] == sl {
+	if sl.failed() && p.slots[sequence] == sl {
 		delete(p.slots, sequence)
 	}
 	return sl.body, sl.err
@@ -212,7 +216,7 @@ func (p *prefetcher) hedged(ctx context.Context, s timeline.Segment) ([]byte, er
 			}
 			failure = a.err
 			// The origin's final no is the same on every connection.
-			if refusal(a.err) != 0 || ctx.Err() != nil {
+			if refusal(a.err) != 0 || errors.Is(a.err, errTooLarge) || ctx.Err() != nil {
 				return nil, a.err
 			}
 			if asked < attempts {

@@ -19,7 +19,12 @@ const (
 	segmentLimit = 256 << 20
 )
 
-var errIdle = errors.New("the origin sent nothing for too long")
+var (
+	errIdle = errors.New("the origin sent nothing for too long")
+
+	// errTooLarge is final: asking again downloads as much to refuse it again.
+	errTooLarge = errors.New("the resource is too large to relay")
+)
 
 // read fetches a segment whole, then decrypts and unwraps its media payload.
 func (f *feed) read(ctx context.Context, s timeline.Segment) ([]byte, error) {
@@ -73,7 +78,7 @@ func (f *feed) pull(ctx context.Context, uri string, r timeline.Range, limit int
 		n, err := body.Read(chunk)
 		quiet.Reset(patience)
 		if out = append(out, chunk[:n]...); len(out) > limit {
-			return nil, fmt.Errorf("larger than %d bytes", limit)
+			return nil, fmt.Errorf("%w: more than %d bytes", errTooLarge, limit)
 		}
 		switch {
 		case err == io.EOF:
