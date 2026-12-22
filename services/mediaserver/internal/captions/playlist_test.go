@@ -51,7 +51,7 @@ func TestACaptionPlaylistIsReadAsAnyMediaPlaylist(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := FetchAt(t.Context(), &sourcetest.Documents{ByPath: documents}, source.Caption{URL: sourcetest.URL(t, "https://origin.example/en.m3u8")}, nil, nil)
+			got, err := fetch(t.Context(), &sourcetest.Documents{ByPath: documents}, source.Caption{URL: sourcetest.URL(t, "https://origin.example/en.m3u8")}, nil)
 			if err != nil || strings.Count(got, "one") != 1 || strings.Count(got, "two") != 1 {
 				t.Errorf("captions = %q, %v; want both segments' cues", got, err)
 			}
@@ -86,7 +86,7 @@ func TestAFilmsCaptionSegmentsArriveBeforeTheDeadline(t *testing.T) {
 		}
 		track["/en.m3u8"] = playlist.String() + "#EXT-X-ENDLIST\n"
 		client := distant{track, 50 * time.Millisecond}
-		got, err := FetchAt(t.Context(), client, source.Caption{URL: sourcetest.URL(t, "https://origin.example/en.m3u8")}, nil, nil)
+		got, err := fetch(t.Context(), client, source.Caption{URL: sourcetest.URL(t, "https://origin.example/en.m3u8")}, nil)
 		if err != nil || strings.Count(got, "-->") != segments {
 			t.Fatalf("read %d cues, %v; want all %d", strings.Count(got, "-->"), err, segments)
 		}

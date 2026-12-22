@@ -59,20 +59,16 @@ func (s *preparation) fetchCaption() *fetchedCaption {
 		slog.InfoContext(s.ctx, "the source publishes no caption in the language asked", "published", len(published))
 		return nil
 	}
-	primary, _ := s.attempt.Program.PrimaryInput()
 	var origin *time.Duration
 	if measured, ok := s.attempt.Program.Measurement(); ok && measured.StartKnown {
 		origin = &measured.Start
 	}
-	for _, pick := range matches {
-		vtt, err := captions.FetchAt(s.ctx, want.Client, pick, primary.Headers, origin)
-		if err != nil {
-			slog.WarnContext(s.ctx, "source caption unavailable, trying the next track", "language", pick.Language, "error", err)
-			continue
-		}
-		return &fetchedCaption{language: pick.Language, name: pick.Name, format: format, vtt: vtt}
+	// Fetch has logged why each track failed.
+	pick, vtt, err := captions.Fetch(s.ctx, want.Client, matches, origin)
+	if err != nil {
+		return nil
 	}
-	return nil
+	return &fetchedCaption{language: pick.Language, name: pick.Name, format: format, vtt: vtt}
 }
 
 // playbackCapabilities keeps sidecar support attached to the codec/transport

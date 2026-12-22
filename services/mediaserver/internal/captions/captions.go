@@ -54,7 +54,7 @@ func Fetch(ctx context.Context, client source.Client, tracks []source.Caption, o
 	defer cancel()
 	var failures error
 	for _, track := range tracks {
-		vtt, err := FetchAt(ctx, client, track, nil, origin)
+		vtt, err := fetch(ctx, client, track, origin)
 		if err == nil {
 			return track, vtt, nil
 		}
@@ -67,9 +67,9 @@ func Fetch(ctx context.Context, client source.Client, tracks []source.Caption, o
 	return source.Caption{}, "", failures
 }
 
-// FetchAt normalizes mapped captions against the first timestamp of the video.
+// fetch normalizes mapped captions against the first timestamp of the video.
 // A nil origin means no shared clock has been established.
-func FetchAt(ctx context.Context, client source.Client, c source.Caption, _ http.Header, origin *time.Duration) (string, error) {
+func fetch(ctx context.Context, client source.Client, c source.Caption, origin *time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, trackDeadline)
 	defer cancel()
 	if c.URL == nil {

@@ -78,7 +78,7 @@ func TestFetchJoinsAPlaylistsSegments(t *testing.T) {
 		"/subs/seg0.vtt": "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\none\n",
 		"/subs/seg1.vtt": "WEBVTT\n\n00:00:07.000 --> 00:00:08.000\ntwo\n",
 	}
-	got, err := FetchAt(t.Context(), client, source.Caption{URL: &url.URL{Scheme: "http", Host: "h", Path: "/subs/en.m3u8"}}, nil, nil)
+	got, err := fetch(t.Context(), client, source.Caption{URL: &url.URL{Scheme: "http", Host: "h", Path: "/subs/en.m3u8"}}, nil)
 	if err != nil || !strings.Contains(got, "one") || !strings.Contains(got, "two") {
 		t.Errorf("Fetch = %q, %v", got, err)
 	}
