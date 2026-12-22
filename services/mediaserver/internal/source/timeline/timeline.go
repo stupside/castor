@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -52,6 +53,8 @@ type Place struct {
 
 // Window is what the origin lists now.
 type Window struct {
+	// From is where the manifest arrived from, after any redirect.
+	From     *url.URL
 	Segments []Segment
 	// Closed is an origin that will publish nothing more.
 	Closed bool

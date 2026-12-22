@@ -83,7 +83,7 @@ func (f *follower) Window(ctx context.Context) (timeline.Window, error) {
 		return source.ReadDocument(body)
 	}
 	budget := newExpansionBudget(ctx)
-	var w timeline.Window
+	w := timeline.Window{From: from}
 	for _, p := range periods {
 		o, offers := f.want.in(p.Period)
 		if !offers {

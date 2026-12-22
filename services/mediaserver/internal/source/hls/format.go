@@ -71,5 +71,5 @@ func (f follower) Window(ctx context.Context) (timeline.Window, error) {
 	if err != nil {
 		return timeline.Window{}, err
 	}
-	return timeline.Window{Segments: listed.segments, Closed: listed.closed, Start: listed.start}, nil
+	return timeline.Window{From: from, Segments: listed.segments, Closed: listed.closed, Start: listed.start}, nil
 }
