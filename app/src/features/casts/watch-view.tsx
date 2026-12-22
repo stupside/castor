@@ -1,7 +1,7 @@
 "use client";
 
 import { durationMs } from "@bufbuild/protobuf/wkt";
-import { createClient } from "@connectrpc/connect";
+import { ConnectError, createClient } from "@connectrpc/connect";
 import * as stylex from "@stylexjs/stylex";
 import {
   useEffect,
@@ -73,6 +73,8 @@ const endings = {
   failed: { label: "Failed", tone: "danger", live: false },
 } as const satisfies Record<NonNullable<Result>, ReturnType<typeof stateBadge>>;
 
+const gone = { label: "Gone", tone: "neutral", live: false } as const;
+
 const disconnected = {
   label: "Disconnected",
   tone: "danger",
@@ -107,7 +109,11 @@ export function WatchView({
         }
       } catch (e) {
         if (!abort.signal.aborted) {
-          dispatch({ type: "lost", error: describe(e) });
+          dispatch({
+            type: "lost",
+            code: ConnectError.from(e).code,
+            error: describe(e),
+          });
         }
       }
     })();
@@ -116,6 +122,7 @@ export function WatchView({
 
   const ended = watch.phase === "ended" ? watch.ended.result : undefined;
   const lost = watch.phase === "lost";
+  const watching = watch.phase === "watching";
   const state = watch.status?.state;
   const casting = state?.case === "casting" ? state.value : undefined;
   const progress =
@@ -130,7 +137,9 @@ export function WatchView({
     ? endings[ended.case]
     : lost
       ? disconnected
-      : stateBadge(watch.status);
+      : watch.phase === "gone"
+        ? gone
+        : stateBadge(watch.status);
 
   return (
     <Page
@@ -162,7 +171,7 @@ export function WatchView({
             <Steps
               steps={journey.map((j, i) => ({
                 label: j.label,
-                state: stepState(i, at, ended?.case, !ended && !lost),
+                state: stepState(i, at, ended?.case, watching),
               }))}
             />
             {progress && progress.streams > 0 && (
@@ -197,6 +206,12 @@ export function WatchView({
           </Notice>
         )}
         {ended?.case === "stopped" && <Notice>Stopped.</Notice>}
+        {watch.phase === "gone" && (
+          <Notice>
+            Castor no longer knows this cast. It forgets one a few minutes after
+            it ends.
+          </Notice>
+        )}
         {watch.phase === "lost" && (
           <Notice tone="danger">
             <strong>Lost the status stream</strong>
@@ -204,7 +219,7 @@ export function WatchView({
           </Notice>
         )}
 
-        {!ended && !lost ? (
+        {watching ? (
           <Card title="Playback" actions={<StopButton castId={castId} />}>
             {casting?.playhead ? (
               <Controls castId={castId} playhead={casting.playhead} />
