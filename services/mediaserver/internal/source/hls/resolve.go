@@ -27,7 +27,7 @@ func (f Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (
 	inputs := []media.Input{{
 		ID:                   media.PrimaryInputID,
 		URL:                  read,
-		Headers:              env.Client.Replay(read, stream.Headers),
+		Headers:              env.Client.Replay(read, source.HeadersFor(stream.URL, read, stream.Headers)),
 		ContentType:          stream.ContentType,
 		RequiresRelaxedInput: primaryRelaxed,
 		Fetch:                media.Fetch{Segmented: origin.Segmented, Framing: origin.Framing, Live: origin.Live, Spliced: origin.Spliced},
@@ -40,7 +40,7 @@ func (f Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (
 	end := media.EndAtLongest
 	if audioURL != nil {
 		end = media.EndAtShortest
-		audioHeaders := env.Client.Replay(audioURL, stream.Headers)
+		audioHeaders := env.Client.Replay(audioURL, source.HeadersFor(stream.URL, audioURL, stream.Headers))
 		audioFetch, audioRelaxed, err := inspectCompanion(ctx, env.Client, audioURL, audioHeaders)
 		if err != nil {
 			return source.Resolution{Origin: origin, Rendition: chosen}, err
@@ -88,7 +88,7 @@ func inspect(ctx context.Context, env source.Env, stream source.Stream, origin s
 			if rung.Height != 0 || rung.URL == nil {
 				continue
 			}
-			info, err := probeRendition(ctx, rung.URL, env.Client.Replay(rung.URL, stream.Headers))
+			info, err := probeRendition(ctx, rung.URL, env.Client.Replay(rung.URL, source.HeadersFor(stream.URL, rung.URL, stream.Headers)))
 			if err != nil || info.VideoHeight <= 0 {
 				slog.WarnContext(ctx, "rendition height unavailable", "url", rung.URL, "error", err)
 				continue
@@ -104,7 +104,7 @@ func inspect(ctx context.Context, env source.Env, stream source.Stream, origin s
 	// Segment facts are stated by the document that LISTS the segments (chosen variant's own playlist).
 	segments := doc
 	if doc.multivariant {
-		segments, status, err = readPlaylist(ctx, env.Client, chosen.URL, stream.Headers)
+		segments, status, err = readPlaylist(ctx, env.Client, chosen.URL, source.HeadersFor(stream.URL, chosen.URL, stream.Headers))
 		if err != nil {
 			slog.WarnContext(ctx, "the chosen rendition's playlist could not be read; the source's own facts stay unknown",
 				"error", err, "status", status, "url", chosen.URL.String())

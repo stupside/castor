@@ -20,9 +20,8 @@ func (Format) Timeline(c source.Client, in media.Input, reads media.TrackKind) t
 		return timeline.Reading{}
 	}
 	return timeline.Reading{Source: &follower{
-		Client:  c,
-		Headers: in.Headers,
-		url:     in.URL, kind: reads, id: in.Representation,
+		Client: c, Home: in.URL, Headers: in.Headers,
+		url: in.URL, kind: reads, id: in.Representation,
 	}, Decoder: timeline.IdentityDecoder{}}
 }
 
@@ -41,7 +40,7 @@ type follower struct {
 const defaultDepth = 30 * time.Second
 
 func (f *follower) Window(ctx context.Context) (timeline.Window, error) {
-	body, from, status, err := f.Client.Fetch(ctx, f.url, f.Headers)
+	body, from, status, err := f.Client.Fetch(ctx, f.url, source.HeadersFor(f.Home, f.url, f.Headers))
 	if err != nil {
 		return timeline.Window{}, &timeline.Failure{Status: status, Err: err}
 	}

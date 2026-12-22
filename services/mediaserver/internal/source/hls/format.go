@@ -50,17 +50,14 @@ func (Format) Recognize(body string) bool {
 
 // Timeline follows every media playlist: castor reads its segments ahead of the reader, several at once.
 func (Format) Timeline(c source.Client, in media.Input, _ media.TrackKind) timeline.Reading {
-	return timeline.Reading{Source: follower{Client: c, Headers: in.Headers, url: in.URL}, Decoder: Decoder{}}
+	return timeline.Reading{Source: follower{source.Upstream{Client: c, Home: in.URL, Headers: in.Headers}}, Decoder: Decoder{}}
 }
 
 // follower reads the origin's current window of one media playlist, and the media it lists.
-type follower struct {
-	source.Upstream
-	url *url.URL
-}
+type follower struct{ source.Upstream }
 
 func (f follower) Window(ctx context.Context) (timeline.Window, error) {
-	body, from, status, err := f.Client.Fetch(ctx, f.url, f.Headers)
+	body, from, status, err := f.Client.Fetch(ctx, f.Home, f.Headers)
 	if err != nil {
 		return timeline.Window{}, &timeline.Failure{Status: status, Err: err}
 	}

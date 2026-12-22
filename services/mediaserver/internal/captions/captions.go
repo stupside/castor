@@ -49,12 +49,12 @@ const (
 
 // Fetch is the first of tracks the source serves whole, its cues timed from origin, the video's first timestamp.
 // A nil origin means no shared clock has been established.
-func Fetch(ctx context.Context, client source.Client, tracks []source.Caption, headers http.Header, origin *time.Duration) (source.Caption, string, error) {
+func Fetch(ctx context.Context, client source.Client, tracks []source.Caption, origin *time.Duration) (source.Caption, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, totalDeadline)
 	defer cancel()
 	var failures error
 	for _, track := range tracks {
-		vtt, err := FetchAt(ctx, client, track, headers, origin)
+		vtt, err := FetchAt(ctx, client, track, nil, origin)
 		if err == nil {
 			return track, vtt, nil
 		}
@@ -69,13 +69,13 @@ func Fetch(ctx context.Context, client source.Client, tracks []source.Caption, h
 
 // FetchAt normalizes mapped captions against the first timestamp of the video.
 // A nil origin means no shared clock has been established.
-func FetchAt(ctx context.Context, client source.Client, c source.Caption, headers http.Header, origin *time.Duration) (string, error) {
+func FetchAt(ctx context.Context, client source.Client, c source.Caption, _ http.Header, origin *time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, trackDeadline)
 	defer cancel()
 	if c.URL == nil {
 		return "", errors.New("caption URL is missing")
 	}
-	d := &download{client: client, headers: headers}
+	d := &download{client: client, home: c.URL, headers: c.Headers}
 	body, from, err := d.document(ctx, c.URL)
 	if err != nil {
 		return "", fmt.Errorf("reading captions: %w", err)
@@ -117,7 +117,9 @@ func FetchAt(ctx context.Context, client source.Client, c source.Caption, header
 
 // download reads one track's documents, at most maxCaptionBytes between them.
 type download struct {
-	client  source.Client
+	client source.Client
+	// home is the address headers were settled for.
+	home    *url.URL
 	headers http.Header
 	read    atomic.Int64
 }
@@ -186,7 +188,7 @@ func (d *download) document(ctx context.Context, u *url.URL) (string, *url.URL, 
 	if err := ctx.Err(); err != nil {
 		return "", u, err
 	}
-	body, from, _, err := d.client.Fetch(ctx, u, d.headers)
+	body, from, _, err := d.client.Fetch(ctx, u, source.HeadersFor(d.home, u, d.headers))
 	if err != nil {
 		return "", from, err
 	}
@@ -197,7 +199,7 @@ func (d *download) part(ctx context.Context, u *url.URL, r timeline.Range) (stri
 	if err := d.count(r.Length); err != nil {
 		return "", err
 	}
-	body, err := d.client.Read(ctx, u, d.headers, r)
+	body, err := d.client.Read(ctx, u, source.HeadersFor(d.home, u, d.headers), r)
 	if err != nil {
 		return "", err
 	}

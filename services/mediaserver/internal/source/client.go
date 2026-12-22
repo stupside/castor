@@ -20,7 +20,9 @@ type Client interface {
 
 // Upstream reads what a timeline lists, with the headers and session its input carries.
 type Upstream struct {
-	Client  Client
+	Client Client
+	// Home is the address Headers were settled for.
+	Home    *url.URL
 	Headers http.Header
 }
 
@@ -29,5 +31,5 @@ func (u Upstream) Read(ctx context.Context, uri string, r timeline.Range) (io.Re
 	if err != nil {
 		return nil, err
 	}
-	return u.Client.Read(ctx, parsed, u.Headers, r)
+	return u.Client.Read(ctx, parsed, HeadersFor(u.Home, parsed, u.Headers), r)
 }

@@ -103,7 +103,7 @@ func TestBrokenTracksHoldUpACastForABoundedTime(t *testing.T) {
 			tracks[i].URL = sourcetest.URL(t, "https://origin.example/en.vtt")
 		}
 		began := time.Now()
-		_, _, err := Fetch(t.Context(), distant{pages{}, time.Hour}, tracks, nil, nil)
+		_, _, err := Fetch(t.Context(), distant{pages{}, time.Hour}, tracks, nil)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Fetch = %v, want the deadline", err)
 		}

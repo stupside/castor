@@ -67,7 +67,7 @@ func (Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (so
 			if a.webm() {
 				contentType = media.WebM
 			}
-			return media.Input{ID: id, URL: a.base, Headers: env.Client.Replay(a.base, stream.Headers), ContentType: contentType}
+			return media.Input{ID: id, URL: a.base, Headers: env.Client.Replay(a.base, source.HeadersFor(stream.URL, a.base, stream.Headers)), ContentType: contentType}
 		}
 		return media.Input{ID: id, URL: stream.URL, Representation: o.rep.Id, Headers: headers, ContentType: media.DASH, Fetch: fetch}
 	}
