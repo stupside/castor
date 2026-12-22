@@ -312,6 +312,8 @@ function Controls({
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented)
       return;
+    // This page stays mounted under a sheet opened over it.
+    if (document.querySelector("dialog[open]")) return;
     // A text field keeps every key, a focused button the Space that presses it.
     const target = e.target instanceof Element ? e.target : null;
     const takenByControl =
