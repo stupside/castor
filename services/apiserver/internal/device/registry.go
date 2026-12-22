@@ -29,11 +29,7 @@ func (r Registry) family(t Type) (Family, error) {
 func (r Registry) Connect(ctx context.Context, target Info) (Device, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
-	f, err := r.family(target.Type)
-	if err != nil {
-		return nil, err
-	}
-	info, err := locate(ctx, f, target)
+	f, info, err := r.locate(ctx, target)
 	if err != nil {
 		return nil, err
 	}
@@ -45,14 +41,20 @@ func (r Registry) Connect(ctx context.Context, target Info) (Device, error) {
 	return dev, nil
 }
 
-// locate resolves target's address into the one its family dials, naming it by its host when it has no name.
-func locate(ctx context.Context, f Family, target Info) (Info, error) {
+// locate finds target's family, and resolves its address into the one the family dials, naming it by its host when it has no name.
+func (r Registry) locate(ctx context.Context, target Info) (Family, Info, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
+	defer cancel()
+	f, err := r.family(target.Type)
+	if err != nil {
+		return nil, Info{}, err
+	}
 	address, err := f.Locate(ctx, target.Address)
 	if err != nil {
-		return Info{}, fmt.Errorf("locating device: %w", err)
+		return nil, Info{}, fmt.Errorf("locating device: %w", err)
 	}
 	target.Name, target.Address = cmp.Or(target.Name, hostLabel(target.Address)), address
-	return target, nil
+	return f, target, nil
 }
 
 // hostLabel names a device pinned at address with no name of its own.

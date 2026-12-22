@@ -142,13 +142,7 @@ func requestedType(t castorv1.DeviceType) (Type, error) {
 
 // Connect opens target for one cast, which holds it to its end; a Play that finds it gone connects it again.
 func (d *Directory) Connect(ctx context.Context, target Info) (Device, error) {
-	ctx, cancel := context.WithTimeout(ctx, d.reach.Timeout)
-	defer cancel()
-	family, err := d.reach.family(target.Type)
-	if err != nil {
-		return nil, err
-	}
-	resolved, err := locate(ctx, family, target)
+	_, resolved, err := d.reach.locate(ctx, target)
 	if err != nil {
 		return nil, err
 	}

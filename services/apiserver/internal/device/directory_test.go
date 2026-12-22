@@ -65,11 +65,18 @@ func TestPinnedDeviceWithDisabledFamilyIsRejected(t *testing.T) {
 	}
 }
 
-func (m *moving) Discover(context.Context) []Info {
+// Discover listens for the whole window it is given, as SSDP and mDNS do.
+func (m *moving) Discover(ctx context.Context) []Info {
+	<-ctx.Done()
 	return []Info{{ID: "uuid-1", Name: "Bedroom", Type: "push", Address: m.at}}
 }
 
-func (m *moving) Connect(_ context.Context, info Info) (Device, error) {
+func (m *moving) Connect(ctx context.Context, info Info) (Device, error) {
+	select {
+	case <-time.After(10 * time.Millisecond):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	m.connected.Store(&info)
 	if info.Address != m.at {
 		return nil, errors.New("no answer")
@@ -89,23 +96,25 @@ func (idle) Capabilities() *mediav1.Capabilities { return &mediav1.Capabilities{
 func (idle) Close() error                        { return nil }
 
 func TestADeviceThatMovedSinceItWasListedIsFoundAgainToConnect(t *testing.T) {
-	family := &moving{at: "10.0.0.9"}
-	d := directoryWithFamilies(Registry{Families: []Family{family}, Timeout: time.Second})
-	listed, err := d.ListDevices(t.Context(), &castorv1.ListDevicesRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	family.at = "10.0.0.7"
-	target, err := d.Target(t.Context(), &castorv1.Target{Target: &castorv1.Target_DeviceId{DeviceId: listed.GetDevices()[0].GetId()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.Connect(t.Context(), target); err != nil {
-		t.Fatalf("Connect = %v, want the device reached at its new address", err)
-	}
-	if got := family.connected.Load(); got.Address != "10.0.0.7" {
-		t.Errorf("family connected %+v, want the device at its new address", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		family := &moving{at: "10.0.0.9"}
+		d := directoryWithFamilies(Registry{Families: []Family{family}, Timeout: time.Second})
+		listed, err := d.ListDevices(t.Context(), &castorv1.ListDevicesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		family.at = "10.0.0.7"
+		target, err := d.Target(t.Context(), &castorv1.Target{Target: &castorv1.Target_DeviceId{DeviceId: listed.GetDevices()[0].GetId()}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Connect(t.Context(), target); err != nil {
+			t.Fatalf("Connect = %v, want the device reached at its new address", err)
+		}
+		if got := family.connected.Load(); got.Address != "10.0.0.7" {
+			t.Errorf("family connected %+v, want the device at its new address", got)
+		}
+	})
 }
 
 func (idle) Stop(context.Context) error   { return nil }

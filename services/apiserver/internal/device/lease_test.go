@@ -214,6 +214,20 @@ func TestUnresolvableIdentityCannotBypassLease(t *testing.T) {
 	}
 }
 
+func TestAnUnansweredIdentityLookupEndsWithTheNetworkBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := directoryWithFamilies(Registry{Families: []Family{&leaseFamily{}}, Timeout: time.Second})
+		d.resolve = func(ctx context.Context, _ string) ([]net.IPAddr, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		started := time.Now()
+		if _, err := d.Connect(t.Context(), Info{Type: "push", Address: "receiver.local:1234"}); !errors.Is(err, context.DeadlineExceeded) || time.Since(started) != time.Second {
+			t.Errorf("Connect = %v after %s, want it to give up after a second", err, time.Since(started))
+		}
+	})
+}
+
 func TestPinnedKnownIdentitySurvivesAddressChange(t *testing.T) {
 	f := &leaseFamily{}
 	d := directoryWithFamilies(Registry{Families: []Family{f}, Timeout: time.Second})
