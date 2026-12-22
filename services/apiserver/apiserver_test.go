@@ -969,6 +969,34 @@ func TestAnEndedCastIsNeitherPausedNorMoved(t *testing.T) {
 	}
 }
 
+func TestAShutdownEndsEveryDeviceWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := serve(t, setup{media: newMedia(true), family: newFamily()})
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		stream, err := c.devices.WatchDevices(ctx, &castorv1.WatchDevicesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stream.Close()
+		if !stream.Receive() {
+			t.Fatal(stream.Err())
+		}
+		c.server.Shutdown(ctx)
+		if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeUnavailable {
+			t.Errorf("after the shutdown the watch sent %v (%v), want it ended unavailable", stream.Msg(), stream.Err())
+		}
+		late, err := c.devices.WatchDevices(ctx, &castorv1.WatchDevicesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer late.Close()
+		if late.Receive() || connect.CodeOf(late.Err()) != connect.CodeUnavailable {
+			t.Errorf("a watch begun after the shutdown sent %v (%v), want it refused", late.Msg(), late.Err())
+		}
+	})
+}
+
 func TestWatchingDevicesSendsTheListAgainOnceADeviceStopsAnswering(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFamily()

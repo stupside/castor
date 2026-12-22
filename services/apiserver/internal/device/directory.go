@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"golang.org/x/sync/semaphore"
 	"google.golang.org/protobuf/proto"
 
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
+	"github.com/stupside/castor/internal/admission"
 	"github.com/stupside/castor/internal/castid"
 	"github.com/stupside/castor/internal/settings"
 )
@@ -34,13 +34,22 @@ type Directory struct {
 	seen   discoveries
 	leases map[string]*lease
 
-	watchers *semaphore.Weighted
+	watchers *admission.Gate
+	shut     context.CancelCauseFunc
 }
+
+const watcherCapacity = 16
+
+var errShutdown = errors.New("server shutting down")
 
 // NewDirectory lists devices from find and lends them through reach.
 func NewDirectory(reach Registry, find Discovery) *Directory {
-	return &Directory{reach: reach, find: find, resolve: net.DefaultResolver.LookupIPAddr, seen: discoveries{}, leases: map[string]*lease{}, watchers: semaphore.NewWeighted(16)}
+	serving, shut := context.WithCancelCause(context.Background())
+	return &Directory{reach: reach, find: find, resolve: net.DefaultResolver.LookupIPAddr, seen: discoveries{}, leases: map[string]*lease{}, watchers: admission.New(serving, watcherCapacity), shut: shut}
 }
+
+// Shutdown ends every watch, which would otherwise outlast a server waiting for its requests.
+func (d *Directory) Shutdown() { d.shut(errShutdown) }
 
 const (
 	sweepEvery = 10 * time.Second
@@ -49,10 +58,14 @@ const (
 )
 
 func (d *Directory) WatchDevices(ctx context.Context, _ *castorv1.WatchDevicesRequest, out *connect.ServerStream[castorv1.WatchDevicesResponse]) error {
-	if !d.watchers.TryAcquire(1) {
+	ctx, leave, err := d.watchers.Enter(ctx)
+	switch {
+	case errors.Is(err, admission.ErrFull):
 		return connect.NewError(connect.CodeResourceExhausted, errors.New("concurrent device watchers capacity exhausted"))
+	case err != nil:
+		return connect.NewError(connect.CodeUnavailable, err)
 	}
-	defer d.watchers.Release(1)
+	defer leave()
 	// ponytail: each watcher sweeps on its own; share one sweep if many ever watch.
 	present := map[string]*castorv1.Device{}
 	missed := map[string]int{}
@@ -61,7 +74,7 @@ func (d *Directory) WatchDevices(ctx context.Context, _ *castorv1.WatchDevicesRe
 		found, err := d.discover(ctx)
 		switch {
 		case err != nil && first:
-			return connect.NewError(connect.CodeUnavailable, fmt.Errorf("discovering devices: %w", err))
+			return d.watchers.Answer(ctx, connect.NewError(connect.CodeUnavailable, fmt.Errorf("discovering devices: %w", err)))
 		case err != nil:
 			if ctx.Err() == nil {
 				slog.WarnContext(ctx, "discovering devices", "error", err)
@@ -90,7 +103,7 @@ func (d *Directory) WatchDevices(ctx context.Context, _ *castorv1.WatchDevicesRe
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return d.watchers.Answer(ctx, ctx.Err())
 		case <-time.After(sweepEvery):
 		}
 	}

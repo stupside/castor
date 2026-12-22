@@ -26,7 +26,8 @@ type Backend struct {
 // Server is the API server: the public API, for UIs and integrations.
 type Server struct {
 	http.Handler
-	casts *cast.Service
+	devices *device.Directory
+	casts   *cast.Service
 }
 
 // New serves the public contract with b, every cast asking what cfg says unless its request says otherwise.
@@ -47,8 +48,11 @@ func New(b Backend, cfg CastConfig) (*Server, error) {
 	mux.Handle(castorv1connect.NewDeviceServiceHandler(devices, valid))
 	mux.Handle(castorv1connect.NewCastServiceHandler(casts, valid))
 	transport.Introspect(mux, castorv1connect.DeviceServiceName, castorv1connect.CastServiceName)
-	return &Server{Handler: mux, casts: casts}, nil
+	return &Server{Handler: mux, devices: devices, casts: casts}, nil
 }
 
-// Shutdown takes no new cast, ends those running, failed as the server shuts down, and waits until they let go of their devices, or ctx ends.
-func (s *Server) Shutdown(ctx context.Context) { s.casts.Drain(ctx) }
+// Shutdown ends every device watch, takes no new cast, ends those running, failed as the server shuts down, and waits until they let go of their devices, or ctx ends.
+func (s *Server) Shutdown(ctx context.Context) {
+	s.devices.Shutdown()
+	s.casts.Drain(ctx)
+}
