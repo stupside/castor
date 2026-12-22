@@ -9,6 +9,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -82,6 +83,7 @@ func (s *sourceReads) at(
 	if read, err = s.open(followed); err != nil {
 		return nil, err
 	}
+	origin, _ := from.index.First()
 	pulled, err := startPull(s.ctx, pullSpec{
 		ffmpegPath:   s.FFmpegPath,
 		source:       read,
@@ -90,6 +92,7 @@ func (s *sourceReads) at(
 		floor:        from.floor,
 		keepTimeline: true,
 		begins:       start,
+		index:        splice.NewIndexNear(encoding.SpoolFormat.Cuts.Scanner(), origin+start-from.begins),
 	})
 	if err != nil {
 		return nil, err

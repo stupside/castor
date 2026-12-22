@@ -71,6 +71,8 @@ type pullSpec struct {
 	// keepTimeline keeps the source's clock, so the read can be carried on from another rung of the same program.
 	keepTimeline bool
 	begins       time.Duration
+	// index is to list the keyframes of what is read, nil for a live read, which keeps no past.
+	index *splice.Index
 }
 
 func startPull(parent context.Context, spec pullSpec) (*pull, error) {
@@ -112,11 +114,9 @@ func startPull(parent context.Context, spec pullSpec) (*pull, error) {
 		proc:     proc,
 		stop:     stop,
 		begins:   spec.begins,
-		timeline: spec.keepTimeline && !spec.live,
+		index:    spec.index,
+		timeline: spec.keepTimeline,
 		done:     make(chan struct{}),
-	}
-	if cuts := encoding.SpoolFormat.Cuts; !spec.live && cuts != nil {
-		p.index = splice.NewIndex(cuts.Scanner())
 	}
 
 	go p.run(ctx)
@@ -211,7 +211,7 @@ func (p *pull) Progress() media.Progress {
 // progress is Progress, and whether a seek lies among the reads that carried this one on.
 func (p *pull) progress() (media.Progress, bool) {
 	made := p.proc.Progress()
-	if p.timeline && p.index != nil {
+	if p.timeline {
 		made.Position = p.index.Extent()
 	}
 	c := p.continuedBy.Load()

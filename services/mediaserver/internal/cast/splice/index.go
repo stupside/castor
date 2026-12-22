@@ -45,11 +45,11 @@ func NewIndex(scan Scanner) *Index {
 	return &Index{more: make(chan struct{}), scan: scan}
 }
 
-// Near says the stream begins around pts on another index's clock, so the two count on through the same turns; it comes before the first Write.
-func (x *Index) Near(pts time.Duration) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
+// NewIndexNear is NewIndex for a stream that begins around pts on another index's clock, so the two count on through the same turns.
+func NewIndexNear(scan Scanner, pts time.Duration) *Index {
+	x := NewIndex(scan)
 	x.clock, x.clocked = pts, true
+	return x
 }
 
 // Write scans p, which must be written to the buffer before it is indexed: a cut is only listed once its bytes are readable.

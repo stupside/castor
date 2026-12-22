@@ -3,9 +3,11 @@ package execute
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,8 +28,13 @@ import (
 // seekable prepares a cast of a minute-long source whose runtime is declared, on a device with caps.
 func seekable(t *testing.T, caps media.Capabilities) (presentation, context.Context) {
 	t.Helper()
+	ffmpegPath, _ := requireFFmpegTools(t)
+	return seekableFrom(t, caps, serveHeavy(t, ffmpegPath))
+}
+
+func seekableFrom(t *testing.T, caps media.Capabilities, origin fixtureOrigin) (presentation, context.Context) {
+	t.Helper()
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
-	origin := serveHeavy(t, ffmpegPath)
 	c := realCast(&fakeDevice{caps: caps}, ffmpegPath, ffprobePath)
 	program := programFromStream(t, origin.stream())
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
@@ -178,6 +185,32 @@ func TestASeekReleasesWhatTheSeekBeforeItStarted(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("first seek after replacement: stat = %v, timeline released %d times", err, timelines.released[0].Load())
 		}
+	}
+}
+
+// The 33-bit clock of a transport stream starts over every 26.5 hours, wherever that falls in a program.
+func TestASeekPastWhereTheSourcesClockStartsOverIsServedFromThere(t *testing.T) {
+	ffmpegPath, _ := requireFFmpegTools(t)
+	dir := filepath.Dir(generateFixture(t, ffmpegPath, "%d.ts", 60, []string{
+		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-b:v", "2500k", "-g", "15",
+		"-c:a", "aac", "-ac", "2", "-shortest", "-output_ts_offset", "95423", "-f", "segment", "-segment_time", "4", "-segment_format", "mpegts",
+	}))
+	// Written here, since ffmpeg counts the offset into the first segment's duration.
+	playlist := "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-PLAYLIST-TYPE:VOD\n"
+	for i := range 15 {
+		playlist += fmt.Sprintf("#EXTINF:4,\n%d.ts\n", i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.m3u8"), []byte(playlist+"#EXT-X-ENDLIST\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
+	t.Cleanup(server.Close)
+	p, ctx := seekableFrom(t, dlnaLike(), fixtureOrigin{server: server, path: "/index.m3u8", contentType: media.HLS})
+	if err := p.local().rate.(*adjustable).Seek(ctx, 40*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if began := p.local().sink.Audience().Began(); began.Round(time.Second) != 36*time.Second {
+		t.Errorf("a seek to 40s was served from %v, want the segment holding it, at 36s", began)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/codec"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
@@ -71,6 +72,10 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		pcmRate = transcript.SampleRate()
 	}
 	live := program.Live()
+	var index *splice.Index
+	if !live {
+		index = splice.NewIndex(encoding.SpoolFormat.Cuts.Scanner())
+	}
 	reader, err := startPull(ctx, pullSpec{
 		live:       live,
 		ffmpegPath: s.FFmpegPath,
@@ -82,6 +87,7 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		// A read carried on from another rung or position keeps the source's clock; a seamed program has none, each seam restarts it.
 		keepTimeline: !live && transcript == nil && !program.Seamed(),
 		begins:       program.Start,
+		index:        index,
 	})
 	if err != nil {
 		stop()

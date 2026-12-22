@@ -18,12 +18,13 @@ func onAirFrom(start time.Duration, seconds int) []byte {
 	return data
 }
 
-func indexed(t *testing.T, data []byte, near ...time.Duration) *splice.Index {
+func indexed(t *testing.T, data []byte) *splice.Index {
 	t.Helper()
-	x := splice.NewIndex(Framing{}.Scanner())
-	for _, pts := range near {
-		x.Near(pts)
-	}
+	return written(t, splice.NewIndex(Framing{}.Scanner()), data)
+}
+
+func written(t *testing.T, x *splice.Index, data []byte) *splice.Index {
+	t.Helper()
 	if _, err := x.Write(data); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func TestReadsThatBeganOnEitherSideOfAWrapMeetAtTheSamePicture(t *testing.T) {
 func TestAReadFarAlongCountsOnTheClockItIsToldItBeginsNear(t *testing.T) {
 	const origin, sought = 20 * time.Hour, 15 * time.Hour
 	first, _ := indexed(t, onAirFrom(origin, 3)).First()
-	began, _ := indexed(t, onAirFrom(origin+sought, 3), first+sought).First()
+	began, _ := written(t, splice.NewIndexNear(Framing{}.Scanner(), first+sought), onAirFrom(origin+sought, 3)).First()
 	if !close(began-first, sought) {
 		t.Errorf("a read from %v in counts itself %v in", sought, began-first)
 	}
