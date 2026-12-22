@@ -1,16 +1,6 @@
 "use client";
 
-import { durationMs } from "@bufbuild/protobuf/wkt";
-import { ConnectError, createClient } from "@connectrpc/connect";
 import * as stylex from "@stylexjs/stylex";
-import {
-  useEffect,
-  useEffectEvent,
-  useReducer,
-  useRef,
-  useState,
-  useTransition,
-} from "react";
 import { Badge } from "@/components/badge";
 import { Button, ButtonLink } from "@/components/button";
 import { Card } from "@/components/card";
@@ -18,33 +8,16 @@ import { CopyButton } from "@/components/copy-button";
 import { Row, Stack } from "@/components/layout";
 import { Notice } from "@/components/notice";
 import { Page } from "@/components/page";
-import { Slider } from "@/components/slider";
 import { Steps, type StepState } from "@/components/steps";
-import { Kbd, Mono } from "@/components/text";
-import { toast } from "@/components/toast";
-import { color, space, text } from "@/components/tokens.stylex";
-import {
-  CastService,
-  FailureCode,
-  WatchResponseSchema,
-  type CastStatusValid,
-  type EndedValid,
-  type PlayheadValid,
-} from "@/gen/castor/v1/cast_pb";
+import { Mono } from "@/components/text";
+import { color, text } from "@/components/tokens.stylex";
+import { FailureCode, type EndedValid } from "@/gen/castor/v1/cast_pb";
 import { RecoveryAction } from "@/gen/castor/v1/revision_pb";
-import { browserTransport } from "@/lib/browser";
-import { describe } from "@/lib/errors";
-import { valid } from "@/lib/valid";
-import { pauseAction, resumeAction, seekAction } from "./actions";
-import { clock, journey, stateBadge } from "./labels";
-import { useLivePosition } from "./live-playhead";
-import { type Seek, seekShown } from "./playhead-state";
+import { Controls } from "./controls";
+import { journey, stateBadge } from "./labels";
 import { StopButton } from "./stop-button";
-import { watchState } from "./watch-state";
-import { watchUpdates } from "./watch-updates";
-
-const client = createClient(CastService, browserTransport);
-const jumpMs = 10_000;
+import { useWatch } from "./use-watch";
+import type { WatchState } from "./watch-state";
 
 const recoveryActions: Record<RecoveryAction, string> = {
   [RecoveryAction.UNSPECIFIED]: "unspecified",
@@ -90,35 +63,7 @@ export function WatchView({
   device?: string;
   source?: string;
 }) {
-  const [watch, dispatch] = useReducer(watchState, { phase: "watching" });
-  const [run, setRun] = useState(0);
-
-  useEffect(() => {
-    const abort = new AbortController();
-    (async () => {
-      dispatch({ type: "restart" });
-      try {
-        const updates = client.watch({ castId }, { signal: abort.signal });
-        for await (const message of watchUpdates(updates, abort.signal)) {
-          const { update } = valid(WatchResponseSchema, message);
-          if (update.case === "status") {
-            dispatch({ type: "status", status: update.value });
-          } else if (update.case === "ended") {
-            dispatch({ type: "ended", ended: update.value });
-          }
-        }
-      } catch (e) {
-        if (!abort.signal.aborted) {
-          dispatch({
-            type: "lost",
-            code: ConnectError.from(e).code,
-            error: describe(e),
-          });
-        }
-      }
-    })();
-    return () => abort.abort();
-  }, [castId, run]);
+  const { watch, reconnect } = useWatch(castId);
 
   const ended = watch.phase === "ended" ? watch.ended.result : undefined;
   const lost = watch.phase === "lost";
@@ -133,13 +78,7 @@ export function WatchView({
     0,
     journey.findIndex((j) => j.state === state?.case),
   );
-  const badge = ended?.case
-    ? endings[ended.case]
-    : lost
-      ? disconnected
-      : watch.phase === "gone"
-        ? gone
-        : stateBadge(watch.status);
+  const badge = watchBadge(watch);
 
   return (
     <Page
@@ -234,11 +173,7 @@ export function WatchView({
         ) : (
           <Row>
             {lost && (
-              <Button
-                variant="primary"
-                icon="refresh"
-                onClick={() => setRun((n) => n + 1)}
-              >
+              <Button variant="primary" icon="refresh" onClick={reconnect}>
                 Reconnect
               </Button>
             )}
@@ -255,6 +190,21 @@ export function WatchView({
   );
 }
 
+function watchBadge(watch: WatchState) {
+  switch (watch.phase) {
+    case "watching":
+      return stateBadge(watch.status);
+    case "ended": {
+      const result = watch.ended.result.case;
+      return result ? endings[result] : stateBadge(watch.status);
+    }
+    case "gone":
+      return gone;
+    case "lost":
+      return disconnected;
+  }
+}
+
 function stepState(
   i: number,
   at: number,
@@ -267,176 +217,6 @@ function stepState(
   return live ? "current" : "todo";
 }
 
-function Controls({
-  castId,
-  playhead,
-}: {
-  castId: string;
-  playhead: PlayheadValid;
-}) {
-  const position = durationMs(playhead.position);
-  const duration = playhead.duration
-    ? durationMs(playhead.duration)
-    : undefined;
-  const [, startTransition] = useTransition();
-
-  // What was asked shows at once and holds until the device reports it.
-  const [wantPaused, setWantPaused] = useState<boolean>();
-  if (wantPaused !== undefined && wantPaused === playhead.paused) {
-    setWantPaused(undefined);
-  }
-  const [seek, setSeek] = useState<Seek>();
-  const seeks = useRef(0);
-  const shownSeek = seekShown(seek, position);
-  if (shownSeek !== seek) setSeek(shownSeek);
-  const [drag, setDrag] = useState<number>();
-
-  const paused = wantPaused ?? playhead.paused;
-  const live = useLivePosition(position, paused || !!seek, duration);
-  const shown = drag ?? seek?.to ?? live;
-
-  const toggle = () => {
-    const next = !paused;
-    setWantPaused(next);
-    startTransition(async () => {
-      const error = await (next ? pauseAction : resumeAction)(castId);
-      if (error) {
-        setWantPaused(undefined);
-        toast(`Couldn’t ${next ? "pause" : "resume"}: ${error}`, "danger");
-      }
-    });
-  };
-  const commit = (to: number) => {
-    setDrag(undefined);
-    seeks.current += 1;
-    const request = seeks.current;
-    setSeek({ request, to, from: position, answered: false });
-    startTransition(async () => {
-      const error = await seekAction(castId, to);
-      if (error) {
-        setSeek((s) => (s?.request === request ? undefined : s));
-        toast(`Couldn’t seek: ${error}`, "danger");
-        return;
-      }
-      setSeek((s) => (s?.request === request ? { ...s, answered: true } : s));
-    });
-  };
-  const jump = (delta: number) =>
-    commit(Math.max(0, Math.min(duration ?? Infinity, shown + delta)));
-
-  const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented)
-      return;
-    // This page stays mounted under a sheet opened over it.
-    if (document.querySelector("dialog[open]")) return;
-    // A text field keeps every key, a focused button the Space that presses it.
-    const target = e.target instanceof Element ? e.target : null;
-    const takenByControl =
-      target?.closest("input, textarea, select") ||
-      (e.key === " " && target?.closest("button"));
-    if (takenByControl) return;
-    const action = {
-      " ": toggle,
-      k: toggle,
-      ArrowLeft: () => jump(-jumpMs),
-      j: () => jump(-jumpMs),
-      ArrowRight: () => jump(jumpMs),
-      l: () => jump(jumpMs),
-    }[e.key];
-    if (!action) return;
-    e.preventDefault();
-    action();
-  });
-  useEffect(() => {
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  return (
-    <Stack gap="xl">
-      <Stack gap="sm">
-        <div sx={styles.clock}>
-          <span sx={styles.now}>{clock(shown)}</span>
-          {duration && (
-            <span sx={styles.fine}>
-              −{clock(Math.max(0, duration - shown))}
-            </span>
-          )}
-        </div>
-        {duration && (
-          <Slider
-            label="Position"
-            value={shown}
-            max={duration}
-            step={1000}
-            keyStep={jumpMs}
-            pageStep={60_000}
-            format={clock}
-            onChange={setDrag}
-            onCommit={commit}
-            onCancel={() => setDrag(undefined)}
-          />
-        )}
-      </Stack>
-      <Row
-        sx={styles.centered}
-        onClick={(e) => {
-          // A button pressed by pointer gives focus back, so Space plays or pauses instead of pressing it again.
-          if (e.detail > 0 && e.target instanceof Element) {
-            e.target.closest("button")?.blur();
-          }
-        }}
-      >
-        <Button icon="back" onClick={() => jump(-jumpMs)}>
-          10s
-        </Button>
-        <Button
-          variant="primary"
-          icon={paused ? "play" : "pause"}
-          onClick={toggle}
-        >
-          {paused ? "Resume" : "Pause"}
-        </Button>
-        <Button icon="forward" onClick={() => jump(jumpMs)}>
-          10s
-        </Button>
-      </Row>
-      <p sx={styles.keys}>
-        <span sx={styles.key}>
-          <Kbd>Space</Kbd> play or pause
-        </span>
-        <span sx={styles.key}>
-          <Kbd>←</Kbd>
-          <Kbd>→</Kbd> 10 seconds
-        </span>
-      </p>
-    </Stack>
-  );
-}
-
 const styles = stylex.create({
   fine: { fontSize: text.sm, color: color.inkMuted },
-  clock: {
-    display: "flex",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    gap: space.sm,
-    fontVariantNumeric: "tabular-nums",
-  },
-  now: {
-    fontSize: text.xxl,
-    fontWeight: 600,
-    letterSpacing: "-0.02em",
-    color: color.ink,
-  },
-  centered: { justifyContent: "center" },
-  keys: {
-    display: "flex",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    gap: space.lg,
-    fontSize: text.xs,
-    color: color.inkMuted,
-  },
-  key: { display: "inline-flex", alignItems: "center", gap: space.xs },
 });

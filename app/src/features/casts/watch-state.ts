@@ -1,7 +1,7 @@
 import { Code } from "@connectrpc/connect";
 import type { CastStatusValid, EndedValid } from "@/gen/castor/v1/cast_pb";
 
-type WatchState =
+export type WatchState =
   | { phase: "watching"; status?: CastStatusValid }
   | { phase: "ended"; status?: CastStatusValid; ended: EndedValid }
   | { phase: "lost"; status?: CastStatusValid; error: string }
