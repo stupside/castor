@@ -48,7 +48,7 @@ func TestChromecastPlaybackState(t *testing.T) {
 		{"nothing follows an end", []castmedia.MediaStatusResponse{status(7, content, "PLAYING", ""), status(7, content, "IDLE", "FINISHED"), status(7, content, "PLAYING", ""), status(7, content, "IDLE", "ERROR")}, true, true, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			p := newPlayback(t.Context(), content, "transport-1", false)
+			p := newPlayback(t.Context(), content, castmedia.Application{TransportId: "transport-1"}, false)
 			for i := range tt.messages {
 				p.apply(&tt.messages[i])
 			}
@@ -72,7 +72,7 @@ func TestChromecastPlaybackState(t *testing.T) {
 }
 
 func TestFinishedPlaybackDoesNotAskForCaptions(t *testing.T) {
-	p := newPlayback(t.Context(), "movie", "receiver", true)
+	p := newPlayback(t.Context(), "movie", castmedia.Application{TransportId: "receiver"}, true)
 	p.hear(messageHeader{}, []byte(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7,"media":{"contentId":"movie"},"playerState":"PLAYING"}]}`))
 	finished := []byte(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":7,"playerState":"IDLE","idleReason":"FINISHED",
 		"media":{"tracks":[{"trackId":3,"type":"TEXT"}]}}]}`)

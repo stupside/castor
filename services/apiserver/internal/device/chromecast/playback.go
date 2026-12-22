@@ -22,8 +22,8 @@ var (
 // The session holds its lock around every use of it.
 type playback struct {
 	content string
-	// transport is the media receiver the Play loaded on, where its media commands go.
-	transport string
+	// receiver is the media receiver the Play loaded on, where its media commands go.
+	receiver castmedia.Application
 	// mediaSession is the receiver's session for the media, zero until it reports it.
 	mediaSession int
 	// receiverCode is the detailed code of the last error the receiver sent, zero when it sent none.
@@ -37,10 +37,10 @@ type playback struct {
 	identity context.Context
 }
 
-// newPlayback starts following a Play of content loaded on transport, whose playlist lists captions of its own or not.
-func newPlayback(ctx context.Context, content, transport string, listsCaptions bool) *playback {
+// newPlayback starts following a Play of content loaded on receiver, whose playlist lists captions of its own or not.
+func newPlayback(ctx context.Context, content string, receiver castmedia.Application, listsCaptions bool) *playback {
 	return &playback{
-		content: content, transport: transport, captionsWanted: listsCaptions,
+		content: content, receiver: receiver, captionsWanted: listsCaptions,
 		life: device.NewLifecycle(familyType), ending: device.NewEnding(), identity: context.WithoutCancel(ctx),
 	}
 }

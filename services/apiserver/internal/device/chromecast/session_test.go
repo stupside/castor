@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -36,7 +37,7 @@ func receiverAnswering(t *testing.T, loadAnswers func(requestID int, load mediaI
 // running is the receiver status of a device with the Default Media Receiver up.
 func running(requestID int) any {
 	status := castmedia.ReceiverStatusResponse{Type: "RECEIVER_STATUS", RequestId: requestID}
-	status.Status.Applications = []castmedia.Application{{AppId: defaultMediaReceiver, TransportId: "transport-1"}}
+	status.Status.Applications = []castmedia.Application{{AppId: defaultMediaReceiver, SessionId: "session-1", TransportId: "transport-1"}}
 	return status
 }
 
@@ -609,8 +610,10 @@ func TestRequestTimeoutRetainsDeadlineIdentity(t *testing.T) {
 // mediaCommand is a media command the receiver was sent, and who it was addressed to.
 type mediaCommand struct {
 	Type, Destination string
-	MediaSessionID    int
-	ActiveTrackIDs    []int
+	// SessionID is the receiver session a receiver command names.
+	SessionID      string
+	MediaSessionID int
+	ActiveTrackIDs []int
 }
 
 // receiverRecording is a device whose receiver runs the Default Media Receiver, answers a LOAD with what loaded says, and records every media command after it, answering each with what answer says.
@@ -632,6 +635,7 @@ func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) 
 			var req struct {
 				Type           string    `json:"type"`
 				RequestID      int       `json:"requestId"`
+				SessionID      string    `json:"sessionId"`
 				MediaSessionID int       `json:"mediaSessionId"`
 				ActiveTrackIDs []int     `json:"activeTrackIds"`
 				Media          mediaItem `json:"media"`
@@ -647,7 +651,7 @@ func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) 
 				answers = loaded(req.RequestID, req.Media)
 			case "CONNECT":
 			default:
-				command := mediaCommand{Type: req.Type, Destination: msg.GetDestinationId(), MediaSessionID: req.MediaSessionID, ActiveTrackIDs: req.ActiveTrackIDs}
+				command := mediaCommand{Type: req.Type, Destination: msg.GetDestinationId(), SessionID: req.SessionID, MediaSessionID: req.MediaSessionID, ActiveTrackIDs: req.ActiveTrackIDs}
 				mu.Lock()
 				heard = append(heard, command)
 				mu.Unlock()
@@ -673,6 +677,9 @@ func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) 
 
 // obeys answers a media command as a receiver that carried it out.
 func obeys(requestID int, command mediaCommand) []any {
+	if command.Destination == receiverID {
+		return []any{castmedia.ReceiverStatusResponse{Type: "RECEIVER_STATUS", RequestId: requestID}}
+	}
 	if command.Type == "PAUSE" {
 		return []any{mediaStatus(requestID, "", "PAUSED", "")}
 	}
@@ -767,4 +774,53 @@ func TestCaptionsTheReceiverRefusedToShowAreAskedForAgain(t *testing.T) {
 			t.Errorf("the receiver heard %v, want %v: asked again once after its refusal, and never after it obeyed", commands, want)
 		}
 	})
+}
+
+func TestStoppingWhatAPlayLoadedReachesTheReceiver(t *testing.T) {
+	closesTheReceiver := []mediaCommand{{Type: "STOP", Destination: receiverID, SessionID: "session-1"}}
+	stopsTheMedia := []mediaCommand{{Type: "STOP", Destination: "transport-1", MediaSessionID: 1}}
+	for _, tt := range []struct {
+		name string
+		// loaded is what the receiver says of the LOAD, which the Play is cancelled on when it is no answer.
+		loaded func(id int, load mediaItem) []any
+		want   []mediaCommand
+	}{
+		{"a load the receiver has said nothing of", func(int, mediaItem) []any { return nil }, closesTheReceiver},
+		{"a load it plays and has not answered", func(_ int, load mediaItem) []any {
+			return []any{mediaStatus(0, load.ContentId, "BUFFERING", "")}
+		}, stopsTheMedia},
+		{"a load it accepted without a media session", func(id int, load mediaItem) []any {
+			status := mediaStatus(id, load.ContentId, "IDLE", "")
+			status.Status[0].MediaSessionId = 0
+			return []any{status}
+		}, closesTheReceiver},
+		{"media it plays", playingNothingYet, stopsTheMedia},
+		{"a load it refused", func(id int, _ mediaItem) []any {
+			return []any{castmedia.PayloadHeader{Type: "LOAD_FAILED", RequestId: id}}
+		}, nil},
+		{"media that ended", func(id int, load mediaItem) []any {
+			return []any{mediaStatus(id, load.ContentId, "PLAYING", ""), mediaStatus(0, load.ContentId, "IDLE", "FINISHED")}
+		}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dev, heard := receiverRecording(t, tt.loaded, obeys)
+				ctx, abandon := context.WithCancel(t.Context())
+				played := make(chan struct{})
+				go func() {
+					_ = dev.Play(ctx, device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.mp4"}, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)})
+					close(played)
+				}()
+				synctest.Wait()
+				abandon()
+				<-played
+				if err := dev.Stop(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if got := heard(); !reflect.DeepEqual(got, tt.want) {
+					t.Errorf("the receiver heard %+v, want %+v", got, tt.want)
+				}
+			})
+		})
+	}
 }
