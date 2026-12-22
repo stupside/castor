@@ -144,14 +144,26 @@ func observeHealth(ctx context.Context, observer *health.Observer, device playba
 	}
 }
 
+// playingWatches is what watches the delivery while the device plays it, each called off by its own cancel.
+type playingWatches struct {
+	// made is the delivery as made since playback began or the device last sought; what watches it is called off with it.
+	made       context.Context
+	unmade     context.CancelCauseFunc
+	stopHealth context.CancelCauseFunc
+	// stopDrain is nil unless the device plays out what it holds.
+	stopDrain context.CancelCauseFunc
+	// observer judges the playing cast, nil before it plays.
+	observer *health.Observer
+}
+
 // watchProduction watches what makes the delivery anew, until it ends or the device seeks.
 func (c *coordinator) watchProduction() {
 	d := c.ready.local()
 	if d == nil {
 		return
 	}
-	c.made, c.unmade = context.WithCancelCause(c.ctx)
-	made := c.made
+	c.playing.made, c.playing.unmade = context.WithCancelCause(c.ctx)
+	made := c.playing.made
 	c.launchUntil(made, attempt.Failed, func() error { return ended(made, d.output) })
 	if f := c.ready.feed; f.buffered != nil && d.output != f.buffered.reader {
 		c.launchUntil(made, attempt.Failed, func() error { return ended(made, f.buffered.reader) })
@@ -191,7 +203,7 @@ func (c *coordinator) observePlayback() {
 
 // settle waits for the device to take the whole of what is made, once it is made.
 func (c *coordinator) settle(d *delivery) {
-	made := c.made
+	made := c.playing.made
 	c.launchUntil(made, attempt.DeliverySettled, func() error {
 		watching, stop := context.WithCancel(made)
 		produced := make(chan struct{})
@@ -216,9 +228,9 @@ func (c *coordinator) watchHealth(d *delivery) {
 		return
 	}
 	observer := health.Observe(playingMonitor(c.ready.feed, *d, aud, c.maxBitrate, c.climb, c.device))
-	c.observer = observer
+	c.playing.observer = observer
 	watching, stop := context.WithCancelCause(c.ctx)
-	c.stopHealth = stop
+	c.playing.stopHealth = stop
 	c.launchUntil(watching, attempt.Failed, func() error { return wedgedOn(observeHealth(watching, observer, c.device, d.rate), *d) })
 }
 
@@ -238,13 +250,13 @@ func (c *coordinator) watchSeeks(d *delivery) {
 // sought watches the delivery made anew from where the device asked, the device being no longer let play out what it held.
 func (c *coordinator) sought() {
 	d := c.ready.local()
-	c.unmade(errSuperseded)
+	c.playing.unmade(errSuperseded)
 	c.operations = slices.DeleteFunc(c.operations, (*operation).finishedBeforeSeek)
 	c.watchProduction()
 	c.settle(d)
-	if c.stopDrain != nil {
-		c.stopDrain(errSuperseded)
-		c.stopDrain = nil
+	if c.playing.stopDrain != nil {
+		c.playing.stopDrain(errSuperseded)
+		c.playing.stopDrain = nil
 		c.watchHealth(d)
 	}
 	c.watchSeeks(d)

@@ -73,13 +73,7 @@ type coordinator struct {
 	interruption error
 	delivered    bool
 	starvation   *health.Fault
-	// made is the delivery as made since playback began or the device last sought; what watches it is called off with it.
-	made       context.Context
-	unmade     context.CancelCauseFunc
-	stopHealth context.CancelCauseFunc
-	stopDrain  context.CancelCauseFunc
-	// observer judges the playing cast, nil before it plays.
-	observer *health.Observer
+	playing      playingWatches
 }
 
 func newCoordinator(parent context.Context, c Cast, a recovery.Attempt) *coordinator {
@@ -255,12 +249,12 @@ const (
 
 // drain waits for a device that took the whole stream to say it played it out; one that never says is let go once that media has had time to play.
 func (c *coordinator) drain() {
-	if c.stopHealth != nil {
-		c.stopHealth(errSuperseded)
+	if c.playing.stopHealth != nil {
+		c.playing.stopHealth(errSuperseded)
 	}
 	d := c.ready.local()
 	waiting, stop := context.WithCancelCause(c.ctx)
-	c.stopDrain = stop
+	c.playing.stopDrain = stop
 	c.launchUntil(waiting, attempt.DrainElapsed, func() error {
 		// Castor held the device only while its read lagged, and that read is over.
 		if err := c.device.Resume(waiting); err != nil {

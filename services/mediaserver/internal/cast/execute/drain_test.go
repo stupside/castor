@@ -267,7 +267,7 @@ func TestSettlementJoinsTheProducerWatchBeforeRelease(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
 		reachAttemptState(t, c, attempt.Stopping)
-		c.made = c.ctx
+		c.playing.made = c.ctx
 		p := blockedProducer{release: make(chan struct{})}
 		c.settle(&delivery{sink: &fakeMechanism{wait: blocking}, output: p})
 		synctest.Wait()

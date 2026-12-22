@@ -86,7 +86,7 @@ func (c *coordinator) join() error {
 			err = errors.Join(err, teardown.Failures(c.ctx, op.err))
 		}
 		// Only the delivery as made last counts, however the device's end raced it.
-		if op.event == attempt.DeliverySettled && op.err == nil && op.off == c.made {
+		if op.event == attempt.DeliverySettled && op.err == nil && op.off == c.playing.made {
 			c.delivered = true
 		}
 	}
@@ -118,8 +118,8 @@ func (c *coordinator) finish() (ran, error) {
 		r = c.job.pending.reached
 	}
 	// Read once every worker joined, so nothing still writes it.
-	if c.observer != nil {
-		r.seen = c.observer.Latest()
+	if c.playing.observer != nil {
+		r.seen = c.playing.observer.Latest()
 	}
 	return r, err
 }
