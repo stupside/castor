@@ -398,27 +398,26 @@ func TestTheDeviceIsHeldExactlyWhileSomeoneHoldsItAndNeverWithoutAStream(t *test
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
-		name    string
-		do      func()
-		state   deviceState
-		holders Holder
+		name  string
+		do    func()
+		state deviceState
 	}{
-		{"it plays what it was handed", func() {}, playing, 0},
-		{"the viewer resumes an already playing device", func() { _ = d.Hold(t.Context(), Viewer, false) }, playing, 0},
-		{"castor holds it", func() { _ = d.Hold(t.Context(), Castor, true) }, held, Castor},
-		{"castor repeats its hold", func() { _ = d.Hold(t.Context(), Castor, true) }, held, Castor},
-		{"the viewer holds it too", func() { _ = d.Hold(t.Context(), Viewer, true) }, held, Castor | Viewer},
-		{"castor lets go while the viewer holds", func() { _ = d.Hold(t.Context(), Castor, false) }, held, Viewer},
-		{"the viewer lets go", func() { _ = d.Hold(t.Context(), Viewer, false) }, playing, 0},
-		{"castor holds it again", func() { _ = d.Hold(t.Context(), Castor, true) }, held, Castor},
-		{"the viewer moves the cast off its stream", d.Reload, noStream, 0},
+		{"it plays what it was handed", func() {}, playing},
+		{"the viewer resumes an already playing device", func() { _ = d.Hold(t.Context(), Viewer, false) }, playing},
+		{"castor holds it", func() { _ = d.Hold(t.Context(), Castor, true) }, heldByCastor},
+		{"castor repeats its hold", func() { _ = d.Hold(t.Context(), Castor, true) }, heldByCastor},
+		{"the viewer holds it too", func() { _ = d.Hold(t.Context(), Viewer, true) }, heldByBoth},
+		{"castor lets go while the viewer holds", func() { _ = d.Hold(t.Context(), Castor, false) }, heldByViewer},
+		{"the viewer lets go", func() { _ = d.Hold(t.Context(), Viewer, false) }, playing},
+		{"castor holds it again", func() { _ = d.Hold(t.Context(), Castor, true) }, heldByCastor},
+		{"the viewer moves the cast off its stream", d.Reload, noStream},
 	} {
 		step.do()
 		d.mu.Lock()
-		state, holders := d.moves.State(), d.holders
+		state := d.moves.State()
 		d.mu.Unlock()
-		if state != step.state || holders != step.holders || (holders != 0) != (state == held) {
-			t.Fatalf("after %q the device is %s held by %b, want %s held by %b", step.name, state, holders, step.state, step.holders)
+		if state != step.state {
+			t.Fatalf("after %q the device is %s, want %s", step.name, state, step.state)
 		}
 	}
 	if err := d.Hold(t.Context(), Castor, true); !errors.Is(err, ErrNotPlaying) {
@@ -513,6 +512,58 @@ func TestBufferingHoldSurvivesARefusedPauseAfterRemoteResume(t *testing.T) {
 		}
 		if want := []string{"play", "pause", "pause", "resume"}; !slices.Equal(r.presses, want) {
 			t.Errorf("presses %v, want %v", r.presses, want)
+		}
+	})
+}
+
+func TestAPauseOfCastorsThatLandedUnansweredIsUndoneNotTakenForTheViewers(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		then func(context.Context, *Device)
+	}{
+		{"the device says it is paused", func(ctx context.Context, d *Device) { d.Position(ctx) }},
+		{"castor lets the device go", func(ctx context.Context, d *Device) { _ = d.Resume(ctx) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &remote{refusePause: true}
+				d := r.device(t, 30*time.Second)
+				ctx := t.Context()
+				if err := d.Play(ctx, fromAMinuteIn); err != nil {
+					t.Fatal(err)
+				}
+				if err := d.Pause(ctx); err == nil {
+					t.Fatal("the failed pause was not reported")
+				}
+				r.paused = true
+				tt.then(ctx, d)
+				if want := []string{"play", "pause", "resume"}; !slices.Equal(r.presses, want) {
+					t.Errorf("the device was pressed %v, want %v", r.presses, want)
+				}
+				if _, paused, ok := d.Position(ctx); !ok || paused {
+					t.Errorf("paused = %v, known = %v, want the device playing on", paused, ok)
+				}
+			})
+		})
+	}
+}
+
+func TestAPauseTheViewersRemoteMakesAfterCastorsFailedIsTheViewers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{refusePause: true}
+		d := r.device(t, 30*time.Second)
+		ctx := t.Context()
+		if err := d.Play(ctx, fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		_ = d.Pause(ctx)
+		d.Position(ctx)
+		r.paused = true
+		if _, paused, ok := d.Position(ctx); !ok || !paused {
+			t.Errorf("paused = %v, known = %v, want the viewer's pause kept", paused, ok)
+		}
+		if want := []string{"play", "pause"}; !slices.Equal(r.presses, want) {
+			t.Errorf("the device was pressed %v, want %v", r.presses, want)
 		}
 	})
 }

@@ -19,28 +19,55 @@ import (
 // ErrNotPlaying refuses a pause before the device took a stream.
 var ErrNotPlaying = errors.New("the device plays no stream yet")
 
-// Holder is who holds the device paused; it plays while no one does.
+// Holder is who asks for the device to be held paused; it plays while no one does.
 type Holder uint8
 
 const (
-	Castor Holder = 1 << iota
+	Castor Holder = iota
 	// Viewer owns a user pause, whether requested through Castor or the remote.
 	Viewer
 )
 
-// deviceState is what the lent device is doing, as the last stream handed and the last hold left it.
+// holds and letsGo are the holder's moves, and alone the state only it holds the device in.
+func (h Holder) holds() deviceEvent {
+	return [...]deviceEvent{Castor: castorHolds, Viewer: viewerHolds}[h]
+}
+
+func (h Holder) letsGo() deviceEvent {
+	return [...]deviceEvent{Castor: castorLetsGo, Viewer: viewerLetsGo}[h]
+}
+
+func (h Holder) alone() deviceState {
+	return [...]deviceState{Castor: heldByCastor, Viewer: heldByViewer}[h]
+}
+
+// deviceState is what the lent device is doing, and who holds it paused.
 type deviceState uint8
 
 const (
 	// noStream is a device that took no stream yet, or was moved off the one it took.
 	noStream deviceState = iota
 	playing
-	// held is a device paused by at least one holder.
-	held
+	// pauseUnanswered is a device castor failed to pause, which may have paused all the same.
+	pauseUnanswered
+	heldByCastor
+	heldByViewer
+	heldByBoth
 )
 
 func (s deviceState) String() string {
-	return [...]string{noStream: "no-stream", playing: "playing", held: "held"}[s]
+	return [...]string{
+		noStream:        "no-stream",
+		playing:         "playing",
+		pauseUnanswered: "pause-unanswered",
+		heldByCastor:    "held-by-castor",
+		heldByViewer:    "held-by-viewer",
+		heldByBoth:      "held-by-both",
+	}[s]
+}
+
+func (s deviceState) held() bool {
+	return s == heldByCastor || s == heldByViewer || s == heldByBoth
 }
 
 type deviceEvent uint8
@@ -48,21 +75,40 @@ type deviceEvent uint8
 const (
 	streamHanded deviceEvent = iota
 	streamLeft
-	holdBegun
-	holdEnded
+	castorHolds
+	castorLetsGo
+	castorPauseFailed
+	viewerHolds
+	viewerLetsGo
 )
 
 func (e deviceEvent) String() string {
-	return [...]string{streamHanded: "stream-handed", streamLeft: "stream-left", holdBegun: "hold-begun", holdEnded: "hold-ended"}[e]
+	return [...]string{
+		streamHanded:      "stream-handed",
+		streamLeft:        "stream-left",
+		castorHolds:       "castor-holds",
+		castorLetsGo:      "castor-lets-go",
+		castorPauseFailed: "castor-pause-failed",
+		viewerHolds:       "viewer-holds",
+		viewerLetsGo:      "viewer-lets-go",
+	}[e]
 }
 
-// lentDevice is the lifecycle of a lent device: held exactly while someone holds it, and never without a stream.
+// lentDevice is the lifecycle of a lent device, which no one holds without a stream.
 func lentDevice() *machine.Machine[deviceState, deviceEvent] {
+	streaming := []deviceState{playing, pauseUnanswered, heldByCastor, heldByViewer, heldByBoth}
 	return machine.New("lent device", noStream, nil, []machine.Edge[deviceState, deviceEvent]{
-		{On: streamHanded, From: []deviceState{noStream, playing, held}, To: playing},
-		{On: streamLeft, From: []deviceState{playing, held}, To: noStream},
-		{On: holdBegun, From: []deviceState{playing}, To: held},
-		{On: holdEnded, From: []deviceState{held}, To: playing},
+		{On: streamHanded, From: append([]deviceState{noStream}, streaming...), To: playing},
+		{On: streamLeft, From: streaming, To: noStream},
+		{On: castorHolds, From: []deviceState{playing, pauseUnanswered}, To: heldByCastor},
+		{On: castorHolds, From: []deviceState{heldByViewer}, To: heldByBoth},
+		{On: castorLetsGo, From: []deviceState{heldByCastor, pauseUnanswered}, To: playing},
+		{On: castorLetsGo, From: []deviceState{heldByBoth}, To: heldByViewer},
+		{On: castorPauseFailed, From: []deviceState{playing, pauseUnanswered}, To: pauseUnanswered},
+		{On: viewerHolds, From: []deviceState{playing, pauseUnanswered}, To: heldByViewer},
+		{On: viewerHolds, From: []deviceState{heldByCastor}, To: heldByBoth},
+		{On: viewerLetsGo, From: []deviceState{heldByViewer}, To: playing},
+		{On: viewerLetsGo, From: []deviceState{heldByBoth}, To: heldByCastor},
 	}, nil)
 }
 
@@ -74,10 +120,8 @@ type Device struct {
 	heard func(*castorv1.Playhead)
 
 	// mu is held across pause and resume presses, so the viewer's and castor's never interleave.
-	mu sync.Mutex
-	// moves is held exactly while holders is not empty; only handStream, leaveStream and hold change either.
-	moves   *machine.Machine[deviceState, deviceEvent]
-	holders Holder
+	mu    sync.Mutex
+	moves *machine.Machine[deviceState, deviceEvent]
 	// Position calls overlap. A command invalidates all outstanding readings,
 	// and a newer accepted reading invalidates earlier ones.
 	requested, accepted uint64
@@ -111,7 +155,7 @@ func (d *Device) Play(ctx context.Context, p playback.Request) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.handStream(ctx)
+	d.moves.Take(ctx, streamHanded)
 	d.accepted = d.requested
 	d.begins, d.runtime, d.saidAt = p.Begins, p.Stream.Length(), time.Time{}
 	return nil
@@ -183,32 +227,8 @@ func (d *Device) AwaitEnd(ctx context.Context) error {
 func (d *Device) Reload() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.leaveStream()
-	d.accepted = d.requested
-}
-
-// handStream is a stream handed, which plays whatever pause came before.
-func (d *Device) handStream(ctx context.Context) {
-	d.holders = 0
-	d.moves.Take(ctx, streamHanded)
-}
-
-// leaveStream is the device moved off its stream, which no one holds any longer.
-func (d *Device) leaveStream() {
-	d.holders = 0
 	d.moves.Take(context.Background(), streamLeft)
-}
-
-// hold is who holds the device now, paused while anyone does.
-func (d *Device) hold(ctx context.Context, holders Holder) {
-	before := d.holders
-	d.holders = holders
-	switch {
-	case before == 0 && holders != 0:
-		d.moves.Take(ctx, holdBegun)
-	case before != 0 && holders == 0:
-		d.moves.Take(ctx, holdEnded)
-	}
+	d.accepted = d.requested
 }
 
 func (d *Device) streaming() bool { return !d.moves.Is(noStream) }
@@ -225,27 +245,37 @@ func (d *Device) Hold(ctx context.Context, by Holder, held bool) error {
 	if !d.streaming() {
 		return ErrNotPlaying
 	}
-	holders := d.holders &^ by
-	if held {
-		holders |= by
+	was := d.moves.State()
+	event, pressed := by.holds(), !was.held()
+	if !held {
+		event, pressed = by.letsGo(), was == by.alone() || was == pauseUnanswered
 	}
-	if pause := holders != 0; pause != (d.holders != 0) {
-		if err := d.done(ctx, press(pause)); err != nil {
+	if !d.moves.Can(event) {
+		// It holds the device already, or did not.
+		return nil
+	}
+	if pressed {
+		if err := d.press(ctx, held); err != nil {
+			if by == Castor && held {
+				d.moves.Take(ctx, castorPauseFailed)
+			}
 			return err
 		}
-		d.accepted = d.requested
 	}
-	d.hold(ctx, holders)
+	d.moves.Take(ctx, event)
 	d.publish()
 	return nil
 }
 
-// press is the call that pauses the device, or resumes it.
-func press(pause bool) *mediav1.DeviceCommand_Call {
+// press pauses the device, or resumes it, and drops what it was asked before.
+func (d *Device) press(ctx context.Context, pause bool) error {
+	call := &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Resume{Resume: &mediav1.DeviceCommand_Resume{}}}
 	if pause {
-		return &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Pause{Pause: &mediav1.DeviceCommand_Pause{}}}
+		call = &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Pause{Pause: &mediav1.DeviceCommand_Pause{}}}
 	}
-	return &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Resume{Resume: &mediav1.DeviceCommand_Resume{}}}
+	err := d.done(ctx, call)
+	d.accepted = d.requested
+	return err
 }
 
 func (d *Device) Position(ctx context.Context) (at time.Duration, paused, ok bool) {
@@ -267,25 +297,39 @@ func (d *Device) Position(ctx context.Context) (at time.Duration, paused, ok boo
 	}
 	d.accepted = request
 
-	switch {
-	case paused && d.holders == 0:
-		d.hold(ctx, Viewer)
-	case !paused && d.holders&Castor != 0:
-		// The viewer resumed, but buffering still requires a pause. Keep
-		// that hold on failure so the next observation can retry it.
-		d.hold(ctx, Castor)
-		if err := d.done(ctx, press(true)); err != nil {
-			return 0, false, false
-		}
-		d.accepted = d.requested
-		paused = true
-	case !paused && d.holders == Viewer:
-		d.hold(ctx, 0)
+	paused, err = d.reconcile(ctx, paused)
+	if err != nil {
+		return 0, false, false
 	}
 
 	d.at, d.saidAt = at, time.Now()
 	d.publish()
 	return at, paused, true
+}
+
+// reconcile brings who holds the device in line with what it says, and says whether it is paused then.
+// A press that fails leaves the state as it is, so the next reading tries again.
+func (d *Device) reconcile(ctx context.Context, paused bool) (bool, error) {
+	if !paused {
+		d.moves.Take(ctx, viewerLetsGo)
+	}
+	switch state := d.moves.State(); {
+	case state == pauseUnanswered:
+		// Castor gave this pause up, so one that landed is undone rather than taken for the viewer's.
+		if paused {
+			if err := d.press(ctx, false); err != nil {
+				return false, err
+			}
+		}
+		d.moves.Take(ctx, castorLetsGo)
+		return false, nil
+	case paused && state == playing:
+		d.moves.Take(ctx, viewerHolds)
+	case !paused && state == heldByCastor:
+		// The viewer resumed, but buffering still requires a pause.
+		return true, d.press(ctx, true)
+	}
+	return paused, nil
 }
 
 // Follow asks the device where it plays whenever nothing else has for a while, until ctx ends.
@@ -322,7 +366,7 @@ func (d *Device) publish() {
 	if !d.streaming() || d.saidAt.IsZero() {
 		return
 	}
-	head := &castorv1.Playhead{Position: durationpb.New(d.begins + d.at), Paused: d.moves.Is(held)}
+	head := &castorv1.Playhead{Position: durationpb.New(d.begins + d.at), Paused: d.moves.State().held()}
 	if d.runtime > 0 {
 		head.Duration = durationpb.New(d.begins + d.runtime)
 	}
