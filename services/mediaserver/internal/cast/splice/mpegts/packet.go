@@ -91,3 +91,18 @@ func presentation(pkt []byte) (time.Duration, bool) {
 	ticks := int64(h[9]>>1&7)<<30 | int64(h[10])<<22 | int64(h[11]>>1)<<15 | int64(h[12])<<7 | int64(h[13]>>1)
 	return time.Duration(ticks) * time.Second / 90000, true
 }
+
+// wrap is where a PTS, 33 bits at 90 kHz, starts over.
+const wrap = (1 << 33) * time.Second / 90000
+
+// nearest is pts moved by whole wraps to where it lies closest to reference.
+func nearest(pts, reference time.Duration) time.Duration {
+	apart := (pts - reference) % wrap
+	switch {
+	case apart > wrap/2:
+		apart -= wrap
+	case apart < -wrap/2:
+		apart += wrap
+	}
+	return reference + apart
+}

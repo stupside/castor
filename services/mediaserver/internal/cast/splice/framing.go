@@ -23,6 +23,8 @@ type Framing interface {
 // Scanner reads a stream in the order it is written, holding what a write leaves unfinished, and reports what opens in it.
 type Scanner interface {
 	Scan(p []byte, found func(Event))
+	// Nearest is pts moved by whole turns of the container's clock to where it lies closest to reference.
+	Nearest(pts, reference time.Duration) time.Duration
 }
 
 // Trimmer passes a stream on less the sound it drops, whole frames at a time.

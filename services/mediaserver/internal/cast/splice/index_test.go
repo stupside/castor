@@ -24,6 +24,8 @@ func (s *bytesScanner) Scan(p []byte, found func(Event)) {
 	}
 }
 
+func (*bytesScanner) Nearest(pts, _ time.Duration) time.Duration { return pts }
+
 func TestAnIndexListsWhatAnyFramingReports(t *testing.T) {
 	x := NewIndex(&bytesScanner{})
 	_, _ = x.Write([]byte("Kpp"))

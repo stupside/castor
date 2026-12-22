@@ -32,6 +32,9 @@ type Index struct {
 	// latest is the time of the last picture seen, whether a keyframe or not.
 	latest time.Duration
 	seen   bool
+	// clock is the last time read, which the next one is taken nearest to, since a container's clock starts over.
+	clock   time.Duration
+	clocked bool
 
 	// sounds lists where each audio frame opens, and when.
 	sounds []mark
@@ -42,12 +45,23 @@ func NewIndex(scan Scanner) *Index {
 	return &Index{more: make(chan struct{}), scan: scan}
 }
 
+// Near says the stream begins around pts on another index's clock, so the two count on through the same turns; it comes before the first Write.
+func (x *Index) Near(pts time.Duration) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.clock, x.clocked = pts, true
+}
+
 // Write scans p, which must be written to the buffer before it is indexed: a cut is only listed once its bytes are readable.
 func (x *Index) Write(p []byte) (int, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	listed := false
 	x.scan.Scan(p, func(e Event) {
+		if x.clocked {
+			e.PTS = x.scan.Nearest(e.PTS, x.clock)
+		}
+		x.clock, x.clocked = e.PTS, true
 		switch e.Kind {
 		case Sound:
 			x.sounds = append(x.sounds, mark{offset: e.Offset, pts: e.PTS})
@@ -171,6 +185,9 @@ var ErrNoMatch = errors.New("the stream has no keyframe at that time")
 func (x *Index) Matching(ctx context.Context, pts, tolerance time.Duration) (Cut, error) {
 	for {
 		x.mu.Lock()
+		if x.clocked {
+			pts = x.scan.Nearest(pts, x.clock)
+		}
 		i := slices.IndexFunc(x.cuts, func(c Cut) bool { return c.PTS >= pts-tolerance })
 		var cut Cut
 		if i >= 0 {

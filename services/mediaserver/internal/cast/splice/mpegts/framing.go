@@ -56,6 +56,8 @@ func (s *scanner) Scan(p []byte, found func(splice.Event)) {
 	s.partial = append(s.partial[:0], data...)
 }
 
+func (*scanner) Nearest(pts, reference time.Duration) time.Duration { return nearest(pts, reference) }
+
 func (s *scanner) packet(pkt []byte, found func(splice.Event)) {
 	pid := int(pkt[1]&0x1f)<<8 | int(pkt[2])
 	start := pkt[1]&0x40 != 0

@@ -31,7 +31,7 @@ func (s *trimmer) Trim(p []byte) []byte {
 		if pkt[0] == syncByte && s.sound >= 0 && int(pkt[1]&0x1f)<<8|int(pkt[2]) == s.sound {
 			if pkt[1]&0x40 != 0 {
 				pts, ok := presentation(pkt)
-				s.dropping = ok && pts < s.before
+				s.dropping = ok && nearest(pts, s.before) < s.before
 			}
 			if s.dropping {
 				continue

@@ -70,9 +70,15 @@ func TestJoinTracksAudioAcrossPIDChangesAndSilentStages(t *testing.T) {
 }
 
 func TestJoinAccountsForTimestampRollover(t *testing.T) {
-	const wrap = (1 << 33) * time.Second / 90000
-	if !after(0, wrap-time.Millisecond) || after(wrap-time.Millisecond, 0) || after(0, 0) {
-		t.Fatal("incorrect order around the PTS rollover")
+	tables := slices.Concat(pat(), pmt())
+	last, first := soundAt(wrap-20*time.Millisecond), soundAt(0)
+	join := Framing{}.Joiner(bytes.NewReader(slices.Concat(tables, last)))
+	if err := iotest.TestReader(join, slices.Concat(tables, last)); err != nil {
+		t.Fatal(err)
+	}
+	join.Next(bytes.NewReader(slices.Concat(tables, last, first)))
+	if err := iotest.TestReader(join, slices.Concat(tables, first)); err != nil {
+		t.Fatalf("sound past the rollover: %v", err)
 	}
 }
 
