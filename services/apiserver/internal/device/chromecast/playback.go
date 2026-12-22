@@ -131,10 +131,15 @@ func (p *playback) apply(response *castmedia.MediaStatusResponse) {
 	}
 }
 
+// isStatusOf is whether a status names the stream loaded; one that names none may be another sender's.
+func isStatusOf(status castmedia.Media, content string) bool {
+	return status.Media.ContentId == content
+}
+
 // observe turns one status into what it says of the device, if it is of this Play's media.
 func (p *playback) observe(status castmedia.Media) {
 	if p.mediaSession == 0 {
-		if status.Media.ContentId != p.content || status.MediaSessionId == 0 {
+		if !isStatusOf(status, p.content) || status.MediaSessionId == 0 {
 			return
 		}
 		p.mediaSession = status.MediaSessionId

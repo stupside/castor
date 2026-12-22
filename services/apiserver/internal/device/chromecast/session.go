@@ -224,7 +224,7 @@ func (s *session) mediaRequest(ctx context.Context, msg string) (int, []byte, er
 	return mediaSession, reply, nil
 }
 
-// loadVerdict accepts the requested stream only when the receiver's answer does not identify a different one.
+// loadVerdict accepts a LOAD only when the receiver's answer names the stream it asked for.
 func loadVerdict(reply []byte, contentID string) error {
 	var response castmedia.MediaStatusResponse
 	if err := json.Unmarshal(reply, &response); err != nil {
@@ -236,23 +236,16 @@ func loadVerdict(reply []byte, contentID string) error {
 	if len(response.Status) == 0 {
 		return errors.New("chromecast answered LOAD without a media status")
 	}
-	var matched bool
-	var other string
 	for _, status := range response.Status {
-		got := status.Media.ContentId
-		if got != "" && got != contentID {
-			other = got
+		if !isStatusOf(status, contentID) {
 			continue
 		}
-		matched = matched || got == contentID
 		if status.PlayerState == stateIdle && status.IdleReason == idleError {
 			return errors.New("chromecast refused the media: the receiver went idle with an error")
 		}
+		return nil
 	}
-	if !matched && other != "" {
-		return fmt.Errorf("chromecast answered LOAD with a different stream %q", other)
-	}
-	return nil
+	return fmt.Errorf("chromecast answered LOAD with a different stream %q", response.Status[0].Media.ContentId)
 }
 
 // mediaReceiver returns the Default Media Receiver's transport, launching it unless it already runs.

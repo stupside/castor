@@ -185,6 +185,9 @@ func TestChromecastPlayReturnsTheReceiversVerdictOnTheLoad(t *testing.T) {
 		{"a status for an older stream does not accept the load", func(id int, _ mediaItem) []any {
 			return []any{mediaStatus(id, "http://origin.test/previous.mp4", "PLAYING", "")}
 		}, true},
+		{"a status that names no stream does not accept the load", func(id int, _ mediaItem) []any {
+			return []any{mediaStatus(id, "", "PLAYING", "")}
+		}, true},
 		{"another media session beside this load is ignored", func(id int, load mediaItem) []any {
 			answer := mediaStatus(id, load.ContentId, "BUFFERING", "")
 			answer.Status = append([]castmedia.Media{{MediaSessionId: 2, PlayerState: "IDLE", IdleReason: "ERROR", Media: castmedia.MediaItem{ContentId: "http://origin.test/previous.mp4"}}}, answer.Status...)
