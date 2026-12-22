@@ -22,9 +22,14 @@ type session struct {
 	appID string
 	name  string
 	hc    *http.Client
+	// password lets castor sideload its channel, empty where the operator gave none.
+	password string
 }
 
-var _ device.Device = (*session)(nil)
+var (
+	_ device.Device   = (*session)(nil)
+	_ device.Preparer = (*session)(nil)
+)
 
 // get reads at most limit bytes of an ECP answer, refusing any status but 200.
 func get(ctx context.Context, hc *http.Client, u *url.URL, limit int64) ([]byte, error) {

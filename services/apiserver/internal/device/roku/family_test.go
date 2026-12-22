@@ -37,11 +37,12 @@ func TestDiscoveryNamesARokuByItsOwnerSetName(t *testing.T) {
 
 func TestConnectVerifiesTheChannelItWillLaunch(t *testing.T) {
 	for _, tt := range []struct {
-		name, apps, appID string
-		wantErr           bool
+		name, apps, appID, password string
+		wantErr                     bool
 	}{
 		{name: "castor's dev channel is installed", apps: `<apps><app id="dev">Castor</app></apps>`},
 		{name: "a foreign dev channel and no password", apps: `<apps><app id="dev">SomeoneElse</app></apps>`, wantErr: true},
+		{name: "a foreign dev channel that Prepare replaces", apps: `<apps><app id="dev">SomeoneElse</app></apps>`, password: "developer-password"},
 		{name: "a published app that is not installed", apps: `<apps><app id="12345">MyChannel</app></apps>`, appID: "99999", wantErr: true},
 		{name: "a published app is installed", apps: `<apps><app id="12345">MyChannel</app></apps>`, appID: "12345"},
 	} {
@@ -54,7 +55,7 @@ func TestConnectVerifiesTheChannelItWillLaunch(t *testing.T) {
 				_, _ = io.WriteString(w, tt.apps)
 			}))
 			defer ts.Close()
-			_, err := Family{Config: Config{AppID: tt.appID}}.Connect(t.Context(), device.Info{Name: "Bedroom Roku", Type: familyType, Address: ts.URL})
+			_, err := Family{Config: Config{AppID: tt.appID, Password: tt.password}}.Connect(t.Context(), device.Info{Name: "Bedroom Roku", Type: familyType, Address: ts.URL})
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Connect() = %v, wantErr %v", err, tt.wantErr)
 			}

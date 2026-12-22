@@ -65,6 +65,11 @@ type Device interface {
 	Close() error
 }
 
+// Preparer is a Device with work left once connected that outlasts the time a connection is given; it bounds its own wait.
+type Preparer interface {
+	Prepare(ctx context.Context) error
+}
+
 var ErrNoPosition = errors.New("the device does not report its position")
 
 type Playhead struct {

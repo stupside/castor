@@ -125,14 +125,15 @@ func (f Family) Connect(ctx context.Context, info device.Info) (device.Device, e
 	}
 
 	dev := &session{
-		ecp:   &url.URL{Scheme: "http", Host: root.Host},
-		appID: cmp.Or(f.Config.AppID, devAppID),
-		name:  info.Name,
-		hc:    &http.Client{Timeout: httpTimeout},
+		ecp:      &url.URL{Scheme: "http", Host: root.Host},
+		appID:    cmp.Or(f.Config.AppID, devAppID),
+		name:     info.Name,
+		hc:       &http.Client{Timeout: httpTimeout},
+		password: f.Config.Password,
 	}
 
 	if dev.appID == devAppID {
-		if err := dev.ensureChannel(ctx, f.Config); err != nil {
+		if err := dev.checkChannel(ctx); err != nil {
 			return nil, err
 		}
 		return dev, nil

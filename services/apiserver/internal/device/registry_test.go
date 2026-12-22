@@ -57,3 +57,45 @@ func TestConnectingAnUnresponsiveDeviceUsesTheNetworkBudget(t *testing.T) {
 		}
 	})
 }
+
+// slowToPrepare is a device that takes a minute to be ready once connected.
+type slowToPrepare struct {
+	idle
+	closed *bool
+}
+
+func (slowToPrepare) Prepare(ctx context.Context) error {
+	select {
+	case <-time.After(time.Minute):
+		return nil
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+}
+
+func (d slowToPrepare) Close() error { *d.closed = true; return nil }
+
+type installing struct {
+	stub
+	closed *bool
+}
+
+func (f installing) Connect(context.Context, Info) (Device, error) {
+	return slowToPrepare{closed: f.closed}, nil
+}
+
+func TestADeviceIsPreparedForLongerThanAConnectionTakes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		closed := false
+		reach := Registry{Families: []Family{installing{closed: &closed}}, Timeout: time.Second}
+		if _, err := reach.Connect(t.Context(), Info{Type: "push", Address: "10.0.0.9"}); err != nil || closed {
+			t.Errorf("Connect = %v, closed %t; want the device once it is prepared", err, closed)
+		}
+		stopped := errors.New("cast stopped")
+		ctx, stop := context.WithCancelCause(t.Context())
+		time.AfterFunc(10*time.Second, func() { stop(stopped) })
+		if _, err := reach.Connect(ctx, Info{Type: "push", Address: "10.0.0.9"}); !errors.Is(err, stopped) || !closed {
+			t.Errorf("Connect = %v, closed %t; want the cast's stop, with the connection let go", err, closed)
+		}
+	})
+}
