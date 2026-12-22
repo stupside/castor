@@ -55,7 +55,7 @@ export const shadow = stylex.defineVars({
   // The ink line under drawn things, as the mascot's outline sits under it.
   inked: `0 2px 0 ${color.ink}`,
   inkedHigh: `0 3px 0 ${color.ink}`,
-  ring: `0 0 0 3px ${color.accentSoft}`,
+  ring: `0 0 0 3px ${color.accentStrong}`,
 });
 
 export const space = stylex.defineConsts({

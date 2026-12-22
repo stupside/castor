@@ -259,8 +259,14 @@ const styles = stylex.create({
     boxShadow: {
       default: null,
       [stylex.when.descendant(":checked")]: shadow.inked,
-      [stylex.when.descendant(":focus-visible")]: shadow.ring,
     },
+    // An outline, because the checked shadow would hide a ring and a focused radio is a checked one.
+    outlineStyle: {
+      default: "none",
+      [stylex.when.descendant(":focus-visible")]: "solid",
+    },
+    outlineWidth: 3,
+    outlineColor: color.accentStrong,
     transform: {
       default: null,
       [stylex.when.descendant(":checked")]: "translateY(-1px)",
