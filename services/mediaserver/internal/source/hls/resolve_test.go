@@ -164,6 +164,24 @@ high.m3u8
 	}
 }
 
+func TestThePreferredLanguageIsKeptWhenItIsMuxedIntoTheVariant(t *testing.T) {
+	const master = `#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",DEFAULT=YES
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="French",LANGUAGE="fr",URI="audio/fr.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="a"
+low.m3u8
+`
+	client := &sourcetest.Documents{ByPath: map[string]string{"/master.m3u8": master, "/low.m3u8": mediaPlaylist, "/audio/fr.m3u8": mediaPlaylist}}
+	resolver := source.NewResolver(client, 1080, []string{"en", "fr"}, source.Formats{Format{}})
+	got, err := resolver.Resolve(t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), source.Rendition{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Rendition.AudioLanguage != "en" || got.Rendition.AudioURL != nil {
+		t.Fatalf("selected %q from %v, want the English muxed into the variant", got.Rendition.AudioLanguage, got.Rendition.AudioURL)
+	}
+}
+
 func TestAudioOnlyMasterIsNotAVideoRendition(t *testing.T) {
 	const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS=\"mp4a.40.2\"\naudio.m3u8\n"
 	client := &sourcetest.Documents{ByPath: map[string]string{"/master.m3u8": master}}

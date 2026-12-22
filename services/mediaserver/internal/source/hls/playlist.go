@@ -84,7 +84,7 @@ func (d document) audioFor(v variant, languages []string) audioRendition {
 	for _, language := range languages {
 		if language != "" {
 			for _, a := range group {
-				if a.url != nil && source.SameLanguage(a.language, language) {
+				if source.SameLanguage(a.language, language) {
 					return a
 				}
 			}
