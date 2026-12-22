@@ -374,6 +374,7 @@ function Controls({
             format={clock}
             onChange={setDrag}
             onCommit={commit}
+            onCancel={() => setDrag(undefined)}
           />
         )}
       </Stack>
