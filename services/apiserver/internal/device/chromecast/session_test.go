@@ -613,9 +613,9 @@ type mediaCommand struct {
 	ActiveTrackIDs    []int
 }
 
-// receiverRecording is a device whose receiver runs the Default Media Receiver, answers a LOAD with what loaded says, and records every media command after it.
+// receiverRecording is a device whose receiver runs the Default Media Receiver, answers a LOAD with what loaded says, and records every media command after it, answering each with what answer says.
 // The receiver reads the envelopes itself, which say who a message is addressed to.
-func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) []any) (*session, func() []mediaCommand) {
+func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) []any, answer func(requestID int, command mediaCommand) []any) (*session, func() []mediaCommand) {
 	t.Helper()
 	near, far := net.Pipe()
 	dev := &session{}
@@ -647,12 +647,11 @@ func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) 
 				answers = loaded(req.RequestID, req.Media)
 			case "CONNECT":
 			default:
+				command := mediaCommand{Type: req.Type, Destination: msg.GetDestinationId(), MediaSessionID: req.MediaSessionID, ActiveTrackIDs: req.ActiveTrackIDs}
 				mu.Lock()
-				heard = append(heard, mediaCommand{Type: req.Type, Destination: msg.GetDestinationId(), MediaSessionID: req.MediaSessionID, ActiveTrackIDs: req.ActiveTrackIDs})
+				heard = append(heard, command)
 				mu.Unlock()
-				if req.Type == "PAUSE" {
-					answers = []any{mediaStatus(req.RequestID, "", "PAUSED", "")}
-				}
+				answers = answer(req.RequestID, command)
 			}
 			for _, a := range answers {
 				if receiver.send(t.Context(), senderID, nsMedia, a) != nil {
@@ -672,12 +671,20 @@ func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) 
 	}
 }
 
+// obeys answers a media command as a receiver that carried it out.
+func obeys(requestID int, command mediaCommand) []any {
+	if command.Type == "PAUSE" {
+		return []any{mediaStatus(requestID, "", "PAUSED", "")}
+	}
+	return []any{mediaStatus(requestID, "", "PLAYING", "")}
+}
+
 func playingNothingYet(requestID int, load mediaItem) []any {
 	return []any{mediaStatus(requestID, load.ContentId, "BUFFERING", "")}
 }
 
 func TestAMediaCommandGoesToTheTransportThePlayLoadedOn(t *testing.T) {
-	dev, heard := receiverRecording(t, playingNothingYet)
+	dev, heard := receiverRecording(t, playingNothingYet, obeys)
 	if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.mp4"}, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)}); err != nil {
 		t.Fatal(err)
 	}
@@ -689,12 +696,17 @@ func TestAMediaCommandGoesToTheTransportThePlayLoadedOn(t *testing.T) {
 	}
 }
 
+// playingWithACaptionTrack is a status of the media loaded, reporting the caption track its playlist lists.
+func playingWithACaptionTrack(requestID int, content string) any {
+	return jsontext.Value(fmt.Sprintf(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playerState":"PLAYING","activeTrackIds":[],"media":{"contentId":%q,"tracks":[{"trackId":1,"type":"TEXT","language":"und","name":"Transcription"}]}}],"requestId":%d}`, content, requestID))
+}
+
+// reportsItsTrack reports the track more than once, as a receiver repeats its media in later statuses.
+func reportsItsTrack(requestID int, load mediaItem) []any {
+	return []any{mediaStatus(requestID, load.ContentId, "BUFFERING", ""), playingWithACaptionTrack(0, load.ContentId), playingWithACaptionTrack(0, load.ContentId)}
+}
+
 func TestAPlaylistsOwnCaptionsAreShownOnceTheReceiverReportsThem(t *testing.T) {
-	reportsItsTrack := func(requestID int, load mediaItem) []any {
-		withTrack := jsontext.Value(fmt.Sprintf(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playerState":"PLAYING","activeTrackIds":[],"media":{"contentId":%q,"tracks":[{"trackId":1,"type":"TEXT","language":"und","name":"Transcription"}]}}],"requestId":0}`, load.ContentId))
-		// The track is reported more than once, as a receiver repeats its media in later statuses.
-		return []any{mediaStatus(requestID, load.ContentId, "BUFFERING", ""), withTrack, withTrack}
-	}
 	for _, tt := range []struct {
 		name     string
 		captions *mediav1.DeviceCommand_Play_EmbeddedCaptions
@@ -705,7 +717,7 @@ func TestAPlaylistsOwnCaptionsAreShownOnceTheReceiverReportsThem(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				dev, heard := receiverRecording(t, reportsItsTrack)
+				dev, heard := receiverRecording(t, reportsItsTrack, obeys)
 				play := devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)
 				play.GetPlaylist().EmbeddedCaptions = tt.captions
 				if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/master.m3u8"}, Play: play}); err != nil {
@@ -720,4 +732,39 @@ func TestAPlaylistsOwnCaptionsAreShownOnceTheReceiverReportsThem(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestCaptionsTheReceiverRefusedToShowAreAskedForAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		asked := 0
+		dev, heard := receiverRecording(t, reportsItsTrack, func(requestID int, command mediaCommand) []any {
+			if command.Type != "EDIT_TRACKS_INFO" {
+				return []any{playingWithACaptionTrack(requestID, "")}
+			}
+			if asked++; asked == 1 {
+				return []any{castmedia.PayloadHeader{Type: "INVALID_PLAYER_STATE", RequestId: requestID}}
+			}
+			return obeys(requestID, command)
+		})
+		play := devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)
+		play.GetPlaylist().EmbeddedCaptions = &mediav1.DeviceCommand_Play_EmbeddedCaptions{}
+		if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/master.m3u8"}, Play: play}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		// Each resume is answered with another status that reports the track.
+		for range 2 {
+			if err := dev.Resume(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		var commands []string
+		for _, command := range heard() {
+			commands = append(commands, command.Type)
+		}
+		if want := []string{"EDIT_TRACKS_INFO", "PLAY", "EDIT_TRACKS_INFO", "PLAY"}; !slices.Equal(commands, want) {
+			t.Errorf("the receiver heard %v, want %v: asked again once after its refusal, and never after it obeyed", commands, want)
+		}
+	})
 }

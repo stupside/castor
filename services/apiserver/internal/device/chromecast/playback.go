@@ -8,7 +8,6 @@ import (
 
 	castmedia "github.com/vishen/go-chromecast/cast"
 
-	"github.com/stupside/castor/internal/machine"
 	"github.com/stupside/castor/services/apiserver/internal/device"
 )
 
@@ -16,33 +15,6 @@ var (
 	errRefused = errors.New("chromecast refused the media: the receiver went idle with an error before playback began")
 	errFailed  = errors.New("chromecast playback ended with receiver error")
 )
-
-// captionsState is a playlist's own caption track, from the playlist listing it to the receiver being asked to show it.
-type captionsState uint8
-
-const (
-	// captionsListed is a track the receiver has not been asked to show.
-	captionsListed captionsState = iota
-	// captionsAsked is a track the receiver was asked to show, once, so a viewer who turns it off keeps it off.
-	captionsAsked
-)
-
-func (s captionsState) String() string {
-	return [...]string{captionsListed: "listed", captionsAsked: "asked"}[s]
-}
-
-type captionsEvent uint8
-
-const captionsShown captionsEvent = iota
-
-func (captionsEvent) String() string { return "shown" }
-
-// ownCaptions is the track of a playlist that lists captions of its own.
-func ownCaptions() *machine.Machine[captionsState, captionsEvent] {
-	return machine.New("chromecast captions", captionsListed, []captionsState{captionsAsked}, []machine.Edge[captionsState, captionsEvent]{
-		{On: captionsShown, From: []captionsState{captionsListed}, To: captionsAsked},
-	}, nil)
-}
 
 // playback follows the one Play the device was last handed, from its LOAD to its end. What the receiver says becomes
 // the facts of the device.Lifecycle every family shares; what is the Cast protocol's own stays here: which media
@@ -56,8 +28,8 @@ type playback struct {
 	mediaSession int
 	// receiverCode is the detailed code of the last error the receiver sent, zero when it sent none.
 	receiverCode int
-	// captions is the playlist's own caption track, nil for a playlist that lists none.
-	captions *machine.Machine[captionsState, captionsEvent]
+	// captionsWanted is a caption track of the playlist's own left to show; asked for once, so a viewer who turns it off keeps it off.
+	captionsWanted bool
 
 	life   *device.Lifecycle
 	ending *device.Ending
@@ -67,14 +39,10 @@ type playback struct {
 
 // newPlayback starts following a Play of content loaded on transport, whose playlist lists captions of its own or not.
 func newPlayback(ctx context.Context, content, transport string, listsCaptions bool) *playback {
-	p := &playback{
-		content: content, transport: transport,
+	return &playback{
+		content: content, transport: transport, captionsWanted: listsCaptions,
 		life: device.NewLifecycle(familyType), ending: device.NewEnding(), identity: context.WithoutCancel(ctx),
 	}
-	if listsCaptions {
-		p.captions = ownCaptions()
-	}
-	return p
 }
 
 // abandon ends the trace of a Play its session is done with before it ended; a session with no Play has none to end.
@@ -165,11 +133,12 @@ func (p *playback) observe(status castmedia.Media) {
 
 // showCaptions is the command that shows the playlist's own caption track once the receiver reports it.
 func (p *playback) showCaptions(payload []byte) (editTracksInfo, bool) {
-	if p.captions == nil || !p.captions.Is(captionsListed) || p.life.Over() {
+	if !p.captionsWanted || p.life.Over() {
 		return editTracksInfo{}, false
 	}
 	for _, t := range reportedTracks(payload, p.mediaSession) {
-		if t.Type == trackText && p.captions.Take(p.identity, captionsShown) {
+		if t.Type == trackText {
+			p.captionsWanted = false
 			return editTracksInfo{Type: msgEditTracks, MediaSessionID: p.mediaSession, ActiveTrackIDs: []int{t.TrackID}}, true
 		}
 	}
