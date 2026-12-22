@@ -212,7 +212,7 @@ func (s *preparation) publish(sink output.Output) (output.Publication, error) {
 func (s *preparation) relay(sink output.Output, reader *pull, dir string, stages *stageSpec) (delivery, error) {
 	s.scope.Push(sink.Close)
 	if stream, ok := sink.(served); ok && stages != nil {
-		a := newAdjustable(s, *stages, dir, stream, sink.Audience(), reader, nil)
+		a := newAdjustable(s, *stages, dir, stream, sink.Audience(), reader)
 		return s.publishAdjustable(sink, a)
 	}
 	pub, err := s.publish(sink)
@@ -343,12 +343,8 @@ func (s *preparation) produceChain(
 
 	audience := prepared.Output.Audience()
 	handed := func() int64 { n, _ := audience.Handed(); return n }
-	chain := startStages(s.ctx, reader, newStage(proc, in, reader, encoderOpts), 0, handed, spec, prepared.Write)
-	s.scope.Worker(chain.stop, func() error {
-		<-chain.Done()
-		return chain.Err()
-	})
-	a := newAdjustable(s, spec, dir, stream, audience, reader, chain)
+	a := newAdjustable(s, spec, dir, stream, audience, reader)
+	a.stages = a.startChain(a.run, newStage(proc, in, reader, encoderOpts), 0, handed, prepared.Write)
 	return s.publishAdjustable(prepared.Output, a)
 }
 

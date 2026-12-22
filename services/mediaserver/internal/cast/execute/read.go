@@ -37,14 +37,14 @@ func (b *buffered) captions() *output.Captions {
 // read buffers program under its own context, so releasing it stops the read and its transcription before the work dir goes.
 func (s *preparation) read(work string, program media.Program) (*buffered, error) {
 	ctx, stop := context.WithCancel(s.ctx)
-	source, err := encoding.NewProgramSource(program, s.attempt.Fetch, s.Binary, s.InputArgs)
+	source, err := s.open(program)
 	if err != nil {
 		stop()
 		return nil, err
 	}
 	facts := inspection.Measure(ctx, "the source this cast buffers", s.Probes.Source(program, source.ProbeInputs()))
 	program = inspection.Align(program, facts.Probe.InputStarts)
-	if source, err = encoding.NewProgramSource(program, s.attempt.Fetch, s.Binary, s.InputArgs); err != nil {
+	if source, err = s.open(program); err != nil {
 		stop()
 		return nil, err
 	}

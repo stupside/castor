@@ -86,7 +86,7 @@ func (sp stageSpec) moveTo(
 		return nil, fmt.Errorf("finding a keyframe to cut at: %w", err)
 	}
 	first, _ := from.index.First()
-	to, err := sp.ladder.open(ctx, rung, max(0, from.begins+cut.PTS-first-lookback), from)
+	to, err := sp.ladder.open(ctx, sp.scope, rung, max(0, from.begins+cut.PTS-first-lookback), from)
 	if err != nil {
 		return nil, err
 	}

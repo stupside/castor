@@ -22,16 +22,13 @@ import (
 // preparation builds one presentation within the attempt's context and resource
 // scope. It cannot command the device or transition the attempt state machine.
 type preparation struct {
-	Machinery
+	*sourceReads
 	Publisher    output.Publisher
-	Timelines    Timelines
 	Captions     *Captions
 	MaxHeight    media.HeightCap
 	MaxBitrate   media.Bitrate
 	Resolver     recovery.SourceResolver
 	capabilities media.Capabilities
-	ctx          context.Context
-	attempt      recovery.Attempt
 	scope        *teardown.Scope
 	failures     chan<- error
 	subtitles    Subtitles
@@ -41,17 +38,14 @@ type preparation struct {
 
 func newPreparation(ctx context.Context, c Cast, a recovery.Attempt, scope *teardown.Scope, failures chan<- error) *preparation {
 	p := &preparation{
-		Machinery:  c.Machinery,
-		Publisher:  c.Publisher,
-		Timelines:  c.Timelines,
-		Captions:   c.Captions,
-		MaxHeight:  c.MaxHeight,
-		MaxBitrate: c.MaxBitrate,
-		Resolver:   c.Resolver,
-		ctx:        ctx,
-		attempt:    a,
-		scope:      scope,
-		failures:   failures,
+		sourceReads: &sourceReads{Machinery: c.Machinery, Timelines: c.Timelines, ctx: ctx, attempt: a},
+		Publisher:   c.Publisher,
+		Captions:    c.Captions,
+		MaxHeight:   c.MaxHeight,
+		MaxBitrate:  c.MaxBitrate,
+		Resolver:    c.Resolver,
+		scope:       scope,
+		failures:    failures,
 	}
 
 	if c.Device != nil {
@@ -250,24 +244,6 @@ func (s *preparation) compose() compose.Kind {
 
 // transcribing is a cast whose subtitles castor makes from the sound, since the source shows none.
 func (s *preparation) transcribing() bool { return s.subtitles != nil && s.caption == nil }
-
-// follow points the inputs whose timelines castor keeps at castor's republished playlists, which unfollow gives back.
-func (s *preparation) follow(program media.Program) (followed media.Program, unfollow func() error, err error) {
-	followed, unfollow, err = s.Timelines.Republish(s.ctx, program)
-	if err != nil {
-		return media.Program{}, nil, &timelineUnreadable{err: err}
-	}
-	return followed, unfollow, nil
-}
-
-// timelineUnreadable is a source whose timeline castor must keep and could not read.
-type timelineUnreadable struct{ err error }
-
-func (e *timelineUnreadable) Error() string {
-	return "following the source's timeline: " + e.err.Error()
-}
-
-func (e *timelineUnreadable) Unwrap() error { return e.err }
 
 type preparer interface {
 	inspectPresentation() (inspectedPresentation, error)

@@ -22,7 +22,9 @@ import (
 
 // adjustable is a delivery whose rate and position change while the device plays it: the read's buffer as it is, or encoders over it.
 type adjustable struct {
-	s        *preparation
+	reads *sourceReads
+	// attempt outlives every seek, and releases what the last one started.
+	attempt  *teardown.Scope
 	spec     stageSpec
 	dir      string
 	stream   served
@@ -40,7 +42,7 @@ type adjustable struct {
 	cut     int64
 	ceiling media.Bitrate
 	made    int
-	// run holds what the last seek started, released once another takes its place; nil before any seek.
+	// run holds what makes the stream since the last seek, or since it began, released once a seek takes its place.
 	run *teardown.Scope
 }
 
@@ -62,16 +64,18 @@ func newAdjustable(
 	stream served,
 	audience health.Audience,
 	reader *pull,
-	chain *stages,
 ) *adjustable {
-	a := &adjustable{s: s, spec: spec, dir: dir, stream: stream, audience: audience, reader: reader, sought: make(chan struct{}, 1), stages: chain, ceiling: s.MaxBitrate}
+	a := &adjustable{
+		reads: s.sourceReads, attempt: s.scope, spec: spec, dir: dir, stream: stream, audience: audience, reader: reader,
+		sought: make(chan struct{}, 1), ceiling: s.MaxBitrate, run: teardown.NewScope(s.ctx),
+	}
+	// The attempt joins the read and reports how it ended; a seek only waits for it before its buffer goes.
+	a.run.Worker(nil, func() error { <-reader.done; return nil })
+	a.run.Push(reader.spool.Close)
 	s.scope.Push(func() error {
 		a.mu.Lock()
 		run := a.run
 		a.mu.Unlock()
-		if run == nil {
-			return nil
-		}
 		return run.Release()
 	})
 	return a
@@ -104,14 +108,11 @@ func (a *adjustable) chain() (*stages, int64) {
 	return a.stages, a.cut
 }
 
-// scope is where what the delivery starts now is released: with the last seek's, else with the attempt.
+// scope is where what the delivery starts now is released.
 func (a *adjustable) scope() *teardown.Scope {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.run != nil {
-		return a.run
-	}
-	return a.s.scope
+	return a.run
 }
 
 // Progress is what the read made until encoders carry it on, then the bytes of the stream as served and the media they hold.
@@ -168,7 +169,7 @@ func (a *adjustable) begin(ctx context.Context, ceiling media.Bitrate) (int64, e
 	}
 	read := a.reader.tail()
 	handed := func() int64 { n, _ := a.audience.Handed(); return n }
-	change, err := a.spec.begin(ctx, a.s.ctx, read, handed, ceiling)
+	change, err := a.spec.releasedWith(a.scope()).begin(ctx, a.reads.ctx, read, handed, ceiling)
 	if err != nil {
 		return 0, err
 	}
@@ -221,14 +222,14 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 		return err
 	}
 	from := a.reader.tail()
-	program, known := a.s.attempt.Program, &from.probe
+	program, known := a.reads.attempt.Program, &from.probe
 	if a.spec.ladder != nil {
 		var err error
 		if program, err = a.spec.ladder.program(ctx); err != nil {
 			return err
 		}
 	}
-	run := teardown.NewScope(a.s.ctx)
+	run := teardown.NewScope(a.reads.ctx)
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, run.Release())
@@ -239,7 +240,7 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 	path := filepath.Join(a.dir, fmt.Sprintf("seek-%d%s", a.made, encoding.SpoolFormat.Extension))
 	chain, ceiling := a.stages, a.ceiling
 	a.mu.Unlock()
-	read, err := a.s.readAt(ctx, run, program, a.s.attempt.Program.Start+at, from, path, known)
+	read, err := a.reads.at(ctx, run, program, a.reads.attempt.Program.Start+at, from, path, known)
 	if err != nil {
 		return err
 	}
@@ -277,9 +278,7 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 	left := a.run
 	a.run = run
 	a.mu.Unlock()
-	if left != nil {
-		a.s.scope.Retire(left)
-	}
+	a.attempt.Retire(left)
 	select {
 	case a.sought <- struct{}{}:
 	default:
@@ -300,7 +299,7 @@ func (a *adjustable) encodeFrom(
 	if err != nil {
 		return nil, nil, fmt.Errorf("planning the cast for %s: %w", ceiling, err)
 	}
-	st, err := cutStage(ctx, a.s.ctx, read, a.spec, opts, first, nil)
+	st, err := cutStage(ctx, a.reads.ctx, read, a.spec, opts, first, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -341,7 +340,11 @@ func (a *adjustable) startIn(rel *teardown.Scope, first *stage, out *storage.Spo
 		return err
 	}
 	origin, _ := a.reader.index.First()
-	chain := startStages(a.s.ctx, a.reader, first, max(0, pts-origin), a.taken, a.spec, write)
+	return a.startChain(rel, first, max(0, pts-origin), a.taken, write)
+}
+
+func (a *adjustable) startChain(rel *teardown.Scope, first *stage, from time.Duration, handed func() int64, write func(context.Context, io.Reader) error) *stages {
+	chain := startStages(a.reads.ctx, a.reader, first, from, handed, a.spec.releasedWith(rel), write)
 	rel.Worker(chain.stop, func() error {
 		<-chain.Done()
 		return chain.Err()

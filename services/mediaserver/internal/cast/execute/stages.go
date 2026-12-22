@@ -64,9 +64,17 @@ type stageSpec struct {
 	probe   func(src *pull) media.ProbeInfo
 	encoder production.Encoder
 	pool    Encoders
+	// scope releases the reads a change of rung opens.
+	scope *teardown.Scope
 	// ladder moves the read between the source's rungs, nil where it has one.
 	ladder *ladder
 	warm   *production.Warmup
+}
+
+// releasedWith is sp opening its reads in rel.
+func (sp stageSpec) releasedWith(rel *teardown.Scope) stageSpec {
+	sp.scope = rel
+	return sp
 }
 
 // stages is a chain of encoders over one buffer, each cut in where the last stopped, served as one stream no more than lead ahead of the device.
@@ -214,6 +222,10 @@ func (f *stages) advance() bool {
 	f.retired = append(f.retired, f.cur)
 	f.base += f.cur.passed
 	_ = f.cur.in.Close()
+	if left := f.cur.src; left.rung && left != f.next.src {
+		// Nothing reads the rung left again; its scope reports a removal that failed.
+		_ = left.spool.Close()
+	}
 	f.out.Next(f.next.out)
 	f.cur, f.next = f.next, nil
 	return true
@@ -239,7 +251,10 @@ func (f *stages) Switch(ctx context.Context, ceiling media.Bitrate) (int64, erro
 	}
 	// An encoder that runs ahead while the new one warms up is cut further on the next time.
 	for attempt := range cutAttempts {
-		cur = f.current()
+		if cur = f.current(); cur.src != change.from {
+			// The delivery moved to another read meanwhile, whose bytes the change was not planned on.
+			break
+		}
 		cut, next, err := change.cut(ctx, cur.in.OffsetAfter(f.spec.warm.Margin(cur.src.Progress(), attempt)))
 		if err != nil {
 			change.abandon()

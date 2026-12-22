@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/fetch"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -312,6 +314,10 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 			t.Fatal("the lighter rung did not release its timeline exactly once after switching back")
 		}
 	}
+	light := filepath.Join(p.local().rate.(*adjustable).spec.ladder.work, "spool-rung-1"+encoding.SpoolFormat.Extension)
+	if _, err := os.Stat(light); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the buffer of the rung left behind: %v, want it removed while the cast plays", err)
+	}
 	served = served[:len(served)/packet*packet]
 	file := filepath.Join(t.TempDir(), "served.ts")
 	if err := os.WriteFile(file, served, 0o600); err != nil {
@@ -381,7 +387,7 @@ func TestAMoveToAnotherRungStillWaitingStands(t *testing.T) {
 		t.Fatal("no move to another rung is waiting for the device")
 	}
 	// The heavy rung cannot be read again, so the ask is planned on the read the move left.
-	s.Resolver = failingResolver{}
+	a.spec.ladder.resolver = failingResolver{}
 	if _, err := chain.Switch(ctx, a.Ceiling()); err != nil {
 		t.Fatalf("asking for the rate made: %v", err)
 	}
