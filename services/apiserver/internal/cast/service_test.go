@@ -80,8 +80,8 @@ func TestADiscoveryThatPanickedGivesBackItsSlot(t *testing.T) {
 		defer func() { _ = recover() }()
 		_, _ = s.Cast(t.Context(), &castorv1.CastRequest{})
 	}()
-	for range resolutionCapacity {
-		release, err := s.resolutions.Take()
+	for range targetCapacity {
+		release, err := s.targets.Take()
 		if err != nil {
 			t.Fatalf("a slot is still held by the discovery that panicked: %v", err)
 		}
