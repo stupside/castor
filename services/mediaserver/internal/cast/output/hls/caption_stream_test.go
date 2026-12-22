@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Eyevinn/mp4ff/mp4"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage/diskbudget"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
@@ -227,6 +230,34 @@ func TestCaptionPublisherRejectsOversizedBoxBeforeReadingPayload(t *testing.T) {
 	err := c.write(t.Context(), bytes.NewReader(header))
 	if !errors.Is(err, diskbudget.ErrLimit) {
 		t.Fatalf("oversized input: %v", err)
+	}
+}
+
+func TestTheFragmentsOfAUHDStreamFitWhileTheyAreFetchable(t *testing.T) {
+	c, dir := captionWriter(t, &subtitle.Cues{}, 0)
+	const (
+		bitrate = 100_000_000
+		seconds = 4
+	)
+	// The window, and the fragments that left it less than their own duration and the window's ago.
+	fragments := captionWindowSegments + 1 + captionWindowSegments
+	for i := range fragments - 1 {
+		name := filepath.Join(dir, fmt.Sprintf(segmentNames, i))
+		if err := errors.Join(os.WriteFile(name, nil, 0600), os.Truncate(name, bitrate/8*seconds)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, err := os.Open(filepath.Join(dir, fmt.Sprintf(segmentNames, 0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	box := mp4.BoxHeader{Name: "mdat", Size: 8 + bitrate/8*seconds, Hdrlen: 8}
+	if err := copyCaptionBox(c.root, io.Discard, next, box); err != nil {
+		t.Errorf("the next fragment of a 100 Mbit/s stream: %v", err)
+	}
+	if err := checkDirectory(dir, SegmentDirectoryLimit, segmentFileLimit); err != nil {
+		t.Errorf("a 100 Mbit/s stream's fragments: %v", err)
 	}
 }
 

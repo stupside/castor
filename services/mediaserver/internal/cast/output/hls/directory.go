@@ -14,7 +14,8 @@ import (
 	"golang.org/x/sync/semaphore"
 )
 
-const SegmentDirectoryLimit int64 = 256 << 20
+// SegmentDirectoryLimit is 68 seconds at 126 Mbit/s, above a UHD disc: the window a playlist lists, and what it dropped but a player may still fetch.
+const SegmentDirectoryLimit int64 = 1 << 30
 const segmentFileLimit = 64
 const directoryCheckInterval = 100 * time.Millisecond
 
