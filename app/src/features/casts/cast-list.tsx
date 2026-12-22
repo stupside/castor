@@ -14,11 +14,12 @@ import {
   ListCastsResponseSchema,
   type CastValid,
 } from "@/gen/castor/v1/cast_pb";
+import { deviceName, deviceTypes } from "@/features/devices/labels";
 import { describe } from "@/lib/errors";
 import { casts } from "@/lib/server";
 import { valid } from "@/lib/valid";
 import { AutoRefresh } from "./auto-refresh";
-import { deviceName, deviceTypes, sourceLabel, stateBadge } from "./labels";
+import { sourceLabel, stateBadge } from "./labels";
 import { LivePlayhead } from "./live-playhead";
 import { StopButton } from "./stop-button";
 

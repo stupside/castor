@@ -15,8 +15,8 @@ import { media, space } from "@/components/tokens.stylex";
 import type { Source, SubtitleSelection } from "@/gen/castor/v1/cast_pb";
 import { DeviceType, DeviceTypeSchema } from "@/gen/castor/v1/device_pb";
 import { Delivery, DeliverySchema } from "@/gen/castor/v1/stream_pb";
-import { deviceName, deviceTypes } from "@/features/casts/labels";
 import { DevicesOffline, LiveBadge } from "@/features/devices/device-list";
+import { deviceName, deviceTypes } from "@/features/devices/labels";
 import { useDevices } from "@/features/devices/use-devices";
 import { submitAction } from "./actions";
 

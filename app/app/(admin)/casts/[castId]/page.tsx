@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { deviceName, deviceTypes, sourceLabel } from "@/features/casts/labels";
+import { sourceLabel } from "@/features/casts/labels";
 import { WatchView } from "@/features/casts/watch-view";
+import { deviceName, deviceTypes } from "@/features/devices/labels";
 import { CastSchema } from "@/gen/castor/v1/cast_pb";
 import { casts } from "@/lib/server";
 import { valid } from "@/lib/valid";
