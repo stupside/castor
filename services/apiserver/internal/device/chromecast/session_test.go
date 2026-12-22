@@ -2,6 +2,7 @@ package chromecast
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -453,51 +455,59 @@ func TestChromecastClosesWhileTheReceiverKeepsTalking(t *testing.T) {
 	}
 }
 
+// writingConn is a connection that says when the test's own write reaches it.
 type writingConn struct {
 	net.Conn
+	watched atomic.Bool
 	started chan struct{}
-	once    sync.Once
 }
 
 func (c *writingConn) Write(p []byte) (int, error) {
-	c.once.Do(func() { close(c.started) })
+	if c.watched.CompareAndSwap(true, false) {
+		close(c.started)
+	}
 	return c.Conn.Write(p)
 }
 
-func TestCancellingABlockedCastWriteLeavesTheChannelUsable(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		near, far := net.Pipe()
-		writing := &writingConn{Conn: near, started: make(chan struct{})}
-		ch := newChannel(writing, func(messageHeader, []byte) {})
-		t.Cleanup(func() { _ = ch.Close() })
-		t.Cleanup(func() { _ = far.Close() })
-		ctx, cancel := context.WithCancelCause(t.Context())
-		cause := errors.New("load abandoned")
-		result := make(chan error, 1)
-		go func() {
-			_, err := ch.request(ctx, receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
-			result <- err
-		}()
-		// Nothing reads the peer, so sending cannot complete before cancellation.
-		<-writing.started
-		cancel(cause)
-		select {
-		case err := <-result:
-			if !errors.Is(err, cause) {
-				t.Fatalf("request = %v, want cancellation cause %v", err, cause)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("cancellation did not interrupt the Cast write")
-		}
-		// A cancelled sender must not leave a deadline on the next Play's write.
-		received := make(chan struct{})
-		peer := newChannel(far, func(messageHeader, []byte) { close(received) })
-		t.Cleanup(func() { _ = peer.Close() })
-		if err := ch.send(t.Context(), receiverID, nsConnection, &castmedia.PayloadHeader{Type: msgConnect}); err != nil {
-			t.Fatalf("send after cancellation = %v", err)
-		}
-		<-received
-	})
+func TestCancellingABlockedCastWriteEndsTheConnection(t *testing.T) {
+	near, far := net.Pipe()
+	receiver := tls.Server(far, &tls.Config{Certificates: []tls.Certificate{castTestCertificate(t)}})
+	handshaken := make(chan error, 1)
+	go func() { handshaken <- receiver.Handshake() }()
+	writing := &writingConn{Conn: near, started: make(chan struct{})}
+	sender := tls.Client(writing, &tls.Config{InsecureSkipVerify: true, MaxVersion: tls.VersionTLS12})
+	if err := sender.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-handshaken; err != nil {
+		t.Fatal(err)
+	}
+	writing.watched.Store(true)
+	ch := newChannel(sender, func(messageHeader, []byte) {})
+	t.Cleanup(func() { _ = ch.Close() })
+	t.Cleanup(func() { _ = far.Close() })
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cause := errors.New("load abandoned")
+	result := make(chan error, 1)
+	go func() {
+		_, err := ch.request(ctx, receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
+		result <- err
+	}()
+	// Nothing reads the peer, so sending cannot complete before cancellation.
+	<-writing.started
+	cancel(cause)
+	if err := <-result; !errors.Is(err, cause) {
+		t.Fatalf("request = %v, want cancellation cause %v", err, cause)
+	}
+	select {
+	case <-ch.gone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a TLS connection that takes no further write was kept as if it did")
+	}
+	if !errors.Is(ch.why(), cause) {
+		t.Errorf("the connection ended by %v, want %v", ch.why(), cause)
+	}
 }
 
 func TestCancellingAPartialCastFrameClosesTheConnection(t *testing.T) {

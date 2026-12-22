@@ -285,14 +285,13 @@ func (ch *channel) send(ctx context.Context, destination, namespace string, payl
 		_ = ch.conn.SetWriteDeadline(time.Time{})
 	}()
 	packet := append(binary.BigEndian.AppendUint32(nil, uint32(len(frame))), frame...)
-	n, err := ch.conn.Write(packet)
-	if n > 0 && n < len(packet) {
-		// A partial frame cannot be retried on this connection.
-		ch.end(fmt.Errorf("a frame went out in part: %w", err))
+	if _, err = ch.conn.Write(packet); err != nil {
+		if ctx.Err() != nil {
+			err = context.Cause(ctx)
+		}
+		// A TLS connection takes no write after one that failed, and part of the frame may be out.
+		ch.end(fmt.Errorf("writing to the receiver: %w", err))
 		_ = ch.closeConn()
-	}
-	if ctx.Err() != nil {
-		return context.Cause(ctx)
 	}
 	return err
 }
