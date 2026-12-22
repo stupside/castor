@@ -2,6 +2,7 @@
 package mpegts
 
 import (
+	"bytes"
 	"slices"
 	"time"
 )
@@ -55,20 +56,33 @@ func programMapPID(pkt []byte) int {
 // videoStreams and soundStreams are the program map stream types of the codecs castor muxes.
 var (
 	videoStreams = []byte{0x01, 0x02, 0x10, 0x1b, 0x24, 0x42}
-	soundStreams = []byte{0x03, 0x04, 0x0f, 0x11, 0x81, 0x87}
+	soundStreams = []byte{0x03, 0x04, 0x0f, 0x11, 0x81, 0x82, 0x83, 0x87}
 )
 
-// streamPID is the first stream of one of types a program map lists, or -1.
-func streamPID(pkt []byte, types []byte) int {
+// privateStream is a type that says nothing of what it carries; Opus is told by the descriptor registering it.
+const privateStream = 0x06
+
+var opusRegistration = []byte{0x05, 0x04, 'O', 'p', 'u', 's'}
+
+func isVideo(kind byte, _ []byte) bool { return slices.Contains(videoStreams, kind) }
+
+func isSound(kind byte, descriptors []byte) bool {
+	return slices.Contains(soundStreams, kind) || kind == privateStream && bytes.Contains(descriptors, opusRegistration)
+}
+
+// streamPID is the first stream a program map lists that carries what is asked, or -1.
+func streamPID(pkt []byte, carries func(kind byte, descriptors []byte) bool) int {
 	s := section(pkt)
 	if len(s) < 16 || s[0] != 0x02 {
 		return -1
 	}
 	end := min(3+(int(s[1]&0x0f)<<8|int(s[2])), len(s)) - 4
-	for i := 12 + (int(s[10]&0x0f)<<8 | int(s[11])); i+5 <= end; i += 5 + (int(s[i+3]&0x0f)<<8 | int(s[i+4])) {
-		if slices.Contains(types, s[i]) {
+	for i := 12 + (int(s[10]&0x0f)<<8 | int(s[11])); i+5 <= end; {
+		next := i + 5 + (int(s[i+3]&0x0f)<<8 | int(s[i+4]))
+		if carries(s[i], s[i+5:min(next, end)]) {
 			return int(s[i+1]&0x1f)<<8 | int(s[i+2])
 		}
+		i = next
 	}
 	return -1
 }

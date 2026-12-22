@@ -85,3 +85,31 @@ func TestACutInARealStreamStartsAReaderAtAKeyframeAtItsTime(t *testing.T) {
 		t.Errorf("the first picture at the cut is at %.3fs, the index said %s", pts, cut.PTS.Round(time.Millisecond))
 	}
 }
+
+func TestTheSoundOfEveryCodecCopiedIntoAStreamIsIndexed(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("no ffmpeg to make a stream with")
+	}
+	for _, encoder := range []string{"aac", "libmp3lame", "ac3", "eac3", "libopus", "dca", "truehd"} {
+		t.Run(encoder, func(t *testing.T) {
+			data, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error",
+				"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "1",
+				"-c:a", encoder, "-strict", "-2", "-f", "mpegts", "pipe:1").Output()
+			if err != nil {
+				t.Skipf("this ffmpeg does not encode %s: %v", encoder, err)
+			}
+			x := splice.NewIndex(Framing{}.Scanner())
+			_, _ = x.Write(data)
+			if _, ok := x.SoundAfter(0); !ok {
+				t.Error("no sound was found in the stream")
+			}
+		})
+	}
+}
+
+func TestAPrivateStreamIsNotTakenForSound(t *testing.T) {
+	if isSound(privateStream, []byte{0x59, 0x08, 'e', 'n', 'g', 0x10, 0, 1, 0, 1}) {
+		t.Error("DVB subtitles were taken for sound")
+	}
+}

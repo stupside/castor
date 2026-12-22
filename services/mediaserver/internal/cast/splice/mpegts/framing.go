@@ -67,8 +67,8 @@ func (s *scanner) packet(pkt []byte, found func(splice.Event)) {
 		s.pmt = programMapPID(pkt)
 	case pid == s.pmt && start:
 		s.table = slices.Clone(pkt)
-		s.video = streamPID(pkt, videoStreams)
-		s.sound = streamPID(pkt, soundStreams)
+		s.video = streamPID(pkt, isVideo)
+		s.sound = streamPID(pkt, isSound)
 	case pid == s.sound && start:
 		if pts, ok := presentation(pkt); ok {
 			found(splice.Event{Kind: splice.Sound, Offset: s.read, PTS: pts})

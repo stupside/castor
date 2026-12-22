@@ -86,7 +86,7 @@ func (r *joiner) drop(pkt []byte) bool {
 		case 0:
 			r.pmt = programMapPID(pkt)
 		case r.pmt:
-			if sound := streamPID(pkt, soundStreams); sound != r.sound {
+			if sound := streamPID(pkt, isSound); sound != r.sound {
 				r.sound, r.dropping = sound, false
 			}
 		case r.sound:
