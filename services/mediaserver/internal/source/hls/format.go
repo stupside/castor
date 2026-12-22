@@ -64,8 +64,13 @@ func (f follower) Window(ctx context.Context) (timeline.Window, error) {
 	if err != nil {
 		return timeline.Window{}, &timeline.Failure{Status: status, Err: err}
 	}
+	return ParseWindow(body, from)
+}
+
+// ParseWindow is what a media playlist that arrived from from lists.
+func ParseWindow(body string, from *url.URL) (timeline.Window, error) {
 	if multivariant(body) {
-		return timeline.Window{}, fmt.Errorf("%s now names renditions instead of listing segments", f.url.Redacted())
+		return timeline.Window{}, fmt.Errorf("%s names renditions instead of listing segments", from.Redacted())
 	}
 	listed, err := scanMedia(body, from)
 	if err != nil {
