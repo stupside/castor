@@ -165,6 +165,28 @@ func TestLeaseHeldUntilFailedCleanupFinishes(t *testing.T) {
 	next.release()
 }
 
+type unstoppable struct {
+	idle
+	err error
+}
+
+func (d unstoppable) Stop(context.Context) error { return d.err }
+
+func TestClosingADeviceReportsAStopItRefused(t *testing.T) {
+	refused := errors.New("the device refused to stop")
+	for _, tt := range []struct{ stop, want error }{
+		{nil, nil},
+		{refused, refused},
+		{&Gone{Device: "Bedroom", Err: refused}, nil},
+	} {
+		r := &reconnecting{}
+		r.cur.Store(&link{device: unstoppable{err: tt.stop}})
+		if err := r.Close(); !errors.Is(err, tt.want) {
+			t.Errorf("closing a device whose Stop = %v reported %v, want %v", tt.stop, err, tt.want)
+		}
+	}
+}
+
 func TestHostnameAndIPShareLease(t *testing.T) {
 	f := &leaseFamily{}
 	d := directoryWithFamilies(Registry{Families: []Family{f}, Timeout: time.Second})

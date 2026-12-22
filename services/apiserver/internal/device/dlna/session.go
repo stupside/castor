@@ -297,18 +297,16 @@ func (s *session) Stop(ctx context.Context) error {
 // stop ends whatever the renderer plays.
 func (s *session) stop(ctx context.Context) error {
 	err := s.action(ctx, "Stop", &struct{ InstanceID string }{"0"})
-	// A renderer may refuse Stop while it holds nothing, which is stopped already.
-	if upnpError(err, transitionUnavailable) {
-		ctx, cancel := context.WithTimeout(ctx, actionTimeout)
-		defer cancel()
-		if info, _ := s.transportInfo(ctx); info.CurrentTransportState.idle() {
-			return nil
-		}
+	if err == nil {
+		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("stopping playback: %w", err)
+	// A renderer may refuse Stop while it holds nothing, whichever error it gives, and may obey one it answers badly.
+	asking, cancel := context.WithTimeout(ctx, actionTimeout)
+	defer cancel()
+	if info, _ := s.transportInfo(asking); info.CurrentTransportState.idle() {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("stopping playback: %w", err)
 }
 
 func (s *session) Close() error {

@@ -36,10 +36,11 @@ import (
 
 // family is the one device on the network: each connection to it plays what it is handed until its cast lets it go.
 type family struct {
-	closeErr error
-	played   chan string
-	closed   chan int
-	devices  []device.Info
+	// stopErr is a device that refuses to stop.
+	stopErr error
+	played  chan string
+	closed  chan int
+	devices []device.Info
 	// stops counts the stops the device was sent.
 	stops  atomic.Int32
 	silent atomic.Bool
@@ -116,7 +117,7 @@ func (*connection) Capabilities() *mediav1.Capabilities {
 
 func (c *connection) Close() error {
 	c.f.closed <- c.n
-	return c.f.closeErr
+	return nil
 }
 
 // media is the media server at its contract: a cast plays its best stream on the lent device, then ends unless held, until it is stopped.
@@ -1217,7 +1218,7 @@ func TestAStopLostOnTheWayToTheMediaServerIsSentAgain(t *testing.T) {
 
 func (c *connection) Stop(context.Context) error {
 	c.f.stops.Add(1)
-	return nil
+	return c.f.stopErr
 }
 
 func (*connection) Pause(context.Context) error  { return nil }
@@ -1299,7 +1300,7 @@ func TestDeviceCleanupFailureReachesTheCastWatcher(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f := newFamily()
-			f.closeErr = errors.New("receiver final STOP failed")
+			f.stopErr = errors.New("receiver final STOP failed")
 			c := serve(t, setup{media: newMedia(stopped), family: f})
 			id := cast(t, c, streamOf("https://cdn.example/direct"))
 			<-f.played
@@ -1309,7 +1310,7 @@ func TestDeviceCleanupFailureReachesTheCastWatcher(t *testing.T) {
 				}
 			}
 			result := watch(t, c, id).ended
-			if failure := result.GetFailed(); failure == nil || !strings.Contains(failure.Message, f.closeErr.Error()) {
+			if failure := result.GetFailed(); failure == nil || !strings.Contains(failure.Message, f.stopErr.Error()) {
 				t.Fatalf("cleanup failure hidden by %s outcome: %v", name, result)
 			}
 			select {

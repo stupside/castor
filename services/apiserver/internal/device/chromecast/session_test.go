@@ -459,6 +459,24 @@ func TestChromecastClosesWhileTheReceiverKeepsTalking(t *testing.T) {
 	}
 }
 
+// badlyClosing is a connection whose close fails, as a TLS one whose receiver reset it does.
+type badlyClosing struct{ net.Conn }
+
+func (c badlyClosing) Close() error {
+	_ = c.Conn.Close()
+	return errors.New("write: broken pipe")
+}
+
+func TestAConnectionThatClosedBadlyIsNoFailedCleanup(t *testing.T) {
+	near, far := net.Pipe()
+	t.Cleanup(func() { _ = far.Close() })
+	dev := &session{}
+	dev.ch = newChannel(badlyClosing{near}, dev.watchMessage)
+	if err := dev.Close(); err != nil {
+		t.Errorf("Close = %v, want nothing to report of a device that plays nothing", err)
+	}
+}
+
 // writingConn is a connection that says when the test's own write reaches it.
 type writingConn struct {
 	net.Conn

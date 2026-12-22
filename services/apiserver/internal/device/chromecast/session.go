@@ -332,11 +332,12 @@ func defaultMediaApplication(status castmedia.ReceiverStatusResponse) (castmedia
 }
 
 func (s *session) Close() error {
-	err := s.ch.Close()
+	// A socket whose close failed is closed all the same.
+	_ = s.ch.Close()
 	s.watchMu.Lock()
 	s.watch.abandon()
 	s.watchMu.Unlock()
-	return err
+	return nil
 }
 
 func (s *session) Capabilities() *mediav1.Capabilities {
