@@ -59,14 +59,14 @@ var bedroom = device.Info{ID: "uuid-1", Name: "Bedroom", Type: "dlna", Address: 
 
 func (*family) Type() device.Type { return bedroom.Type }
 
-func (f *family) Discover(context.Context) []device.Info {
+func (f *family) Discover(context.Context) ([]device.Info, error) {
 	if f.silent.Load() {
-		return nil
+		return nil, nil
 	}
 	if len(f.devices) > 0 {
-		return f.devices
+		return f.devices, nil
 	}
-	return []device.Info{bedroom}
+	return []device.Info{bedroom}, nil
 }
 
 func (*family) Locate(_ context.Context, address string) (string, error) { return address, nil }

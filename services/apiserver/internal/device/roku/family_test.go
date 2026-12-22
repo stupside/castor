@@ -27,11 +27,11 @@ func TestDiscoveryNamesARokuByItsOwnerSetName(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`<device-info><user-device-name>Living Room</user-device-name></device-info>`))}, nil
 	})}
-	found := discover(ctx, func(context.Context) ([]*http.Response, error) {
+	found, err := discover(ctx, func(context.Context) ([]*http.Response, error) {
 		return []*http.Response{{Header: http.Header{"Location": {"http://roku.test:8060/"}, "Usn": {"uuid:roku-1"}}}}, nil
 	}, client)
-	if len(found) != 1 || found[0].Name != "Living Room" || found[0].ID != "uuid:roku-1" {
-		t.Fatalf("discovery returned %+v, want the owner-set Roku name", found)
+	if err != nil || len(found) != 1 || found[0].Name != "Living Room" || found[0].ID != "uuid:roku-1" {
+		t.Fatalf("discovery returned %+v, %v; want the owner-set Roku name", found, err)
 	}
 }
 

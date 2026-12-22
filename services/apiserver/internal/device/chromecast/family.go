@@ -5,11 +5,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"log/slog"
 	"net"
-	"slices"
 	"strconv"
-	"sync"
 
 	castmedia "github.com/vishen/go-chromecast/cast"
 
@@ -75,17 +72,10 @@ func named(host string, port int) string {
 }
 
 // Discover browses mDNS on every LAN interface until ctx expires.
-func (Family) Discover(ctx context.Context) []device.Info {
+func (Family) Discover(ctx context.Context) ([]device.Info, error) {
 	interfaces, err := lan.Interfaces()
 	if err != nil {
-		slog.WarnContext(ctx, "chromecast interfaces", "error", err)
-		return nil
+		return nil, err
 	}
-	found := make([][]device.Info, len(interfaces))
-	var wg sync.WaitGroup
-	for i, iface := range interfaces {
-		wg.Go(func() { found[i] = discoverOn(ctx, iface) })
-	}
-	wg.Wait()
-	return slices.Concat(found...)
+	return discoverOnEach(ctx, interfaces, discoverOn)
 }

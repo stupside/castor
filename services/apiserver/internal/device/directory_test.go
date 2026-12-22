@@ -25,10 +25,10 @@ func directoryWithFamilies(reach Registry) *Directory {
 // echoing is a family whose devices answer every sweep more than once, as SSDP and mDNS announce.
 type echoing struct{ stub }
 
-func (echoing) Discover(context.Context) []Info {
+func (echoing) Discover(context.Context) ([]Info, error) {
 	bedroom := Info{ID: "uuid-1", Name: "Bedroom", Type: "push", Address: "10.0.0.9"}
 	kitchen := Info{ID: "uuid-2", Name: "Kitchen", Type: "push", Address: "10.0.0.8"}
-	return []Info{bedroom, kitchen, bedroom}
+	return []Info{bedroom, kitchen, bedroom}, nil
 }
 
 func TestADeviceAnnouncedTwiceIsListedOnce(t *testing.T) {
@@ -66,9 +66,9 @@ func TestPinnedDeviceWithDisabledFamilyIsRejected(t *testing.T) {
 }
 
 // Discover listens for the whole window it is given, as SSDP and mDNS do.
-func (m *moving) Discover(ctx context.Context) []Info {
+func (m *moving) Discover(ctx context.Context) ([]Info, error) {
 	<-ctx.Done()
-	return []Info{{ID: "uuid-1", Name: "Bedroom", Type: "push", Address: m.at}}
+	return []Info{{ID: "uuid-1", Name: "Bedroom", Type: "push", Address: m.at}}, nil
 }
 
 func (m *moving) Connect(ctx context.Context, info Info) (Device, error) {
@@ -123,12 +123,12 @@ func (idle) Resume(context.Context) error { return nil }
 
 type manyDevices struct{ stub }
 
-func (manyDevices) Discover(context.Context) []Info {
+func (manyDevices) Discover(context.Context) ([]Info, error) {
 	var found []Info
 	for i := range maxSeenDevices + 10 {
 		found = append(found, Info{ID: fmt.Sprint(i), Type: "push", Address: fmt.Sprint(i)})
 	}
-	return found
+	return found, nil
 }
 func TestDiscoveryCacheExpiresWithoutReleasingActiveOwnership(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -169,5 +169,24 @@ func TestWatchingDevicesFailsWhenItsFirstDiscoveryDoes(t *testing.T) {
 	defer stream.Close()
 	if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeUnavailable {
 		t.Errorf("first sent %v (%v), want the stream to fail unavailable rather than list no device", stream.Msg().GetDevices(), stream.Err())
+	}
+}
+
+// silent is a family that cannot ask the network for its devices.
+type silent struct{ typedStub }
+
+func (silent) Discover(context.Context) ([]Info, error) {
+	return nil, errors.New("sendto: network is down")
+}
+
+func TestListingDevicesFailsOnlyWhenNoFamilyCouldAsk(t *testing.T) {
+	deaf := silent{typedStub{kind: "dlna"}}
+	d := directoryWithFamilies(Registry{Families: []Family{deaf, echoing{}}, Timeout: time.Second})
+	if listed, err := d.ListDevices(t.Context(), &castorv1.ListDevicesRequest{}); err != nil || len(listed.GetDevices()) != 2 {
+		t.Errorf("ListDevices = %v, %v; want the devices of the family that could ask", listed, err)
+	}
+	d = directoryWithFamilies(Registry{Families: []Family{deaf, deaf}, Timeout: time.Second})
+	if listed, err := d.ListDevices(t.Context(), &castorv1.ListDevicesRequest{}); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Errorf("ListDevices = %v, %v; want unavailable rather than an empty network", listed, err)
 	}
 }

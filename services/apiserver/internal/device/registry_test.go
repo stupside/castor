@@ -13,7 +13,7 @@ type stub struct{}
 
 func (stub) Type() Type { return "push" }
 
-func (stub) Discover(context.Context) []Info { return nil }
+func (stub) Discover(context.Context) ([]Info, error) { return nil, nil }
 
 func (stub) Locate(_ context.Context, address string) (string, error) { return address, nil }
 

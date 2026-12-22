@@ -91,8 +91,8 @@ type Family interface {
 	// Type is the name the contract selects this family by.
 	Type() Type
 
-	// Discover is every device answering now, each with its ID; one announced twice may repeat.
-	Discover(ctx context.Context) []Info
+	// Discover is every device answering now, each with its ID; one announced twice may repeat. It fails only when it could not ask.
+	Discover(ctx context.Context) ([]Info, error)
 
 	// Locate resolves a pinned address into the one Connect dials.
 	Locate(ctx context.Context, address string) (string, error)
