@@ -270,11 +270,9 @@ func TestHandoffPropagatesPlaybackFailureAndCancellation(t *testing.T) {
 	for _, ending := range []error{failed, context.Canceled} {
 		d := &captionPlayback{caps: outputtest.ChromecastLike(media.MP4)}
 		d.wait = func(context.Context) error { return ending }
-		s := newCoordinator(t.Context(), Cast{Device: d}, recovery.Attempt{Program: programFromStream(t, handoffStream())})
-		_, err := s.run()
-		_ = s.scope.Release()
-		if !errors.Is(err, ending) {
-			t.Fatalf("got %v, want %v", err, ending)
+		got := Cast{Device: d}.Run(t.Context(), recovery.Attempt{Program: programFromStream(t, handoffStream())})
+		if !errors.Is(got.Err, ending) {
+			t.Fatalf("got %v, want %v", got.Err, ending)
 		}
 	}
 }

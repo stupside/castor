@@ -61,9 +61,9 @@ flowchart LR
     class cast,attempt,health mediaNode
 ```
 
-Each box is a typed state machine: it moves through named states and refuses an event its current state does not take.
+Each box but the attempt is a typed state machine: it moves through named states and refuses an event its current state does not take. An attempt is plain steps, one after the other.
 
-An attempt always runs the same chain. Play is only asked for once the output is ready, and any failure goes straight to cleanup:
+Those steps are always the same. Play is only asked for once the output is ready, and any failure goes straight to cleanup:
 
 ```mermaid
 flowchart LR

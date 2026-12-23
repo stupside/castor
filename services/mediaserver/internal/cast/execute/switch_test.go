@@ -83,7 +83,7 @@ func switched(t *testing.T, caps media.Capabilities, ceiling media.Bitrate) (ser
 	defer cancel()
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatalf("preparing: %v", err)
 	}
@@ -204,7 +204,7 @@ func prepared(t *testing.T, caps media.Capabilities) (presentation, context.Cont
 	t.Cleanup(cancel)
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatalf("preparing: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestACastLightenedThenLiftedIsOneStream(t *testing.T) {
 	defer cancel()
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +385,7 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 	defer cancel()
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatal(err)
 	}

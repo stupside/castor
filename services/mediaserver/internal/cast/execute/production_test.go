@@ -21,7 +21,6 @@ import (
 )
 
 func TestProductionCompletionKeepsPublicationAndStorageGuard(t *testing.T) {
-	failures := make(chan error)
 	s := testPreparation(t.Context(), Cast{}, recovery.Attempt{})
 	defer func() { _ = s.scope.Release() }()
 	format, _ := container.For(media.MP4)
@@ -42,7 +41,6 @@ func TestProductionCompletionKeepsPublicationAndStorageGuard(t *testing.T) {
 	p := production.Package(s.ctx, proc, nil, "", stream.Write)
 	s.scope.Worker(p.Stop, p.Wait)
 	failStorage := make(chan struct{})
-	s.failures = failures
 	failure := errors.New("storage limit")
 	s.watchStorage(func(ctx context.Context) error {
 		select {
@@ -71,15 +69,12 @@ func TestProductionCompletionKeepsPublicationAndStorageGuard(t *testing.T) {
 	}
 	close(failStorage)
 	select {
-	case got := <-failures:
-		if !errors.Is(got, failure) {
-			t.Fatalf("storage report = %v", got)
+	case <-s.ctx.Done():
+		if got := context.Cause(s.ctx); !errors.Is(got, failure) {
+			t.Fatalf("storage stopped the attempt on %v", got)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("storage monitor ended with production")
-	}
-	if s.ctx.Err() != nil {
-		t.Fatal("preparation canceled the attempt instead of reporting its failure")
 	}
 }
 

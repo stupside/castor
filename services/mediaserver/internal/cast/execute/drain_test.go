@@ -9,7 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/attempt"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -30,47 +30,27 @@ func (m *settling) Wait(ctx context.Context, _ <-chan struct{}) error {
 
 func TestADeviceThatTookTheWholeStreamPlaysItOutBeforeTheCastEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := newCoordinator(t.Context(), Cast{Device: observedDevice{wait: blocking}}, recovery.Attempt{})
-		reachAttemptState(t, c, attempt.PlayingBack)
-		played := make(chan struct{})
-		c.launch(attempt.DeliverySettled, func() error { return nil })
-		c.launch(attempt.PlaybackEnded, func() error {
-			select {
-			case <-played:
-			case <-c.ctx.Done():
-			}
-			return nil
-		})
-		go func() {
-			synctest.Wait()
-			if !c.machine.Is(attempt.Draining) {
-				t.Errorf("the attempt is %s once the device took the whole stream, want draining", c.machine.State())
-			}
-			close(played)
-		}()
-		c.loop()
-		if _, err := c.finish(); err != nil {
+		p := took(t, over)
+		p.dev = observedDevice{wait: func(context.Context) error { time.Sleep(time.Minute); return nil }}
+		began := time.Now()
+		if err := superviseFixture(t.Context(), p.dev, p.delivery(), feed{buffered: p.buf}); err != nil {
 			t.Fatal(err)
 		}
-		if c.terminal == nil || c.terminal.event != attempt.PlaybackEnded {
-			t.Errorf("the cast ended on %v, want the device saying it ended", c.terminal)
+		if waited := time.Since(began); waited != time.Minute {
+			t.Errorf("the cast ended after %v, want the device saying it ended", waited)
 		}
 	})
 }
 
 func TestADeviceThatNeverSaysItEndedIsLetGoOnceWhatItHeldHasPlayed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := newCoordinator(t.Context(), Cast{Device: observedDevice{wait: blocking}}, recovery.Attempt{})
-		reachAttemptState(t, c, attempt.PlayingBack)
-		c.launch(attempt.DeliverySettled, func() error { return nil })
-		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
+		p := took(t, over)
 		began := time.Now()
-		c.loop()
-		if _, err := c.finish(); err != nil {
+		if err := superviseFixture(t.Context(), p.dev, p.delivery(), feed{buffered: p.buf}); err != nil {
 			t.Fatal(err)
 		}
-		if waited := time.Since(began); c.terminal == nil || c.terminal.event != attempt.DrainElapsed || waited < drainMost {
-			t.Errorf("the cast ended on %v after %v, want the drain to elapse after %v", c.terminal, waited, drainMost+drainGrace)
+		if waited := time.Since(began); waited < drainMost {
+			t.Errorf("the cast ended after %v, want the drain to elapse after %v", waited, drainMost+drainGrace)
 		}
 	})
 }
@@ -89,18 +69,13 @@ func TestADeviceItsViewerHoldsIsNotLetGoWhileHeld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := took(t, over)
 		d := delivery{sink: p.mech, output: p.buf.reader}
-		c := newCoordinator(t.Context(), Cast{Device: heldDevice{observedDevice: observedDevice{wait: blocking}, until: time.Now().Add(time.Hour)}}, recovery.Attempt{})
-		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
-		reachAttemptState(t, c, attempt.PlayingBack)
-		c.launch(attempt.DeliverySettled, func() error { return nil })
-		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
+		dev := heldDevice{wait: blocking, until: time.Now().Add(time.Hour)}
 		began := time.Now()
-		c.loop()
-		if _, err := c.finish(); err != nil {
+		if err := superviseFixture(t.Context(), dev, d, feed{buffered: p.buf}); err != nil {
 			t.Fatal(err)
 		}
-		if waited := time.Since(began); c.terminal == nil || c.terminal.event != attempt.DrainElapsed || waited < time.Hour {
-			t.Errorf("the cast ended on %v after %v, want the drain to outlast the viewer's hour-long pause", c.terminal, waited)
+		if waited := time.Since(began); waited < time.Hour {
+			t.Errorf("the cast ended after %v, want the drain to outlast the viewer's hour-long pause", waited)
 		}
 	})
 }
@@ -109,42 +84,26 @@ func TestASeekWhileTheDevicePlaysOutBringsTheCastBackToPlaying(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := took(t, over)
 		sought := make(chan struct{}, 1)
-		mech := &settling{}
-		d := delivery{sink: mech, output: p.buf.reader, sought: sought}
-		c := newCoordinator(t.Context(), Cast{Device: p.dev}, recovery.Attempt{})
-		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
-		reachAttemptState(t, c, attempt.PlayingBack)
-		played := make(chan struct{})
-		c.launch(attempt.PlaybackEnded, func() error {
+		d := delivery{sink: &settling{}, output: p.buf.reader, sought: sought}
+		// Well past what the device held when it first took the whole stream.
+		const played = drainMost + drainGrace + 2*time.Minute
+		p.dev = observedDevice{wait: func(ctx context.Context) error {
 			select {
-			case <-played:
-			case <-c.ctx.Done():
+			case <-time.After(played):
+			case <-ctx.Done():
 			}
 			return nil
-		})
-		c.watchProduction()
-		c.settle(&d)
-		c.watchSeeks(&d)
-		go func() {
-			synctest.Wait()
-			if !c.machine.Is(attempt.Draining) {
-				t.Errorf("the attempt is %s once the device took the whole stream, want draining", c.machine.State())
+		}}
+		began := time.Now()
+		time.AfterFunc(time.Minute, func() { sought <- struct{}{} })
+		if err := superviseFixture(t.Context(), p.dev, d, feed{buffered: p.buf}); err != nil {
+			// The read never ended, so a device that took all it made is starved.
+			if fault, ok := errors.AsType[*health.Fault](err); !ok || fault.Kind != health.Starved {
+				t.Fatal(err)
 			}
-			sought <- struct{}{}
-			synctest.Wait()
-			if !c.machine.Is(attempt.PlayingBack) {
-				t.Errorf("the attempt is %s after the device asked for the stream from elsewhere, want playing", c.machine.State())
-			}
-			// Well past what the device held when it first took the whole stream.
-			time.Sleep(drainMost + drainGrace + time.Minute)
-			close(played)
-		}()
-		c.loop()
-		if _, err := c.finish(); err != nil {
-			t.Fatal(err)
 		}
-		if c.terminal == nil || c.terminal.event != attempt.PlaybackEnded {
-			t.Errorf("the cast ended on %v, want the device saying it ended, not the drain the seek called off", c.terminal)
+		if waited := time.Since(began); waited != played {
+			t.Errorf("the cast ended after %v, want the device's own end at %v, not the drain the seek called off", waited, played)
 		}
 	})
 }
@@ -177,17 +136,12 @@ func TestADeviceResumedAfterAPauseIsLetGoOnlyOnceItPlayedWhatItHeld(t *testing.T
 		d := delivery{sink: p.mech, output: madeUpTo{producer: p.buf.reader, length: held}}
 		// Resumed a second before the drain's third look, as a viewer would at any time.
 		resumed := time.Now().Add(3*(held+drainGrace) - time.Second)
-		c := newCoordinator(t.Context(), Cast{Device: resumedDevice{observedDevice: observedDevice{wait: blocking}, until: resumed}}, recovery.Attempt{})
-		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
-		reachAttemptState(t, c, attempt.PlayingBack)
-		c.launch(attempt.DeliverySettled, func() error { return nil })
-		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
-		c.loop()
-		if _, err := c.finish(); err != nil {
+		dev := resumedDevice{wait: blocking, until: resumed}
+		if err := superviseFixture(t.Context(), dev, d, feed{buffered: p.buf}); err != nil {
 			t.Fatal(err)
 		}
-		if c.terminal == nil || c.terminal.event != attempt.DrainElapsed || time.Now().Before(resumed.Add(held)) {
-			t.Errorf("the cast ended on %v at %v after the resume, want it to play the %v it held first", c.terminal, time.Since(resumed), held)
+		if time.Now().Before(resumed.Add(held)) {
+			t.Errorf("the cast ended %v after the resume, want it to play the %v it held first", time.Since(resumed), held)
 		}
 	})
 }
@@ -214,41 +168,35 @@ func TestADeviceCastorHeldPlaysOutOnceTheWholeStreamWasTaken(t *testing.T) {
 		dev := &castorHeld{wait: blocking}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
-		c := newCoordinator(ctx, Cast{Device: dev}, recovery.Attempt{})
-		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
-		reachAttemptState(t, c, attempt.PlayingBack)
-		c.launch(attempt.DeliverySettled, func() error { return nil })
-		c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return nil })
-		c.loop()
-		_, _ = c.finish()
-		if !dev.resumed.Load() || c.terminal == nil || c.terminal.event != attempt.DrainElapsed {
-			t.Errorf("the cast ended on %v with the device resumed %v, want castor's hold lifted and the drain to elapse", c.terminal, dev.resumed.Load())
+		err := superviseFixture(ctx, dev, d, feed{buffered: p.buf})
+		if !dev.resumed.Load() || err != nil {
+			t.Errorf("the cast ended on %v with the device resumed %v, want castor's hold lifted and the drain to elapse", err, dev.resumed.Load())
 		}
 	})
 }
 
-func TestRepeatedSeeksReleaseCompletedWatches(t *testing.T) {
+func TestRepeatedSeeksReleaseWhatTheyReplace(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		p := took(t, blocking)
+		var waiting atomic.Int64
+		p := took(t, func(ctx context.Context) error {
+			waiting.Add(1)
+			defer waiting.Add(-1)
+			<-ctx.Done()
+			return ctx.Err()
+		})
 		sought := make(chan struct{})
 		d := delivery{sink: p.mech, output: p.buf.reader, sought: sought}
-		c := newCoordinator(t.Context(), Cast{Device: p.dev}, recovery.Attempt{})
-		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
-		reachAttemptState(t, c, attempt.PlayingBack)
-		c.watchProduction()
-		c.observePlayback()
+		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
-		go func() { c.loop(); _, err := c.finish(); done <- err }()
-		synctest.Wait()
-		initial := len(c.operations)
+		go func() { done <- superviseFixture(ctx, p.dev, d, feed{buffered: p.buf}) }()
 		for range 100 {
 			sought <- struct{}{}
-			synctest.Wait()
 		}
-		if n := len(c.operations); n > 2*initial {
-			t.Errorf("retained %d operations after seeking with %d initial watches", n, initial)
+		synctest.Wait()
+		if n := waiting.Load(); n != 1 {
+			t.Errorf("%d settlements still wait after seeking, want the last delivery's alone", n)
 		}
-		c.stop(nil)
+		cancel()
 		<-done
 	})
 }
@@ -265,21 +213,23 @@ func (p blockedProducer) Done() <-chan struct{} {
 
 func TestSettlementJoinsTheProducerWatchBeforeRelease(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-		reachAttemptState(t, c, attempt.Stopping)
-		c.playing.made = c.ctx
-		p := blockedProducer{release: make(chan struct{})}
-		c.settle(&delivery{sink: &fakeMechanism{wait: blocking}, output: p})
-		synctest.Wait()
+		p := took(t, blocking)
+		blocked := blockedProducer{producer: p.buf.reader, release: make(chan struct{})}
+		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
-		go func() { _, _ = c.finish(); close(done) }()
+		go func() {
+			_ = superviseFixture(ctx, p.dev, delivery{sink: p.mech, output: blocked}, feed{})
+			close(done)
+		}()
+		synctest.Wait()
+		cancel()
 		synctest.Wait()
 		select {
 		case <-done:
 			t.Error("attempt released while settlement still held the producer")
 		default:
 		}
-		close(p.release)
+		close(blocked.release)
 		<-done
 	})
 }
@@ -290,15 +240,16 @@ func TestCustomCancellationCauseDoesNotBecomeACleanupFailure(t *testing.T) {
 			stopped := errors.New("cast stopped")
 			ctx, cancel := context.WithCancelCause(t.Context())
 			cancel(stopped)
-			c := newCoordinator(ctx, Cast{}, recovery.Attempt{})
+			l := newLifetime(ctx)
 			var cleanup error
 			if cleanupFails {
 				cleanup = errors.New("storage close failed")
 			}
-			c.scope.Worker(nil, func() error {
-				return errors.Join(fmt.Errorf("worker: %w", context.Cause(c.ctx)), cleanup)
+			l.scope.Worker(nil, func() error {
+				return errors.Join(fmt.Errorf("worker: %w", context.Cause(l.ctx)), cleanup)
 			})
-			_, err := c.run()
+			_, err := Cast{}.perform(l, recovery.Attempt{})
+			err = l.end(err)
 			interrupted, ok := errors.AsType[*recovery.Interrupted](err)
 			if !ok || !errors.Is(interrupted.Cause, stopped) {
 				t.Fatalf("lost cancellation cause: %v", err)
@@ -340,23 +291,18 @@ func TestDrainingWhilePlaybackAdvances(t *testing.T) {
 				p := took(t, over)
 				const length = 12 * time.Minute
 				d := delivery{sink: p.mech, output: madeUpTo{producer: p.buf.reader, length: length}}
-				dev := &bufferedDevice{wait: blocking, start: time.Now(), missing: tt.missing}
-				c := newCoordinator(t.Context(), Cast{Device: dev}, recovery.Attempt{})
-				c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
-				reachAttemptState(t, c, attempt.PlayingBack)
-				c.launch(attempt.DeliverySettled, func() error { return nil })
-				c.launch(attempt.PlaybackEnded, func() error {
+				dev := &bufferedDevice{start: time.Now(), missing: tt.missing}
+				dev.wait = func(ctx context.Context) error {
 					select {
 					case <-time.After(length):
-					case <-c.ctx.Done():
+					case <-ctx.Done():
 					}
 					return nil
-				})
-				c.loop()
-				if _, err := c.finish(); err != nil {
+				}
+				if err := superviseFixture(t.Context(), dev, d, feed{buffered: p.buf}); err != nil {
 					t.Fatal(err)
 				}
-				if elapsed := time.Since(dev.start); elapsed != length || c.terminal.event != attempt.PlaybackEnded {
+				if elapsed := time.Since(dev.start); elapsed != length {
 					t.Errorf("ended after %v, want the device's end at %v", elapsed, length)
 				}
 			})

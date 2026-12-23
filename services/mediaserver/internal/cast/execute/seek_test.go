@@ -40,7 +40,7 @@ func seekableFrom(t *testing.T, caps media.Capabilities, origin fixtureOrigin) (
 	t.Cleanup(cancel)
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Origin: source.Origin{Duration: time.Minute}, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatalf("preparing: %v", err)
 	}

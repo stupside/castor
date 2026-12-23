@@ -244,12 +244,8 @@ func (s *preparation) watchStorage(watch func(context.Context) error) {
 	var result error
 	go func() {
 		defer close(done)
-		result = watch(s.ctx)
-		if result != nil {
-			select {
-			case s.failures <- result:
-			case <-s.ctx.Done():
-			}
+		if result = watch(s.ctx); result != nil {
+			s.stop(result)
 		}
 	}()
 	s.scope.Worker(nil, func() error { <-done; return result })

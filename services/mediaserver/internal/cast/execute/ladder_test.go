@@ -150,7 +150,7 @@ func moved(
 	})
 	t.Cleanup(func() { _ = s.scope.Release() })
 	var err error
-	if p, err = s.preparePresentation(); err != nil {
+	if p, err = s.present(); err != nil {
 		t.Fatalf("preparing: %v", err)
 	}
 	if p.local() == nil || p.local().rate == nil {
@@ -239,7 +239,7 @@ func TestASeamedProgramIsNeverCarriedOnFromAnotherRung(t *testing.T) {
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func movingToALighterRung(t *testing.T) (context.Context, *adjustable, *stages) 
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatal(err)
 	}

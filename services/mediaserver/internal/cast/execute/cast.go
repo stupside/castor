@@ -106,22 +106,14 @@ type Timelines interface {
 	Republish(ctx context.Context, program media.Program) (media.Program, func() error, error)
 }
 
-// Only a certified presentation can start playback. Partial results stay
-// with the preparation job for diagnostics and cleanup.
-type readyPresentation presentation
-
-func certifyPresentation(p presentation) (*readyPresentation, error) {
+// hand points the device at p, which must be somewhere it can fetch a stream it was checked to play.
+func (p presentation) hand(ctx context.Context, device playback.Device) error {
 	if p.target == nil || p.target.Host == "" {
-		return nil, errors.New("presentation has no playable target")
+		return errors.New("presentation has no playable target")
 	}
 	if p.route == nil || !playback.Valid(p.stream()) {
-		return nil, errors.New("presentation has no validated stream")
+		return errors.New("presentation has no validated stream")
 	}
-	ready := readyPresentation(p)
-	return &ready, nil
-}
-
-func (p *readyPresentation) play(ctx context.Context, device playback.Device) error {
 	return hand(ctx, device, playback.Request{URL: p.target, Captions: p.captions, Stream: p.stream(), Begins: p.reached.began})
 }
 

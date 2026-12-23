@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
-	"sync"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/attempt"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
@@ -140,122 +137,4 @@ func observeHealth(ctx context.Context, observer *health.Observer, device playba
 			return fmt.Errorf("unknown playback control decision: %d", decision)
 		}
 	}
-}
-
-// playingWatches is what watches the delivery while the device plays it, each called off by its own cancel.
-type playingWatches struct {
-	// made is the delivery as made since playback began or the device last sought; what watches it is called off with it.
-	made       context.Context
-	unmade     context.CancelCauseFunc
-	stopHealth context.CancelCauseFunc
-	// stopDrain is nil unless the device plays out what it holds.
-	stopDrain context.CancelCauseFunc
-	// observer judges the playing cast, nil before it plays.
-	observer *health.Observer
-}
-
-// watchProduction watches what makes the delivery anew, until it ends or the device seeks.
-func (c *coordinator) watchProduction() {
-	d := c.ready.local()
-	if d == nil {
-		return
-	}
-	c.playing.made, c.playing.unmade = context.WithCancelCause(c.ctx)
-	made := c.playing.made
-	c.launchUntil(made, attempt.Failed, func() error { return ended(made, d.output) })
-	if f := c.ready.feed; f.buffered != nil && d.output != f.buffered.reader {
-		c.launchUntil(made, attempt.Failed, func() error { return ended(made, f.buffered.reader) })
-	}
-}
-
-// ended says how what makes p ended, nothing where made ended first.
-func ended(made context.Context, p producer) error {
-	if madeDone(made, p) == nil {
-		return nil
-	}
-	return p.Err()
-}
-
-// madeDone is p's Done once what makes p ended, followed through changes of rate or rung; nil once made ends first.
-func madeDone(made context.Context, p producer) <-chan struct{} {
-	for done := p.Done(); ; done = p.Done() {
-		select {
-		case <-done:
-			if p.Done() == done {
-				return done
-			}
-		case <-made.Done():
-			return nil
-		}
-	}
-}
-
-func (c *coordinator) observePlayback() {
-	c.launch(attempt.PlaybackEnded, func() error { return c.device.AwaitEnd(c.ctx) })
-	if d := c.ready.local(); d != nil {
-		c.settle(d)
-		c.watchHealth(d)
-		c.watchSeeks(d)
-	}
-}
-
-// settle waits for the device to take the whole of what is made, once it is made.
-func (c *coordinator) settle(d *delivery) {
-	made := c.playing.made
-	c.launchUntil(made, attempt.DeliverySettled, func() error {
-		watching, stop := context.WithCancel(made)
-		produced := make(chan struct{})
-		var watch sync.WaitGroup
-		watch.Go(func() {
-			if madeDone(watching, d.output) != nil {
-				close(produced)
-			}
-		})
-		err := d.sink.Wait(made, produced)
-		// A sink can return before the producer finishes.
-		stop()
-		watch.Wait()
-		return err
-	})
-}
-
-// watchHealth judges the playing cast until nothing is left to judge.
-func (c *coordinator) watchHealth(d *delivery) {
-	aud := d.sink.Audience()
-	if aud == nil {
-		return
-	}
-	observer := health.Observe(playingMonitor(c.ready.feed, *d, aud, c.maxBitrate, c.climb, c.device))
-	c.playing.observer = observer
-	watching, stop := context.WithCancelCause(c.ctx)
-	c.playing.stopHealth = stop
-	c.launchUntil(watching, attempt.Failed, func() error { return wedgedOn(observeHealth(watching, observer, c.device, d.rate), *d) })
-}
-
-func (c *coordinator) watchSeeks(d *delivery) {
-	if d.sought == nil {
-		return
-	}
-	c.launch(attempt.DeliverySought, func() error {
-		select {
-		case <-d.sought:
-		case <-c.ctx.Done():
-		}
-		return nil
-	})
-}
-
-// sought watches the delivery made anew from where the device asked, the device being no longer let play out what it held.
-func (c *coordinator) sought() {
-	d := c.ready.local()
-	c.playing.unmade(errSuperseded)
-	c.operations = slices.DeleteFunc(c.operations, (*operation).finishedBeforeSeek)
-	c.watchProduction()
-	c.settle(d)
-	if c.playing.stopDrain != nil {
-		c.playing.stopDrain(errSuperseded)
-		c.playing.stopDrain = nil
-		c.watchHealth(d)
-	}
-	c.watchSeeks(d)
 }

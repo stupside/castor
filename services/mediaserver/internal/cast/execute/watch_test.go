@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
@@ -12,7 +13,6 @@ import (
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/codec"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/attempt"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
@@ -128,22 +128,17 @@ func TestPlaybackJoinsTheHealthWorkerBeforeReturning(t *testing.T) {
 	})
 }
 
-// Exercise the coordinator's playback scope without acquiring real artifacts.
-func superviseFixture(ctx context.Context, dev playback.Device, d delivery, f feed) error {
-	c := newCoordinator(ctx, Cast{Device: dev}, recovery.Attempt{})
+// shownFixture is a delivery ready for the device.
+func shownFixture(d delivery, f feed) presentation {
+	d.validated = playback.Served{ContentType: media.MP4}
+	return presentation{target: &url.URL{Scheme: "http", Host: "localhost"}, route: &d, feed: f}
+}
 
-	c.move(attempt.InspectionStarted)
-	c.move(attempt.InspectionFinished)
-	c.move(attempt.ProductionStarted)
-	c.move(attempt.PresentationReady)
-	c.move(attempt.PlaybackRequested)
-	c.ready = &readyPresentation{route: &d, feed: f}
-	c.move(attempt.PlaybackStarted)
-	c.watchProduction()
-	c.observePlayback()
-	c.loop()
-	_, err := c.finish()
-	return err
+// superviseFixture has dev play d to its end without acquiring real artifacts.
+func superviseFixture(ctx context.Context, dev playback.Device, d delivery, f feed) error {
+	l := newLifetime(ctx)
+	_, err := newPlayer(l.ctx, Cast{Device: dev}, recovery.Attempt{}, shownFixture(d, f)).play()
+	return l.end(err)
 }
 
 // The execution worker borrows only pause/resume, and stays alive until an
@@ -172,24 +167,41 @@ func (fetchingAudience) Began() time.Duration { return 0 }
 
 func (fetchingAudience) Handed() (int64, time.Time) { return 1, time.Now() }
 
+// blockedPauseDevice is a device whose pause takes until released to be undone.
+type blockedPauseDevice struct {
+	observedDevice
+	*blockedPlaybackControl
+}
+
+func (d blockedPauseDevice) Pause(ctx context.Context) error {
+	return d.blockedPlaybackControl.Pause(ctx)
+}
+
+func (d blockedPauseDevice) Resume(ctx context.Context) error {
+	return d.blockedPlaybackControl.Resume(ctx)
+}
+
 func TestCancellationJoinsHealthControlBeforeReleasingResources(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-		reachAttemptState(t, c, attempt.PlayingBack)
+		p := took(t, blocking)
+		p.mech.audience = fetchingAudience{}
 		control := &blockedPlaybackControl{entered: make(chan struct{}), canceled: make(chan struct{}), release: make(chan struct{})}
-		c.scope.Push(func() error {
+		dev := blockedPauseDevice{wait: blocking, blockedPlaybackControl: control}
+		ctx, cancel := context.WithCancel(t.Context())
+		l := newLifetime(ctx)
+		l.scope.Push(func() error {
 			if !control.returned {
 				t.Error("resource released before control command returned")
 			}
 			return nil
 		})
-		c.launch(attempt.Failed, func() error {
-			return observeHealth(c.ctx, health.Observe(health.Monitor{Phase: health.Playing, Holdable: true, Audience: fetchingAudience{}}), control, nil)
-		})
 		done := make(chan error, 1)
-		go func() { c.loop(); _, err := c.finish(); done <- err }()
+		go func() {
+			_, err := newPlayer(l.ctx, Cast{Device: dev}, recovery.Attempt{}, shownFixture(p.delivery(), feed{buffered: p.buf})).play()
+			done <- l.end(err)
+		}()
 		<-control.entered
-		c.stop(context.Canceled)
+		cancel()
 		<-control.canceled
 		synctest.Wait()
 		select {
