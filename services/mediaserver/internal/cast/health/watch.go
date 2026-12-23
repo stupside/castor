@@ -4,7 +4,6 @@ package health
 import (
 	"context"
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -40,17 +39,7 @@ type Observer struct {
 }
 
 func Observe(m Monitor) *Observer {
-	now := time.Now()
-	o := &Observer{m: m, start: now, grew: now, kept: now, made: now}
-	o.trail = media.Trail{Span: rateSpan}
-	o.reading = newReading()
-	o.asked = newPacing(m.MaxBitrate, m.Asked)
-	if m.Player != nil {
-		o.player = m.Player.Playback()
-	}
-	o.stopped = o.player.Stopped.For(now)
-	o.countFrom(now)
-	return o
+	return &Observer{tracker: newTracker(m)}
 }
 
 func (o *Observer) Next(ctx context.Context) (d Decision, err error) {
@@ -173,11 +162,9 @@ func (o *Observer) Rated(ctx context.Context, cut int64, switchErr error) error 
 		return err
 	}
 	// What was measured and said of the device was of the rate it left.
-	o.reading.restart()
+	o.uptake.rateChanged(cut)
+	o.viewing.trail = newPlayTrail()
 	o.said = ""
-	if cut > 0 {
-		o.curve = slices.DeleteFunc(o.curve, func(m made) bool { return m.bytes > cut })
-	}
 	slog.InfoContext(ctx, "the cast's rate changed for the device's link", "gate", o.m.Subject, "move", c.move.String(), "from", was.String(), "to", c.to.String())
 	return nil
 }

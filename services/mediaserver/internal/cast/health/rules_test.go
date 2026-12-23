@@ -165,7 +165,7 @@ func choking(intake float64, took, played, position time.Duration) Vitals {
 // roomy is a playing cast that has run well at a rate with room above it.
 func roomy() Vitals {
 	v := choking(800_000, 60*time.Second, 50*time.Second, 3*time.Minute)
-	v.room, v.sinceChange = true, liftAfter
+	v.room, v.sinceChange, v.liftWait = true, liftAfter, liftAfter
 	return v
 }
 
