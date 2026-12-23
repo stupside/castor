@@ -7,8 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/stupside/castor/internal/machine"
-
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
@@ -47,8 +45,15 @@ type tracker struct {
 
 	asked pacing
 
-	holds
-	playback *machine.Machine[playbackState, controlEvent]
+	// player is what the device last said of its playback, and stopped how long it had been held by then.
+	player  Playback
+	stopped time.Duration
+	// since is when the current fetch was first seen, and before the holds the device had been through by then.
+	since  time.Time
+	before struct{ castor, stopped time.Duration }
+
+	// pauseRefused is a device that would not be held, and is not asked again.
+	pauseRefused bool
 
 	reported time.Time
 }
@@ -62,59 +67,25 @@ type reading struct {
 	playhead playTrail
 }
 
-func newReading(p Playhead) reading {
-	return reading{intake: media.Trail{Span: intakeSpan}, laterIntake: media.Trail{Span: intakeSpan / 2}, playhead: newPlayTrail(p)}
+func newReading() reading {
+	return reading{intake: media.Trail{Span: intakeSpan}, laterIntake: media.Trail{Span: intakeSpan / 2}, playhead: newPlayTrail()}
 }
 
 func (r *reading) restart() {
 	r.intake.Reset()
 	r.laterIntake.Reset()
 	r.weights = nil
-	r.playhead.restart()
-}
-
-// holds is how long the device was kept from playing, by castor and by its viewer, which count against played alike but never as each other's.
-type holds struct {
-	pausedAt    time.Time
-	held        time.Duration
-	viewerAt    time.Time
-	viewerHolds time.Duration
-	// heldAt is the last reading where it found the device held, zero where the device played.
-	heldAt time.Time
-}
-
-// viewer records whether its viewer holds the device at now.
-func (h *holds) viewer(now time.Time, held bool) {
-	switch {
-	case held && h.viewerAt.IsZero():
-		h.viewerAt = now
-	case !held && !h.viewerAt.IsZero():
-		h.viewerHolds += now.Sub(h.viewerAt)
-		h.viewerAt = time.Time{}
-	}
-}
-
-// byViewer is how long its viewer held the device so far.
-func (h *holds) byViewer(now time.Time) time.Duration {
-	if h.viewerAt.IsZero() {
-		return h.viewerHolds
-	}
-	return h.viewerHolds + now.Sub(h.viewerAt)
-}
-
-// restart forgets the holds of what the device played before; one of castor's still on counts from now.
-func (h *holds) restart(now time.Time) {
-	h.held, h.viewerAt, h.viewerHolds = 0, time.Time{}, 0
-	if !h.pausedAt.IsZero() {
-		h.pausedAt = now
-	}
+	r.playhead = newPlayTrail()
 }
 
 // read takes one reading of every port.
 func (t *tracker) read(ctx context.Context) (Vitals, error) {
+	if t.m.Player != nil {
+		t.player = t.m.Player.Playback()
+	}
 	now := time.Now()
 	t.skipHold(now)
-	h := Vitals{subtitles: t.m.Lead != nil, holdable: t.m.Holdable && !t.playback.Is(pauseUnavailable)}
+	h := Vitals{subtitles: t.m.Lead != nil, holdable: t.m.Holdable && !t.pauseRefused}
 	if err := t.readProducer(now, &h); err != nil {
 		return h, err
 	}
@@ -123,7 +94,7 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 	t.readRate(now, &h)
 	// Only a device plays, and not before it first fetches: the watch starts as Play returns, which understates the media on hand.
 	if t.m.Phase == Playing {
-		t.readPlayback(ctx, now, &h)
+		t.readPlayback(now, &h)
 	}
 	if t.m.Grace > 0 {
 		h.overdue = now.Sub(t.start) > t.m.Grace
@@ -131,16 +102,17 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 	return h, nil
 }
 
-// skipHold leaves the time since a reading that found the device held out of what its rate is judged by.
+// skipHold leaves the time the device was held since the last reading out of what its rate and link are judged by.
 func (t *tracker) skipHold(now time.Time) {
-	if t.heldAt.IsZero() {
+	stopped := t.player.Stopped.For(now)
+	if stopped == t.stopped {
 		return
 	}
-	t.asked.idle(now.Sub(t.heldAt))
-	// What a held device takes says nothing of its link.
+	t.asked.idle(stopped - t.stopped)
+	t.stopped = stopped
 	t.reading.intake.Reset()
 	t.reading.laterIntake.Reset()
-	t.heldAt = time.Time{}
+	t.reading.playhead = newPlayTrail()
 }
 
 // readProducer reads what is made and landed, and at what pace.
@@ -254,27 +226,29 @@ func (t *tracker) readRate(now time.Time, h *Vitals) {
 }
 
 // readPlayback reads where the device plays, how fast, and how long it was held.
-func (t *tracker) readPlayback(ctx context.Context, now time.Time, h *Vitals) {
+func (t *tracker) readPlayback(now time.Time, h *Vitals) {
 	h.playing = true
-	h.paused = t.playback.Is(playbackPaused) || t.playback.Is(resumeRefused)
-	head := &t.reading.playhead
-	h.pace, h.paceKnown = head.measure(ctx, now, h.paused)
-	h.head, h.headKnown, h.viewerHeld = head.last, head.lastKnown, head.held
-	t.viewer(now, h.viewerHeld)
-	if h.paused || h.viewerHeld {
-		t.heldAt = now
+	h.paused, h.viewerHeld = t.player.Castor.On(), t.player.Viewer
+	// What it was asked before this fetch began is of the last one.
+	if h.headKnown = !t.player.Asked.Before(t.since); h.headKnown {
+		h.head = t.player.At
 	}
-	h.held = t.held
+	if !t.player.Stopped.On() {
+		if h.headKnown {
+			t.reading.playhead.add(h.head, t.player.Asked)
+		}
+		h.pace, h.paceKnown = t.reading.playhead.rate(now)
+	}
+	h.held = t.player.Castor.For(now) - t.before.castor
 	if h.paused {
-		h.sincePause = now.Sub(t.pausedAt)
-		h.held += h.sincePause
+		h.sincePause = min(now.Sub(t.player.Castor.since), now.Sub(t.since))
 	}
 	// With no audience to say when it began, the device is taken to play from the start.
 	if t.m.Audience == nil {
 		t.fetchedAt = t.start
 	}
 	if !t.fetchedAt.IsZero() {
-		h.played = now.Sub(t.fetchedAt) - h.held - t.byViewer(now)
+		h.played = now.Sub(t.fetchedAt) - (t.player.Stopped.For(now) - t.before.stopped)
 	}
 	h.began = t.began
 }
@@ -283,11 +257,16 @@ func (t *tracker) readPlayback(ctx context.Context, now time.Time, h *Vitals) {
 func (t *tracker) restarted(ctx context.Context, now time.Time, began time.Duration) {
 	slog.InfoContext(ctx, "the device asked for the stream from elsewhere", "gate", t.m.Subject, "from", t.began, "to", began)
 	t.began, t.fetchedAt, t.grew, t.kept = began, time.Time{}, now, now
-	t.holds.restart(now)
+	t.countFrom(now)
 	t.trail.Reset()
 	t.curve = nil
 	t.reading.restart()
-	t.reading.playhead.forget()
+}
+
+// countFrom leaves what the device said and was held before now out of what it plays from here.
+func (t *tracker) countFrom(now time.Time) {
+	t.since = now
+	t.before.castor, t.before.stopped = t.player.Castor.For(now), t.player.Stopped.For(now)
 }
 
 // pace records position and reports the media made per second over the trail, zero until it spans two readings.

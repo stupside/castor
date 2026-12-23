@@ -12,8 +12,10 @@ import (
 
 // Device is what a cast plays on, connected for the whole cast by whoever lent it, who also closes it.
 type Device interface {
-	// Playhead is where the device says it plays; a device that cannot say answers with ok false.
-	health.Playhead
+	health.Player
+
+	// Position asks the device where it plays, and whether it is held there; ok is false when it cannot say.
+	Position(context.Context) (at time.Duration, paused, ok bool)
 
 	Play(ctx context.Context, p Request) error
 

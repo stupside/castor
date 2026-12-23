@@ -33,6 +33,8 @@ import (
 // noPlayhead is a device that cannot say where it plays.
 type noPlayhead struct{}
 
+func (noPlayhead) Playback() health.Playback { return health.Playback{} }
+
 func (noPlayhead) Position(context.Context) (time.Duration, bool, bool) { return 0, false, false }
 
 type fakeDevice struct {

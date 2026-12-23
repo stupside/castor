@@ -167,6 +167,13 @@ type heldDevice struct {
 	refuse   error
 	// refuseResume fails every Resume.
 	refuseResume error
+	held         Hold
+}
+
+func (d *heldDevice) Playback() Playback {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return Playback{Stopped: d.held, Castor: d.held}
 }
 
 func (*heldDevice) Began() time.Duration { return 0 }
@@ -180,6 +187,7 @@ func (d *heldDevice) Pause(context.Context) error {
 		return d.refuse
 	}
 	d.holds = append(d.holds, time.Now())
+	d.held.Set(true, time.Now())
 	return nil
 }
 
@@ -190,6 +198,7 @@ func (d *heldDevice) Resume(context.Context) error {
 		return d.refuseResume
 	}
 	d.releases = append(d.releases, time.Now())
+	d.held.Set(false, time.Now())
 	return nil
 }
 
@@ -394,24 +403,19 @@ func TestARefusedResumeIsWarnedOnce(t *testing.T) {
 
 	dev := &heldDevice{refuseResume: errors.New("UPnP 701")}
 	tr := Observe(Monitor{Subject: "the playing cast", Holdable: true})
-	if err := tr.Applied(t.Context(), Pause, nil); err != nil {
-		t.Fatal(err)
-	}
 	for range 3 {
-		if err := tr.Applied(t.Context(), Resume, dev.Resume(t.Context())); err != nil {
-			t.Fatal(err)
-		}
+		tr.Applied(t.Context(), Resume, dev.Resume(t.Context()))
 	}
 	if got := strings.Count(logs.String(), "would not resume"); got != 1 {
 		t.Errorf("warned %d times over 3 refused resumes, want once", got)
-	}
-	if tr.pausedAt.IsZero() {
-		t.Error("a refused resume released the hold anyway")
 	}
 }
 
 // watchFixture applies decisions to a fake device; production orchestration lives in execute.
 func watchFixture(ctx context.Context, m Monitor, devices ...*heldDevice) error {
+	if len(devices) > 0 {
+		m.Player = devices[0]
+	}
 	observer := Observe(m)
 	for {
 		decision, err := observer.Next(ctx)
@@ -424,69 +428,16 @@ func watchFixture(ctx context.Context, m Monitor, devices ...*heldDevice) error 
 		case Resume:
 			err = devices[0].Resume(ctx)
 		}
-		if err := observer.Applied(ctx, decision, err); err != nil {
-			return err
-		}
+		observer.Applied(ctx, decision, err)
 	}
-}
-
-func TestPlaybackControlRejectsOutOfOrderResults(t *testing.T) {
-	o := Observe(Monitor{Phase: Playing, Holdable: true})
-	if err := o.Applied(t.Context(), Resume, nil); err == nil {
-		t.Fatal("accepted a resume before a pause")
-	}
-	if err := o.Applied(t.Context(), Pause, nil); err != nil {
-		t.Fatal(err)
-	}
-	pausedAt := o.pausedAt
-	if err := o.Applied(t.Context(), Pause, nil); err == nil {
-		t.Fatal("accepted a second pause and reset its timing")
-	}
-	if o.pausedAt != pausedAt {
-		t.Fatal("invalid result changed the pause clock")
-	}
-}
-
-func TestResumeRetriesPreserveTheWholePause(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		o := Observe(Monitor{Phase: Playing, Holdable: true})
-		if err := o.Applied(t.Context(), Pause, nil); err != nil {
-			t.Fatal(err)
-		}
-		for range 3 {
-			time.Sleep(time.Second)
-			if err := o.Applied(t.Context(), Resume, errors.New("device busy")); err != nil {
-				t.Fatal(err)
-			}
-			h, err := o.read(t.Context())
-			if err != nil || !h.paused {
-				t.Fatalf("refused resume released playback: %+v, %v", h, err)
-			}
-		}
-		// A command outcome is still recorded if cancellation arrives before it is collected.
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		if err := o.Applied(ctx, Resume, nil); err != nil {
-			t.Fatal(err)
-		}
-		h, err := o.read(t.Context())
-		if err != nil || h.paused || h.held != 3*time.Second || h.played != 0 {
-			t.Fatalf("pause accounting after retries: %+v, %v", h, err)
-		}
-	})
 }
 
 func TestRefusedPauseDisablesFurtherHolds(t *testing.T) {
 	o := Observe(Monitor{Phase: Playing, Holdable: true})
-	if err := o.Applied(t.Context(), Pause, errors.New("unsupported")); err != nil {
-		t.Fatal(err)
-	}
+	o.Applied(t.Context(), Pause, errors.New("unsupported"))
 	h, err := o.read(t.Context())
 	if err != nil || h.paused || h.holdable {
 		t.Fatalf("refused pause: %+v, %v", h, err)
-	}
-	if err := o.Applied(t.Context(), Pause, nil); err == nil {
-		t.Fatal("accepted another pause after refusal")
 	}
 }
 
@@ -576,7 +527,7 @@ func rateFixture(ctx context.Context, m Monitor, w *weighing, refuse error) []ra
 			return asked
 		}
 		if decision != ChangeRate {
-			_ = observer.Applied(ctx, decision, nil)
+			observer.Applied(ctx, decision, nil)
 			continue
 		}
 		asked = append(asked, rated{observer.pending.move, observer.Target(), time.Since(start)})
@@ -650,8 +601,8 @@ type startingDevice struct {
 	after time.Duration
 }
 
-func (d *startingDevice) Position(context.Context) (time.Duration, bool, bool) {
-	return max(0, time.Since(d.start)-d.after), false, true
+func (d *startingDevice) Playback() Playback {
+	return Playback{At: max(0, time.Since(d.start)-d.after), Asked: time.Now()}
 }
 
 // The seconds a device takes to start playing say nothing of its link.
@@ -662,7 +613,7 @@ func TestADeviceSlowToStartPlayingIsLeftAlone(t *testing.T) {
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 		defer cancel()
-		if asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Playhead: dev, Switchable: true}, w, nil); len(asked) != 0 {
+		if asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Player: dev, Switchable: true}, w, nil); len(asked) != 0 {
 			t.Fatalf("asked %+v of a device keeping pace once it started", asked)
 		}
 	})
@@ -777,10 +728,10 @@ func (d *seekingDevice) Handed() (int64, time.Time) {
 	return int64(time.Since(d.since).Seconds() * d.rate), time.Now()
 }
 
-func (d *seekingDevice) Position(context.Context) (time.Duration, bool, bool) {
+func (d *seekingDevice) Playback() Playback {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.began + time.Since(d.since), false, true
+	return Playback{At: d.began + time.Since(d.since), Asked: time.Now()}
 }
 
 func (d *seekingDevice) seek(to time.Duration) {
@@ -795,7 +746,7 @@ func TestADeviceThatSeeksIsMeasuredFromWhereItAsked(t *testing.T) {
 		start := time.Now()
 		dev := &seekingDevice{since: start, rate: weight}
 		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + time.Minute }}
-		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Playhead: dev})
+		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Player: dev})
 		for range 40 {
 			time.Sleep(time.Second)
 			if _, err := o.read(t.Context()); err != nil {
@@ -836,7 +787,7 @@ type pausingDevice struct {
 	mu     sync.Mutex
 	at     time.Duration
 	since  time.Time
-	held   bool
+	held   Hold
 	handed int64
 }
 
@@ -848,13 +799,14 @@ func (d *pausingDevice) Handed() (int64, time.Time) {
 	return d.handed, time.Now()
 }
 
-func (d *pausingDevice) Position(context.Context) (time.Duration, bool, bool) {
+func (d *pausingDevice) Playback() Playback {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.held {
-		return d.at, true, true
+	p := Playback{At: d.at, Asked: time.Now(), Stopped: d.held, Viewer: d.held.On()}
+	if !p.Viewer {
+		p.At += time.Since(d.since)
 	}
-	return d.at + time.Since(d.since), false, true
+	return p
 }
 
 func (d *pausingDevice) hold(on bool) {
@@ -865,7 +817,7 @@ func (d *pausingDevice) hold(on bool) {
 	} else {
 		d.since = time.Now()
 	}
-	d.held = on
+	d.held.Set(on, time.Now())
 }
 
 // A device its viewer pauses is neither judged by its stopped playhead nor counted as playing while held.
@@ -874,7 +826,7 @@ func TestADevicesOwnPauseIsAHoldNotAStall(t *testing.T) {
 		start := time.Now()
 		dev := &pausingDevice{since: start, handed: 1 << 20}
 		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + time.Minute }}
-		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Playhead: dev})
+		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Player: dev})
 		read := func() Vitals {
 			h, err := o.read(t.Context())
 			if err != nil {
@@ -895,7 +847,7 @@ func TestADevicesOwnPauseIsAHoldNotAStall(t *testing.T) {
 			}
 		}
 		held := read()
-		if !held.viewerHeld || held.played-before.played > 6*time.Second {
+		if !held.viewerHeld || held.played != before.played {
 			t.Errorf("after a minute's hold by its viewer: held %t, played %v more; want held, the hold not counted as playing", held.viewerHeld, held.played-before.played)
 		}
 		if held.held != 0 {
@@ -913,7 +865,7 @@ func TestADeviceThatSeeksBackToWhereItBeganIsMeasuredAfresh(t *testing.T) {
 		start := time.Now()
 		dev := &seekingDevice{since: start, rate: weight}
 		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + time.Minute }}
-		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Playhead: dev})
+		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Player: dev})
 		for range 40 {
 			time.Sleep(time.Second)
 			if _, err := o.read(t.Context()); err != nil {
@@ -989,8 +941,7 @@ type aheadDevice struct {
 }
 
 func (d *aheadDevice) Handed() (int64, time.Time) {
-	at, _, _ := d.Position(context.Background())
-	return int64((at + 10*time.Second).Seconds() * d.rate), time.Now()
+	return int64((d.Playback().At + 10*time.Second).Seconds() * d.rate), time.Now()
 }
 
 // A heavier rate is tried on a device that plays, so the time its viewer holds it proves nothing either way.
@@ -1001,7 +952,7 @@ func TestATrialNeitherHoldsNorFailsWhileTheViewerHoldsTheDevice(t *testing.T) {
 		w := newWeighing(start, dev, dev.rate)
 		o := Observe(Monitor{
 			Subject: "the playing cast", Phase: Playing,
-			Producer: w, Telemetry: w, Served: w, Audience: dev, Playhead: dev,
+			Producer: w, Telemetry: w, Served: w, Audience: dev, Player: dev,
 			Switchable: true, Asked: 4_000_000,
 		})
 		if d, err := o.Next(t.Context()); d != ChangeRate || err != nil {

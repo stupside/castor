@@ -68,7 +68,7 @@ func playingMonitor(
 		Subject:    "the playing cast",
 		Phase:      health.Playing,
 		Audience:   aud,
-		Playhead:   dev,
+		Player:     dev,
 		Published:  d.sink.Artifact().Published,
 		Served:     d.output,
 		Fed:        d.output.Fed,
@@ -113,8 +113,7 @@ type playbackControl interface {
 	Resume(context.Context) error
 }
 
-// observeHealth applies each decision synchronously in the same worker that
-// reports it to the observer. The health FSM itself has no device dependency.
+// observeHealth applies each of the observer's decisions, and reports how it went.
 func observeHealth(ctx context.Context, observer *health.Observer, device playbackControl, rate switchable) error {
 	for {
 		decision, err := observer.Next(ctx)
@@ -126,20 +125,19 @@ func observeHealth(ctx context.Context, observer *health.Observer, device playba
 		}
 		switch decision {
 		case health.Pause:
-			err = observer.Applied(ctx, decision, device.Pause(ctx))
+			observer.Applied(ctx, decision, device.Pause(ctx))
 		case health.Resume:
-			err = observer.Applied(ctx, decision, device.Resume(ctx))
+			observer.Applied(ctx, decision, device.Resume(ctx))
 		case health.ChangeRate:
 			if rate == nil {
 				return fmt.Errorf("a delivery that cannot change was asked to")
 			}
 			cut, switchErr := rate.Switch(ctx, observer.Target())
-			err = observer.Rated(ctx, cut, switchErr)
+			if err := observer.Rated(ctx, cut, switchErr); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("unknown playback control decision: %d", decision)
-		}
-		if err != nil {
-			return err
 		}
 	}
 }

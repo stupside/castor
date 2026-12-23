@@ -1,14 +1,10 @@
 package health
 
 import (
-	"context"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
-
-// HeadEvery is how often a playing device is asked where it plays.
-const HeadEvery = 5 * time.Second
 
 const (
 	paceSpan   = 30 * time.Second
@@ -16,81 +12,79 @@ const (
 	keepsAbove = 0.97
 )
 
-// Playhead is where a device says it has played to, and whether its viewer holds it there.
-type Playhead interface {
-	Position(ctx context.Context) (at time.Duration, paused, ok bool)
+// Player is a device that keeps account of its own playback.
+type Player interface {
+	Playback() Playback
 }
 
-// playTrail measures the media a device plays per second of wall clock from its own playhead.
+// Playback is where a device last said it plays, and how long it has been held since it took its stream.
+type Playback struct {
+	At time.Duration
+	// Asked is when it was asked for At, zero until it has answered.
+	Asked time.Time
+	// Stopped is held by anyone, Castor held by castor; both run while castor and the viewer hold it.
+	Stopped, Castor Hold
+	// Viewer is a device its viewer holds, whoever else does.
+	Viewer bool
+}
+
+// Hold is how long a device has been held, over every hold so far.
+type Hold struct {
+	since time.Time
+	ended time.Duration
+}
+
+// Set starts or ends a hold at now; one that is as it was goes on.
+func (h *Hold) Set(on bool, now time.Time) {
+	switch {
+	case on && h.since.IsZero():
+		h.since = now
+	case !on && !h.since.IsZero():
+		h.ended += now.Sub(h.since)
+		h.since = time.Time{}
+	}
+}
+
+func (h Hold) On() bool { return !h.since.IsZero() }
+
+func (h Hold) For(now time.Time) time.Duration {
+	if !h.On() {
+		return h.ended
+	}
+	return h.ended + now.Sub(h.since)
+}
+
+// playTrail measures the media a device plays per second of wall clock from what it says of its playhead.
 type playTrail struct {
-	source Playhead
 	heads  media.Trail
-	polled time.Time
 	pace   float64
 	paceAt time.Time
-	// last is the latest position the device said, known once it said one; held is that its viewer held it there.
-	last      time.Duration
-	lastKnown bool
-	held      bool
+	// at is what the device last said, when asked.
+	at    time.Duration
+	asked time.Time
 	// moving is a playhead seen advancing since the trail last started; before, the device is still opening the stream.
 	moving bool
 }
 
-func newPlayTrail(source Playhead) playTrail {
-	return playTrail{source: source, heads: media.Trail{Span: paceSpan}}
-}
+func newPlayTrail() playTrail { return playTrail{heads: media.Trail{Span: paceSpan}} }
 
-// measure is the pace over the last paceSpan, false while it is unmeasured, stale, or the device is held.
-func (p *playTrail) measure(ctx context.Context, now time.Time, paused bool) (float64, bool) {
-	if p.source == nil {
-		return 0, false
-	}
-	if paused {
-		p.restart()
-		return 0, false
-	}
-	if now.Sub(p.polled) >= HeadEvery {
-		p.polled = now
-		p.poll(ctx, now)
-	}
-	if p.held {
-		return 0, false
-	}
-	return p.pace, !p.paceAt.IsZero() && now.Sub(p.paceAt) < paceSpan
-}
-
-func (p *playTrail) poll(ctx context.Context, now time.Time) {
-	ctx, cancel := context.WithTimeout(ctx, HeadEvery)
-	defer cancel()
-	position, held, ok := p.source.Position(ctx)
-	if !ok {
+func (p *playTrail) add(at time.Duration, asked time.Time) {
+	if !asked.After(p.asked) {
 		return
 	}
-	moved := p.lastKnown && position > p.last
-	p.last, p.lastKnown, p.held = position, true, held
-	switch {
-	case held:
-		// A playhead its viewer stopped says nothing of the link.
-		p.restart()
-		return
-	case !p.moving && !moved:
-		// Nor does the time a device takes to start playing again.
+	p.moving = p.moving || !p.asked.IsZero() && at > p.at
+	p.at, p.asked = at, asked
+	if !p.moving {
+		// The time a device takes to start playing says nothing of its link.
 		return
 	}
-	p.moving = true
-	p.heads.Add(now, position.Seconds())
+	p.heads.Add(asked, at.Seconds())
 	if pace, known := p.heads.Rate(0.75); known {
-		p.pace, p.paceAt = pace, now
+		p.pace, p.paceAt = pace, asked
 	}
 }
 
-// restart measures the pace afresh from when the playhead next moves.
-func (p *playTrail) restart() {
-	p.heads.Reset()
-	p.paceAt, p.moving = time.Time{}, false
-}
-
-// forget drops what the device last said, as when it asked for the stream from elsewhere.
-func (p *playTrail) forget() {
-	p.last, p.lastKnown, p.held = 0, false, false
+// rate is the pace over the last paceSpan, false while it is unmeasured or stale.
+func (p *playTrail) rate(now time.Time) (float64, bool) {
+	return p.pace, !p.paceAt.IsZero() && now.Sub(p.paceAt) < paceSpan
 }

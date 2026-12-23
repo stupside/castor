@@ -16,6 +16,9 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
+// headEvery is how often a playing device is asked where it plays.
+const headEvery = 5 * time.Second
+
 // ErrNotPlaying refuses a pause before the device took a stream.
 var ErrNotPlaying = errors.New("the device plays no stream yet")
 
@@ -66,9 +69,9 @@ func (s deviceState) String() string {
 	}[s]
 }
 
-func (s deviceState) held() bool {
-	return s == heldByCastor || s == heldByViewer || s == heldByBoth
-}
+func (s deviceState) byCastor() bool { return s == heldByCastor || s == heldByBoth }
+func (s deviceState) byViewer() bool { return s == heldByViewer || s == heldByBoth }
+func (s deviceState) held() bool     { return s.byCastor() || s.byViewer() }
 
 type deviceEvent uint8
 
@@ -126,9 +129,10 @@ type Device struct {
 	// and a newer accepted reading invalidates earlier ones.
 	requested, accepted uint64
 	begins, runtime     time.Duration
-	at                  time.Duration
-	// askedAt is the last time anyone asked where the device plays, saidAt the last it answered.
-	askedAt, saidAt time.Time
+	// askedAt is the last time anyone asked where the device plays.
+	askedAt time.Time
+	// said is the device's playback since it took its stream.
+	said health.Playback
 }
 
 var _ playback.Device = (*Device)(nil)
@@ -155,9 +159,9 @@ func (d *Device) Play(ctx context.Context, p playback.Request) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.moves.Take(ctx, streamHanded)
+	d.take(ctx, streamHanded)
 	d.accepted = d.requested
-	d.begins, d.runtime, d.saidAt = p.Begins, p.Stream.Length(), time.Time{}
+	d.begins, d.runtime, d.said = p.Begins, p.Stream.Length(), health.Playback{}
 	return nil
 }
 
@@ -227,8 +231,24 @@ func (d *Device) AwaitEnd(ctx context.Context) error {
 func (d *Device) Reload() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.moves.Take(context.Background(), streamLeft)
+	d.take(context.Background(), streamLeft)
 	d.accepted = d.requested
+}
+
+// take moves the device by event, and counts the time it is held from there.
+func (d *Device) take(ctx context.Context, event deviceEvent) {
+	d.moves.Take(ctx, event)
+	state, now := d.moves.State(), time.Now()
+	d.said.Stopped.Set(state.held(), now)
+	d.said.Castor.Set(state.byCastor(), now)
+	d.said.Viewer = state.byViewer()
+}
+
+// Playback is what the device last said of its playback, and how long it was held, since it took its stream.
+func (d *Device) Playback() health.Playback {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.said
 }
 
 func (d *Device) streaming() bool { return !d.moves.Is(noStream) }
@@ -257,12 +277,12 @@ func (d *Device) Hold(ctx context.Context, by Holder, held bool) error {
 	if pressed {
 		if err := d.press(ctx, held); err != nil {
 			if by == Castor && held {
-				d.moves.Take(ctx, castorPauseFailed)
+				d.take(ctx, castorPauseFailed)
 			}
 			return err
 		}
 	}
-	d.moves.Take(ctx, event)
+	d.take(ctx, event)
 	d.publish()
 	return nil
 }
@@ -282,7 +302,8 @@ func (d *Device) Position(ctx context.Context) (at time.Duration, paused, ok boo
 	d.mu.Lock()
 	d.requested++
 	request := d.requested
-	d.askedAt = time.Now()
+	asked := time.Now()
+	d.askedAt = asked
 	d.mu.Unlock()
 	a, err := d.line.Call(ctx, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Position{Position: &mediav1.DeviceCommand_Position{}}})
 	p := a.GetPosition()
@@ -302,7 +323,7 @@ func (d *Device) Position(ctx context.Context) (at time.Duration, paused, ok boo
 		return 0, false, false
 	}
 
-	d.at, d.saidAt = at, time.Now()
+	d.said.At, d.said.Asked = at, asked
 	d.publish()
 	return at, paused, true
 }
@@ -311,7 +332,7 @@ func (d *Device) Position(ctx context.Context) (at time.Duration, paused, ok boo
 // A press that fails leaves the state as it is, so the next reading tries again.
 func (d *Device) reconcile(ctx context.Context, paused bool) (bool, error) {
 	if !paused {
-		d.moves.Take(ctx, viewerLetsGo)
+		d.take(ctx, viewerLetsGo)
 	}
 	switch state := d.moves.State(); {
 	case state == pauseUnanswered:
@@ -321,10 +342,10 @@ func (d *Device) reconcile(ctx context.Context, paused bool) (bool, error) {
 				return false, err
 			}
 		}
-		d.moves.Take(ctx, castorLetsGo)
+		d.take(ctx, castorLetsGo)
 		return false, nil
 	case paused && state == playing:
-		d.moves.Take(ctx, viewerHolds)
+		d.take(ctx, viewerHolds)
 	case !paused && state == heldByCastor:
 		// The viewer resumed, but buffering still requires a pause.
 		return true, d.press(ctx, true)
@@ -334,7 +355,7 @@ func (d *Device) reconcile(ctx context.Context, paused bool) (bool, error) {
 
 // Follow asks the device where it plays whenever nothing else has for a while, until ctx ends.
 func (d *Device) Follow(ctx context.Context) {
-	timer := time.NewTimer(health.HeadEvery)
+	timer := time.NewTimer(headEvery)
 	defer timer.Stop()
 	defer d.moves.End(context.WithoutCancel(ctx))
 	for {
@@ -343,19 +364,19 @@ func (d *Device) Follow(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
-		wait := health.HeadEvery
+		wait := headEvery
 		d.mu.Lock()
 		if d.streaming() {
-			wait = time.Until(d.askedAt.Add(health.HeadEvery))
+			wait = time.Until(d.askedAt.Add(headEvery))
 		}
 		d.mu.Unlock()
 		if wait > 0 {
 			timer.Reset(wait)
 			continue
 		}
-		timer.Reset(health.HeadEvery)
+		timer.Reset(headEvery)
 
-		asking, cancel := context.WithTimeout(ctx, health.HeadEvery)
+		asking, cancel := context.WithTimeout(ctx, headEvery)
 		d.Position(asking)
 		cancel()
 	}
@@ -363,10 +384,10 @@ func (d *Device) Follow(ctx context.Context) {
 
 // publish tells heard where the device plays in the whole media, once it said.
 func (d *Device) publish() {
-	if !d.streaming() || d.saidAt.IsZero() {
+	if !d.streaming() || d.said.Asked.IsZero() {
 		return
 	}
-	head := &castorv1.Playhead{Position: durationpb.New(d.begins + d.at), Paused: d.moves.State().held()}
+	head := &castorv1.Playhead{Position: durationpb.New(d.begins + d.said.At), Paused: d.moves.State().held()}
 	if d.runtime > 0 {
 		head.Duration = durationpb.New(d.begins + d.runtime)
 	}

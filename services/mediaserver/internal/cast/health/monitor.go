@@ -32,7 +32,8 @@ type Monitor struct {
 	// Fed is castor waiting on Served's output with input for it; nil where castor feeds nothing.
 	Fed func() bool
 
-	Playhead Playhead
+	// Player is the device's account of its own playback, nil where none plays.
+	Player Player
 
 	// Holdable says whether the attempt can pause this playback.
 	Holdable bool

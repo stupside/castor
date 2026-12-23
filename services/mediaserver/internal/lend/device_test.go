@@ -12,7 +12,6 @@ import (
 
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -149,16 +148,16 @@ func TestFollowPollsOneIntervalAfterAnIndependentReading(t *testing.T) {
 		}
 		go d.Follow(ctx)
 		synctest.Wait()
-		time.Sleep(health.HeadEvery / 2)
+		time.Sleep(headEvery / 2)
 		if _, _, ok := d.Position(ctx); !ok {
 			t.Fatal("independent position reading failed")
 		}
-		time.Sleep(health.HeadEvery / 2)
+		time.Sleep(headEvery / 2)
 		synctest.Wait()
 		if got := published(); got != 1 {
 			t.Fatalf("position reports before the interval elapsed = %d, want 1", got)
 		}
-		time.Sleep(health.HeadEvery / 2)
+		time.Sleep(headEvery / 2)
 		synctest.Wait()
 		if got := published(); got != 2 {
 			t.Fatalf("position reports one interval after the independent reading = %d, want 2", got)
@@ -564,6 +563,39 @@ func TestAPauseTheViewersRemoteMakesAfterCastorsFailedIsTheViewers(t *testing.T)
 		}
 		if want := []string{"play", "pause"}; !slices.Equal(r.presses, want) {
 			t.Errorf("the device was pressed %v, want %v", r.presses, want)
+		}
+	})
+}
+
+func TestTheDeviceCountsHowLongItIsHeldAndByWhom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{}
+		d := r.device(t, 30*time.Second)
+		ctx := t.Context()
+		if err := d.Play(ctx, fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []func() error{
+			func() error { return d.Pause(ctx) },
+			func() error { return d.Hold(ctx, Viewer, true) },
+			func() error { return d.Resume(ctx) },
+			func() error { return d.Hold(ctx, Viewer, false) },
+		} {
+			if err := step(); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Second)
+		}
+		// Castor held it for two seconds and the viewer for two, one of them together.
+		p, now := d.Playback(), time.Now()
+		if p.Castor.For(now) != 2*time.Second || p.Stopped.For(now) != 3*time.Second || p.Stopped.On() || p.Viewer {
+			t.Errorf("held by castor %v and by anyone %v (on %t), want 2s and 3s, over", p.Castor.For(now), p.Stopped.For(now), p.Stopped.On())
+		}
+		if err := d.Play(ctx, fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		if held := d.Playback().Stopped.For(time.Now()); held != 0 {
+			t.Errorf("a new stream begins with %v held", held)
 		}
 	})
 }

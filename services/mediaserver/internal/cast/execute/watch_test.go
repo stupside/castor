@@ -224,12 +224,12 @@ func TestAWedgeIsBlamedOnTheEncoderMakingTheDeliveryWhenItWedged(t *testing.T) {
 	}
 }
 
-// The playing watch asks the device where it plays, which is how a link that cannot carry the cast is told from a read that cannot keep up.
-func TestThePlayingWatchReadsTheDevicesPlayhead(t *testing.T) {
+// The playing watch is told where the device plays, which is how a link that cannot carry the cast is told from a read that cannot keep up.
+func TestThePlayingWatchReadsTheDevicesPlayback(t *testing.T) {
 	dev := &fakeDevice{}
 	read := feed{buffered: &buffered{reader: &pull{}}}
-	if m := playingMonitor(read, delivery{output: &adjustable{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, dev); m.Playhead != health.Playhead(dev) {
-		t.Errorf("monitored with playhead %v, want the device's", m.Playhead)
+	if m := playingMonitor(read, delivery{output: &adjustable{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, dev); m.Player != health.Player(dev) {
+		t.Errorf("monitored with player %v, want the device", m.Player)
 	}
 }
 
