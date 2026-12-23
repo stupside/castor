@@ -48,10 +48,10 @@ func wedgedOn(err error, d delivery) error {
 }
 
 // readMonitor judges a buffered cast by its read.
-func readMonitor(reader *pull, m health.Monitor) health.Monitor {
+func readMonitor(reader *programRead, m health.Monitor) health.Monitor {
 	m.Producer = reader
 	m.Telemetry = reader
-	m.Landed = func() (int64, error) { return reader.tail().spool.Size(), nil }
+	m.Landed = func() (int64, error) { return reader.current().spool.Size(), nil }
 	return m
 }
 

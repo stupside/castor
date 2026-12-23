@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
@@ -168,15 +167,12 @@ func TestASeekReleasesWhatTheSeekBeforeItStarted(t *testing.T) {
 	a.reads.Timelines = timelines
 
 	fetchFrom(t, ctx, p.target.String(), "npt=20-", 64<<10)
-	first := filepath.Join(a.dir, "seek-1"+encoding.SpoolFormat.Extension)
+	first := a.read.current().spool.Path()
 	if _, err := os.Stat(first); err != nil {
 		t.Fatalf("the first seek's read: %v", err)
 	}
 
 	fetchFrom(t, ctx, p.target.String(), "npt=40-", 64<<10)
-	if a.reader.continuedBy.Load().next != a.reader.tail() {
-		t.Fatal("the reader retained the previous seek")
-	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		_, err := os.Stat(first)
 		if errors.Is(err, fs.ErrNotExist) && timelines.released[0].Load() == 1 {
@@ -218,7 +214,7 @@ func TestASeekRemovesTheBufferTheCastBeganOn(t *testing.T) {
 	for name, caps := range map[string]media.Capabilities{"served as it is": dlnaLike(), "encoded": ac3Only()} {
 		t.Run(name, func(t *testing.T) {
 			p, ctx := seekable(t, caps)
-			began := p.reached.reader.spool.Path()
+			began := p.reached.reader.first.spool.Path()
 			if _, err := os.Stat(began); err != nil {
 				t.Fatal(err)
 			}
@@ -288,7 +284,7 @@ func (c cancellingTimeline) Republish(_ context.Context, program media.Program) 
 func TestCancelledSeekPreservesIndependentCleanupFailure(t *testing.T) {
 	p, ctx := seekable(t, dlnaLike())
 	a := p.local().rate.(*adjustable)
-	playing := a.run
+	playing := a.now().run
 	request, cancel := context.WithCancel(ctx)
 	defer cancel()
 	failure := errors.New("failed to release the seek's timeline")
@@ -297,7 +293,7 @@ func TestCancelledSeekPreservesIndependentCleanupFailure(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, failure) {
 		t.Fatalf("seek returned %v, want cancellation and the cleanup error", err)
 	}
-	if a.run != playing {
+	if a.now().run != playing {
 		t.Error("cancelled seek replaced the playing stream")
 	}
 }

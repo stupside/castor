@@ -89,10 +89,10 @@ func TestASilentSourceRunsNoBurnInAtAll(t *testing.T) {
 	if err := buf.reader.Err(); err != nil {
 		t.Fatalf("the read of a silent source failed: %v\n%q", err, buf.reader.Evidence())
 	}
-	if buf.transcript != nil || buf.reader.pcm != nil {
+	if buf.transcript != nil || buf.reader.first.pcm != nil {
 		t.Error("a silent source was given a burn-in or a PCM tee")
 	}
-	if buf.reader.spool.Size() == 0 {
+	if buf.reader.first.spool.Size() == 0 {
 		t.Error("the buffer is empty, so nothing was read at all")
 	}
 }

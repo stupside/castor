@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/fetch"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -216,7 +215,7 @@ func checkMovedStream(t *testing.T, served []byte, wantLate int) {
 func TestAStreamServedAsItIsMovesToALighterRungOfItsSource(t *testing.T) {
 	served, _, p := moved(t, dlnaLike(), 400<<10, 3<<20, 1_200_000)
 	checkMovedStream(t, served, 640)
-	if p.reached.reader.tail() == p.reached.reader {
+	if p.reached.reader.current() == p.reached.reader.first {
 		t.Error("the read was not carried on by the lighter rung")
 	}
 }
@@ -247,7 +246,7 @@ func TestASeamedProgramIsNeverCarriedOnFromAnotherRung(t *testing.T) {
 	if _, err := p.local().rate.Switch(ctx, 1_200_000); err != nil {
 		t.Fatalf("switching to a lighter ceiling: %v", err)
 	}
-	if p.reached.reader.tail() != p.reached.reader {
+	if p.reached.reader.current() != p.reached.reader.first {
 		t.Error("the seamed read was carried on by another rung")
 	}
 }
@@ -303,6 +302,7 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 	if _, err := p.local().rate.Switch(ctx, 1_200_000); err != nil {
 		t.Fatalf("switch to the lighter rung: %v", err)
 	}
+	light := p.reached.reader.current().spool.Path()
 	// Time for the first cut to reach the device before the next.
 	take(3 << 20)
 	if _, err := p.local().rate.Switch(ctx, 0); err != nil {
@@ -314,7 +314,6 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 			t.Fatal("the lighter rung did not release its timeline exactly once after switching back")
 		}
 	}
-	light := filepath.Join(p.local().rate.(*adjustable).spec.ladder.work, "spool-rung-1"+encoding.SpoolFormat.Extension)
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if _, err := os.Stat(light); errors.Is(err, fs.ErrNotExist) {
 			break
@@ -381,9 +380,9 @@ func movingToALighterRung(t *testing.T) (context.Context, *adjustable, *stages) 
 		t.Fatal(err)
 	}
 	a := p.local().rate.(*adjustable)
-	chain, _ := a.chain()
+	chain := a.now().chain
 	time.Sleep(3 * time.Second)
-	if _, err := chain.Switch(ctx, 1_200_000); err != nil {
+	if _, err := a.Switch(ctx, 1_200_000); err != nil {
 		t.Fatalf("switching to the lighter rung: %v", err)
 	}
 	if waiting := chain.waiting(); waiting == nil || waiting.src == chain.current().src {
@@ -398,24 +397,34 @@ func (f *stages) waiting() *stage {
 	return f.next
 }
 
-// A move to another rung still waiting stands when the rate made is asked again, since the read it leaves has stopped.
-func TestAMoveToAnotherRungStillWaitingStands(t *testing.T) {
+// The read a move leaves has stopped, so whatever is asked while the move waits is made from the rung it goes to.
+func TestWhatIsAskedWhileAMoveWaitsIsMadeFromTheRungItGoesTo(t *testing.T) {
 	ctx, a, chain := movingToALighterRung(t)
 	waiting := chain.waiting()
-	// The heavy rung cannot be read again, so the ask is planned on the read the move left.
+	// The heavy rung cannot be read again.
 	a.spec.ladder.resolver = failingResolver{}
-	if _, err := chain.Switch(ctx, a.Ceiling()); err != nil {
-		t.Fatalf("asking for the rate made: %v", err)
-	}
-	if chain.waiting() != waiting {
-		t.Error("the waiting move was withdrawn, leaving the delivery to end on the read it stopped")
+	for _, ceiling := range []media.Bitrate{0, 300_000} {
+		if _, err := a.Switch(ctx, ceiling); err != nil {
+			t.Fatalf("asking for %s: %v", ceiling, err)
+		}
+		now := chain.waiting()
+		if now == nil || now.src != waiting.src {
+			t.Fatalf("asked for %s, the delivery ends on the read the move stopped", ceiling)
+		}
+		select {
+		case <-now.src.done:
+			if now.src.err != nil || now.src.spool.Err() != nil {
+				t.Errorf("asked for %s, the rung the move goes to was stopped", ceiling)
+			}
+		default:
+		}
 	}
 }
 
 func TestAMoveThatIsReplacedBeforeItIsMadeFreesTheRungItRead(t *testing.T) {
-	ctx, _, chain := movingToALighterRung(t)
+	ctx, a, chain := movingToALighterRung(t)
 	replaced := chain.waiting().src
-	if _, err := chain.Switch(ctx, 0); err != nil {
+	if _, err := a.Switch(ctx, 0); err != nil {
 		t.Fatalf("switching back to the heavy rung: %v", err)
 	}
 	select {

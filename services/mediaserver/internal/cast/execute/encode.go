@@ -73,7 +73,7 @@ func (s *preparation) encode(f feed, burn burnRenderer) (encodePlan, error) {
 // input is what the encoder reads from f, measured where it reads it: the spool as it grows, or the source itself.
 func (s *preparation) input(f feed, ceiling fetch.Pace) (inspection.Facts, encoding.EncodeInput, error) {
 	if f.buffered != nil {
-		return s.bufferedFacts(f.buffered.reader), encoding.FromPipe(ceiling), nil
+		return s.bufferedFacts(f.buffered.reader.first), encoding.FromPipe(ceiling), nil
 	}
 	policies := s.attempt.Fetch.Encoding(f.program, ceiling)
 	source, err := encoding.NewProgramSource(f.program, policies, s.Binary, s.InputArgs)

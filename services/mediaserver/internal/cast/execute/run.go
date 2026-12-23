@@ -43,7 +43,7 @@ func (c Cast) Run(parent context.Context, a recovery.Attempt) (result recovery.O
 type ran struct {
 	reached health.Phase
 	began   time.Duration
-	reader  *pull
+	reader  *programRead
 	// seen is the playing watch's last reading.
 	seen health.Vitals
 }

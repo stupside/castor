@@ -12,6 +12,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
+	"github.com/stupside/castor/services/mediaserver/internal/source"
 )
 
 // sourceReads opens reads of an attempt's source, both to prepare a delivery and to change it while it plays.
@@ -45,11 +46,12 @@ func (e *timelineUnreadable) Error() string {
 
 func (e *timelineUnreadable) Unwrap() error { return e.err }
 
-// at starts reading program from start into spool on the clock of from, released with rel; a known probe of the program spares measuring it again.
+// at starts reading program, as rung, from start into spool on the clock of from, released with rel; a known probe of the program spares measuring it again.
 func (s *sourceReads) at(
 	ctx context.Context,
 	rel *teardown.Scope,
 	program media.Program,
+	rung source.Rendition,
 	start time.Duration,
 	from *pull,
 	spool string,
@@ -83,7 +85,6 @@ func (s *sourceReads) at(
 	if read, err = s.open(followed); err != nil {
 		return nil, err
 	}
-	origin, _ := from.index.First()
 	pulled, err := startPull(s.ctx, pullSpec{
 		ffmpegPath:   s.FFmpegPath,
 		source:       read,
@@ -92,13 +93,14 @@ func (s *sourceReads) at(
 		floor:        from.floor,
 		keepTimeline: true,
 		begins:       start,
-		index:        splice.NewIndexNear(encoding.SpoolFormat.Cuts.Scanner(), origin+start-from.begins),
+		rung:         rung,
+		index:        splice.NewIndexNear(encoding.SpoolFormat.Cuts.Scanner(), from.clockAt(start)),
 	})
 	if err != nil {
 		return nil, err
 	}
 	rel.Push(pulled.spool.Close)
-	rel.Worker(pulled.stop, pulled.joined)
+	rel.Worker(func() { pulled.stop(nil) }, pulled.joined)
 	// The timeline serves only this read, so it is given back once another read replaces it, not with rel.
 	unfollowed := make(chan error, 1)
 	go func() { <-pulled.done; unfollowed <- unfollow() }()

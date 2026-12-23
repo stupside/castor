@@ -3,13 +3,13 @@ package execute
 import (
 	"context"
 	"encoding/csv"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -216,7 +216,7 @@ func TestADeliveryRunsNoFurtherAheadOfItsDeviceThanTheLead(t *testing.T) {
 	p, _ := prepared(t, ac3Only())
 	time.Sleep(1500 * time.Millisecond)
 	made := p.local().output.Progress()
-	spooled := p.reached.reader.spool.Size()
+	spooled := p.reached.reader.first.spool.Size()
 	if made.Bytes <= 0 || made.Bytes > spooled/2 {
 		t.Errorf("the delivery made %d bytes of the %d the read holds, want only a lead of them", made.Bytes, spooled)
 	}
@@ -243,7 +243,7 @@ func TestASwitchPastTheLastKeyframeIsRefusedAndTheStreamIsServedAsItWas(t *testi
 	if _, err := p.local().rate.Switch(ctx, 1_200_000); err == nil {
 		t.Error("a switch past the last keyframe was accepted")
 	}
-	spooled, _ := os.ReadFile(p.reached.reader.spool.Path())
+	spooled, _ := os.ReadFile(p.reached.reader.first.spool.Path())
 	if string(body) != string(spooled) {
 		t.Errorf("the stream served %d bytes, want the read's %d as it was", len(body), len(spooled))
 	}
@@ -316,8 +316,9 @@ func TestAChangeToWhatIsAlreadyMadeCutsNothing(t *testing.T) {
 	if _, err := io.ReadFull(resp.Body, make([]byte, 300<<10)); err != nil {
 		t.Fatal(err)
 	}
-	chain, _ := p.local().rate.(*adjustable).chain()
-	if _, err := chain.Switch(ctx, 1_200_000); err != nil {
+	a := p.local().rate.(*adjustable)
+	chain := a.now().chain
+	if _, err := a.Switch(ctx, 1_200_000); err != nil {
 		t.Fatal(err)
 	}
 	// Until the device has been given the cut, the stage that made the head is still the one making.
@@ -330,7 +331,7 @@ func TestAChangeToWhatIsAlreadyMadeCutsNothing(t *testing.T) {
 	if cut == 0 {
 		t.Fatal("the first change was never cut in")
 	}
-	if _, err := chain.Switch(ctx, 1_200_000); err != nil {
+	if _, err := a.Switch(ctx, 1_200_000); err != nil {
 		t.Fatal(err)
 	}
 	chain.mu.Lock()
@@ -341,12 +342,17 @@ func TestAChangeToWhatIsAlreadyMadeCutsNothing(t *testing.T) {
 	}
 }
 
+// reaped is an encoder that was stopped and waited for: only a first Wait finds one that was not.
+func reaped(st *stage) bool {
+	return strings.Contains(fmt.Sprint(st.proc.Wait()), "Wait was already called")
+}
+
 // An ask for what the stage makes already withdraws a cut still waiting to replace it, so the device never gets the rate asked before.
 func TestAnAskForWhatIsMadeWithdrawsTheCutWaiting(t *testing.T) {
 	p, ctx := prepared(t, ac3Only())
 	a := p.local().rate.(*adjustable)
-	chain, _ := a.chain()
-	if _, err := chain.Switch(ctx, 1_500_000); err != nil {
+	chain, asked := a.now().chain, a.Ceiling()
+	if _, err := a.Switch(ctx, 1_500_000); err != nil {
 		t.Fatalf("switching lighter: %v", err)
 	}
 	chain.mu.Lock()
@@ -355,7 +361,7 @@ func TestAnAskForWhatIsMadeWithdrawsTheCutWaiting(t *testing.T) {
 	if waiting == nil {
 		t.Fatal("the cut is not waiting for the device")
 	}
-	if _, err := chain.Switch(ctx, a.Ceiling()); err != nil {
+	if _, err := a.Switch(ctx, asked); err != nil {
 		t.Fatalf("switching back: %v", err)
 	}
 	chain.mu.Lock()
@@ -364,8 +370,8 @@ func TestAnAskForWhatIsMadeWithdrawsTheCutWaiting(t *testing.T) {
 	if pending != nil {
 		t.Errorf("a cut is still waiting after an ask for what the stage makes, the one asked before being withdrawn: %t", pending != waiting)
 	}
-	if !slices.Contains(chain.all(), waiting) {
-		t.Error("the withdrawn encoder is not tracked, so nothing stops or reaps it")
+	if !reaped(waiting) {
+		t.Error("the withdrawn encoder still runs")
 	}
 }
 
@@ -383,10 +389,11 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain, _ := p.local().rate.(*adjustable).chain()
+	a := p.local().rate.(*adjustable)
+	chain := a.now().chain
 
 	// The device has read nothing, so the first cut is still waiting when the second is asked for.
-	if _, err := chain.Switch(ctx, 1_500_000); err != nil {
+	if _, err := a.Switch(ctx, 1_500_000); err != nil {
 		t.Fatalf("first switch: %v", err)
 	}
 	chain.mu.Lock()
@@ -396,8 +403,8 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 		t.Fatal("the first cut is not waiting for the device")
 	}
 	// A slow host measures a warm-up that would place the next cut past the waiting one.
-	chain.spec.warm.Observe(4 * time.Second)
-	if _, err := chain.Switch(ctx, 900_000); err != nil {
+	a.spec.warm.Observe(4 * time.Second)
+	if _, err := a.Switch(ctx, 900_000); err != nil {
 		t.Fatalf("second switch: %v", err)
 	}
 	chain.mu.Lock()
@@ -406,8 +413,8 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 	if second == first {
 		t.Fatal("the cut waiting is the first, want the second ask in its place")
 	}
-	if !slices.Contains(chain.all(), first) {
-		t.Error("the encoder the second ask replaced is not tracked, so nothing stops or reaps it")
+	if !reaped(first) {
+		t.Error("the encoder the second ask replaced still runs")
 	}
 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.target.String(), nil)
@@ -432,7 +439,7 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 // A delivery runs ahead of a device on a slow link by the lead of what the device takes, not of what the stream weighs.
 func TestADeliveryRunsAheadOfASlowDeviceByWhatItTakesNotWhatTheStreamWeighs(t *testing.T) {
 	p, ctx := prepared(t, ac3Only())
-	chain, _ := p.local().rate.(*adjustable).chain()
+	chain := p.local().rate.(*adjustable).now().chain
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.target.String(), nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

@@ -47,7 +47,7 @@ func TestTheReadsFloorEncodeIsCappedAtTheCastsCeiling(t *testing.T) {
 		t.Fatalf("the read failed: %v\n%q", err, buf.reader.Evidence())
 	}
 
-	info, _, err := probe.FFprobe(ffprobePath).File(buf.reader.spool.Path()).Probe(t.Context())
+	info, _, err := probe.FFprobe(ffprobePath).File(buf.reader.first.spool.Path()).Probe(t.Context())
 	if err != nil {
 		t.Fatalf("probing the buffer this read wrote: %v", err)
 	}
@@ -73,12 +73,12 @@ func TestAFailedSpoolWriteKillsTheReader(t *testing.T) {
 	go p.run(t.Context())
 
 	select {
-	case <-p.Done():
+	case <-p.done:
 	case <-time.After(10 * time.Second):
 		proc.Kill()
 		t.Fatal("the read never ended after its spool refused a write")
 	}
-	if p.Err() == nil {
+	if p.joined() == nil {
 		t.Error("the read reported success after its spool refused a write")
 	}
 }
@@ -98,12 +98,12 @@ func TestAStoppedReadIsTruncatedButNotFailed(t *testing.T) {
 	go p.run(ctx)
 	cancel(stopped)
 	select {
-	case <-p.Done():
+	case <-p.done:
 	case <-time.After(10 * time.Second):
 		proc.Kill()
 		t.Fatal("the read never ended after it was stopped")
 	}
-	if err := p.Err(); err != nil {
+	if err := p.joined(); err != nil {
 		t.Errorf("a stopped read reported a failure: %v", err)
 	}
 	if !errors.Is(sp.Err(), context.Canceled) {
@@ -123,15 +123,15 @@ func TestSpoolExhaustionSurvivesKilledFFmpegPipe(t *testing.T) {
 	p := &pull{proc: proc, spool: sp, done: make(chan struct{})}
 	go p.run(t.Context())
 	select {
-	case <-p.Done():
+	case <-p.done:
 	case <-time.After(10 * time.Second):
 		proc.Kill()
 		t.Fatal("writer did not stop")
 	}
-	if !errors.Is(p.Err(), storage.ErrSpoolLimit) {
-		t.Fatalf("lost budget error: %v", p.Err())
+	if !errors.Is(p.joined(), storage.ErrSpoolLimit) {
+		t.Fatalf("lost budget error: %v", p.joined())
 	}
-	e := evidence(ran{reader: p}, p.Err(), false)
+	e := evidence(ran{reader: newProgramRead(p)}, p.joined(), false)
 	if !errors.Is(e.ResourceErr, storage.ErrSpoolLimit) {
 		t.Fatalf("lost budget evidence: %+v", e)
 	}

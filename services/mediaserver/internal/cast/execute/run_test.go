@@ -172,7 +172,7 @@ func TestABufferCopiedWholeIsServedAsItIs(t *testing.T) {
 	}
 
 	// An encoder would have written its delivery beside the buffer.
-	spool := r.reader.spool.Path()
+	spool := r.reader.first.spool.Path()
 	entries, err := os.ReadDir(filepath.Dir(spool))
 	if err != nil {
 		t.Fatal(err)
@@ -413,7 +413,7 @@ func TestCancellationDuringPlayJoinsCommandWithoutStartingPlayback(t *testing.T)
 func TestProductionCompletionDoesNotEndPlayingAttempt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := took(t, blocking)
-		close(p.buf.reader.done)
+		close(p.buf.reader.first.done)
 		playback := make(chan struct{})
 		p.dev = observedDevice{wait: func(context.Context) error { <-playback; return nil }}
 		c := newCoordinator(t.Context(), Cast{Device: p.dev}, recovery.Attempt{})
@@ -478,8 +478,8 @@ func TestStoppingSignalsAllPublicationsBeforeJoining(t *testing.T) {
 func TestFailedProductionCannotStartPlayback(t *testing.T) {
 	p := took(t, blocking)
 	failure := errors.New("encoder failed after readiness")
-	p.buf.reader.err = failure
-	close(p.buf.reader.done)
+	p.buf.reader.first.err = failure
+	close(p.buf.reader.first.done)
 	var started atomic.Bool
 	dev := &coordinatorDevice{
 		start: func(context.Context) error { started.Store(true); return nil },

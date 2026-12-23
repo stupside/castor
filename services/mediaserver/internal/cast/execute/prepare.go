@@ -150,7 +150,7 @@ func (s *preparation) validateRead(buf *buffered) error {
 	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
 	defer cancel()
 
-	probe := s.Probes.File(buf.reader.spool.ProbePath())
+	probe := s.Probes.File(buf.reader.first.spool.ProbePath())
 	if err := encoding.ValidateTracks(ctx, probe, buf.expected, buf.reader.Done()); err != nil {
 		return fmt.Errorf("validating buffered read: %w", err)
 	}

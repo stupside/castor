@@ -98,6 +98,9 @@ func (opts encodePlan) opening(f feed) output.Opening {
 
 func (s *preparation) produce(work string, f feed, opts encodePlan, burn burnRenderer) (delivery, error) {
 	dir := filepath.Join(work, "delivery")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return delivery{}, fmt.Errorf("creating the delivery directory: %w", err)
+	}
 	opening := opts.opening(f)
 	encoderOpts := opts.EncodeOptions
 	encoderOpts.Format = opts.delivery.Plan.EncoderFormat()
@@ -106,12 +109,12 @@ func (s *preparation) produce(work string, f feed, opts encodePlan, burn burnRen
 	// A burn-in follows one encoder's progress for the whole delivery.
 	if f.buffered != nil && burn == nil {
 		reader := f.buffered.reader
-		if reader.index != nil && opts.Format.Cuts != nil && encoderOpts.Format.Cuts != nil {
-			stages = s.stageSpec(opts, dir, work, reader)
+		if reader.first.index != nil && opts.Format.Cuts != nil && encoderOpts.Format.Cuts != nil {
+			stages = s.stageSpec(opts, dir, reader.first)
 		}
 
 		if relay, ok := opts.delivery.Plan.(output.Relayer); ok && opts.Verbatim() {
-			d, err := s.relay(relay.ServeSpool(opening, reader.spool), reader, dir, stages)
+			d, err := s.relay(relay.ServeSpool(opening, reader.first.spool), reader, dir, stages)
 			if err == nil {
 				slog.InfoContext(s.ctx, "serving the read's buffer without another encoder")
 			}
@@ -142,10 +145,6 @@ func (s *preparation) produce(work string, f feed, opts encodePlan, burn burnRen
 
 // prepareOutput acquires storage in the order the attempt must release it in reverse.
 func (s *preparation) prepareOutput(plan output.Plan, o output.Opening, dir string) (output.Prepared, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return output.Prepared{}, fmt.Errorf("creating the delivery directory: %w", err)
-	}
-
 	reservation, err := plan.Reserve(dir)
 	if err != nil {
 		return output.Prepared{}, err
@@ -181,7 +180,7 @@ func (s *preparation) produceOnce(
 	}
 	var in *splice.Cursor
 	if f.buffered != nil {
-		if in, err = splice.Open(s.ctx, f.buffered.reader.spool, 0, nil, nil); err != nil {
+		if in, err = splice.Open(s.ctx, f.buffered.reader.first.spool, 0, nil, nil); err != nil {
 			return delivery{}, err
 		}
 	}
@@ -209,7 +208,7 @@ func (s *preparation) publish(sink output.Output) (output.Publication, error) {
 }
 
 // relay serves the read's spool until a change of rate or position calls for an encoder.
-func (s *preparation) relay(sink output.Output, reader *pull, dir string, stages *stageSpec) (delivery, error) {
+func (s *preparation) relay(sink output.Output, reader *programRead, dir string, stages *stageSpec) (delivery, error) {
 	s.scope.Push(sink.Close)
 	if stream, ok := sink.(served); ok && stages != nil {
 		a := newAdjustable(s, *stages, dir, stream, sink.Audience(), reader)
@@ -225,7 +224,7 @@ func (s *preparation) relay(sink output.Output, reader *pull, dir string, stages
 // publishAdjustable wires seeks before the first request can reach the stream.
 func (s *preparation) publishAdjustable(sink output.Output, a *adjustable) (delivery, error) {
 	var sought <-chan struct{}
-	if runtime := s.attempt.Timeline().Length(); runtime != 0 && a.reader.timeline {
+	if runtime := s.attempt.Timeline().Length(); runtime != 0 && a.read.first.timeline {
 		a.stream.SeekWith(runtime, a.Seek)
 		sought = a.sought
 	}
@@ -287,11 +286,11 @@ const (
 	writeDeadline = health.StallWindow + idleGrace
 )
 
-func (s *preparation) stageSpec(opts encodePlan, dir, work string, reader *pull) *stageSpec {
+func (s *preparation) stageSpec(opts encodePlan, dir string, reader *pull) *stageSpec {
 	// A change of rung requires a shared source clock.
 	var rungs *ladder
 	if reader.timeline {
-		rungs = s.ladder(work)
+		rungs = s.ladder()
 	}
 	return &stageSpec{
 		plan: func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error) {
@@ -319,7 +318,7 @@ func (s *preparation) stageSpec(opts encodePlan, dir, work string, reader *pull)
 
 // produceChain makes a delivery by encoders in turn over the read's buffer, each cut in where the last stopped.
 func (s *preparation) produceChain(
-	reader *pull,
+	reader *programRead,
 	encoderOpts encoding.EncodeOptions,
 	prepared output.Prepared,
 	dir string,
@@ -331,7 +330,7 @@ func (s *preparation) produceChain(
 	}
 
 	encoderOpts.KeepTimeline = true
-	in, err := splice.Open(s.ctx, reader.spool, 0, nil, nil)
+	in, err := splice.Open(s.ctx, reader.first.spool, 0, nil, nil)
 	if err != nil {
 		return delivery{}, err
 	}
@@ -341,10 +340,8 @@ func (s *preparation) produceChain(
 		return delivery{}, err
 	}
 
-	audience := prepared.Output.Audience()
-	handed := func() int64 { n, _ := audience.Handed(); return n }
-	a := newAdjustable(s, spec, dir, stream, audience, reader)
-	a.stages = a.startChain(a.run, newStage(proc, in, reader, encoderOpts), 0, handed, prepared.Write)
+	a := newAdjustable(s, spec, dir, stream, prepared.Output.Audience(), reader)
+	a.current.chain = startStages(s.ctx, a.current.run, reader, newStage(proc, in, reader.first, encoderOpts), 0, 0, a.handed, prepared.Write)
 	return s.publishAdjustable(prepared.Output, a)
 }
 

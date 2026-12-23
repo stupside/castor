@@ -17,7 +17,7 @@ import (
 
 // buffered is a read into castor's own spool, and the transcription it feeds (nil where it feeds none).
 type buffered struct {
-	reader     *pull
+	reader     *programRead
 	transcript Transcript
 	expected   media.TrackRequirements
 	// captionVideoOffset locates the first video sample on the PCM timeline.
@@ -76,7 +76,7 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 	if !live {
 		index = splice.NewIndex(encoding.SpoolFormat.Cuts.Scanner())
 	}
-	reader, err := startPull(ctx, pullSpec{
+	pulled, err := startPull(ctx, pullSpec{
 		live:       live,
 		ffmpegPath: s.FFmpegPath,
 		source:     source,
@@ -87,6 +87,7 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		// A read carried on from another rung or position keeps the source's clock; a seamed program has none, each seam restarts it.
 		keepTimeline: !live && transcript == nil && !program.Seamed(),
 		begins:       program.Start,
+		rung:         s.attempt.Rendition,
 		index:        index,
 	})
 	if err != nil {
@@ -96,11 +97,11 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 
 	var transcribing sync.WaitGroup
 	if transcript != nil {
-		transcribing.Go(func() { transcript.Run(ctx, reader.pcm) })
+		transcribing.Go(func() { transcript.Run(ctx, pulled.pcm) })
 	}
-	s.scope.Push(reader.spool.Close)
+	s.scope.Push(pulled.spool.Close)
 	s.scope.Worker(stop, func() error {
-		err := reader.joined()
+		err := pulled.joined()
 		transcribing.Wait()
 		return err
 	})
@@ -110,7 +111,7 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		videoOffset = &offset
 	}
 	expected := facts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks())
-	return &buffered{reader: reader, transcript: transcript, expected: expected, captionVideoOffset: videoOffset, live: live}, nil
+	return &buffered{reader: newProgramRead(pulled), transcript: transcript, expected: expected, captionVideoOffset: videoOffset, live: live}, nil
 }
 
 // transcription reads sound once; native subtitles and burn-in consume the same cues.

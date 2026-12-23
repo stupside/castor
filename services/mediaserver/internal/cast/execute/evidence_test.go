@@ -53,7 +53,7 @@ func TestTheOutcomeCarriesWhatTheRecoveryLoopClassifies(t *testing.T) {
 // The evidence is read off how the attempt ended, never off flags a step set on the way.
 func TestTheEvidenceIsWhatThePipelineReturned(t *testing.T) {
 	refusal := errors.New("SOAP 714")
-	reader := &pull{done: make(chan struct{}), proc: finished(t)}
+	reader := newProgramRead(&pull{done: make(chan struct{}), proc: finished(t)})
 	for _, tt := range []struct {
 		name string
 		r    ran
@@ -297,11 +297,11 @@ func TestFailedCutRetiresOnlyCrashedHardware(t *testing.T) {
 			pool := new(retiredEncoders)
 			s := servingAttempt(t, bin)
 			s.Encoders = pool
-			src := gateFixture(t).reader
+			src := gateFixture(t).reader.first
 			src.spool.CloseWrite(nil)
 			opts := verbatim()
 			opts.Video = codec.Encode(codec.VideoEncode{Encoder: encoder.Encoder{Name: "candidate", Codec: media.CodecH264, Hardware: tt.hardware}})
-			spec := s.stageSpec(testEncoding(t, opts), dir, dir, src)
+			spec := s.stageSpec(testEncoding(t, opts), dir, src)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			if tt.cancelled {
