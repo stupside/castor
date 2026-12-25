@@ -20,7 +20,7 @@ func Floor(ctx context.Context, in Inputs) (Plan, error) {
 
 // Video half: stream copy or floor codec under VBV cap, scaled to ceiling.
 func floorVideoTrack(ctx context.Context, in Inputs) (Track[VideoEncode], []Reason, error) {
-	if in.Measured && !in.Probe.HasVideo() {
+	if !hasPicture(in) || !in.Caps.PlaysPicture() {
 		return OmitVideo(), nil, nil
 	}
 	refused := refuse(videoCarriageRefusals, in)

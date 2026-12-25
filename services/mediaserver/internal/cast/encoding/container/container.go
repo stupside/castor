@@ -30,6 +30,8 @@ type Format struct {
 	Framing media.Framing
 	// Tuning: fixed options (not codec-dependent); on row to avoid silent drops.
 	Tuning Tuning
+	// Sound is the one codec of a container that carries sound alone, empty for any other.
+	Sound media.Codec
 }
 
 // Tuning is the fixed output configuration of one muxer.
@@ -59,6 +61,14 @@ var formats = map[string]Format{
 			MovFlags: []string{"frag_keyframe", "empty_moov", "default_base_moof"},
 			Output:   ffmpeg.StdoutPipe,
 		},
+	},
+	media.ADTS: {
+		ContentType: media.ADTS, Extension: ".aac", Muxer: ffmpeg.FormatADTS, Delivery: DeliverStream, Sound: media.CodecAAC,
+		Tuning: Tuning{Args: []string{"-flush_packets", "1"}, Output: ffmpeg.StdoutPipe},
+	},
+	media.WAV: {
+		ContentType: media.WAV, Extension: ".wav", Muxer: ffmpeg.FormatWAV, Delivery: DeliverStream, Sound: media.CodecPCM,
+		Tuning: Tuning{Args: []string{"-flush_packets", "1"}, Output: ffmpeg.StdoutPipe},
 	},
 }
 

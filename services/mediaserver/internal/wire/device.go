@@ -15,11 +15,12 @@ import (
 )
 
 var audioCodecs = map[mediav1.AudioCodec]media.Codec{
-	mediav1.AudioCodec_AUDIO_CODEC_AAC:    media.CodecAAC,
-	mediav1.AudioCodec_AUDIO_CODEC_AC3:    media.CodecAC3,
-	mediav1.AudioCodec_AUDIO_CODEC_EAC3:   media.CodecEAC3,
-	mediav1.AudioCodec_AUDIO_CODEC_MP3:    media.CodecMP3,
-	mediav1.AudioCodec_AUDIO_CODEC_VORBIS: media.CodecVorbis,
+	mediav1.AudioCodec_AUDIO_CODEC_AAC:       media.CodecAAC,
+	mediav1.AudioCodec_AUDIO_CODEC_AC3:       media.CodecAC3,
+	mediav1.AudioCodec_AUDIO_CODEC_EAC3:      media.CodecEAC3,
+	mediav1.AudioCodec_AUDIO_CODEC_MP3:       media.CodecMP3,
+	mediav1.AudioCodec_AUDIO_CODEC_VORBIS:    media.CodecVorbis,
+	mediav1.AudioCodec_AUDIO_CODEC_PCM_S16LE: media.CodecPCM,
 }
 
 var h264Profiles = map[mediav1.H264Support_Profile]media.Profile{
@@ -91,6 +92,8 @@ func FromCapabilities(c *mediav1.Capabilities) media.Capabilities {
 				mediav1.ProgressiveSupport_CONTAINER_MPEGTS: media.TransportMPEGTS,
 				mediav1.ProgressiveSupport_CONTAINER_MKV:    media.TransportMKV,
 				mediav1.ProgressiveSupport_CONTAINER_WEBM:   media.TransportWebM,
+				mediav1.ProgressiveSupport_CONTAINER_ADTS:   media.TransportADTS,
+				mediav1.ProgressiveSupport_CONTAINER_WAV:    media.TransportWAV,
 			}[t.Progressive.GetContainer()]
 		case *mediav1.FormatSupport_Hls:
 			switch t.Hls.GetSubtitles() {

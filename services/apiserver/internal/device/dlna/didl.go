@@ -18,13 +18,17 @@ var captionKinds = map[mediav1.CaptionFormat]string{
 }
 
 // streamed has every progressive format served with DLNA's streaming transfer headers.
-func streamed(caps *mediav1.Capabilities) {
+func streamed(caps *mediav1.Capabilities, sinks map[mediav1.Container]sinkEntry) {
 	for _, f := range caps.GetFormats() {
 		if progressive := f.GetProgressive(); progressive != nil {
 			progressive.ServedHeaders = map[string]string{
 				"Connection":            "close",
 				"Accept-Ranges":         "none",
 				"transferMode.dlna.org": "Streaming",
+			}
+			// Sound is served as the type the renderer named, of the many each container goes by.
+			if entry, ok := sinks[soundContainers[progressive.GetContainer()]]; ok {
+				progressive.ServedHeaders["Content-Type"] = entry.mime
 			}
 		}
 	}
@@ -104,7 +108,7 @@ func buildDIDLMetadata(entry sinkEntry, playback device.Playback, samsung bool) 
 			Description: playback.Info.GetSynopsis(),
 			Date:        playback.Info.GetReleaseDate(),
 			AlbumArtURI: playback.Info.GetImageUrl(),
-			Class:       "object.item.videoItem",
+			Class:       itemClass(entry),
 			Res: []didlRes{{
 				ProtocolInfo: fmt.Sprintf("http-get:*:%s:%s", entry.mime, stated(entry, playback.Play)),
 				Value:        playback.URL.String(),
@@ -128,6 +132,14 @@ func buildDIDLMetadata(entry sinkEntry, playback device.Playback, samsung bool) 
 		return "", fmt.Errorf("marshaling DIDL-Lite: %w", err)
 	}
 	return string(data), nil
+}
+
+// itemClass is the UPnP class of the stream, which a speaker may refuse as a video.
+func itemClass(entry sinkEntry) string {
+	if strings.HasPrefix(strings.ToLower(entry.mime), "audio/") {
+		return "object.item.audioItem.musicTrack"
+	}
+	return "object.item.videoItem"
 }
 
 // liveLength stands in for the length of a live stream: a renderer told none reports no position and may not start the next stream.

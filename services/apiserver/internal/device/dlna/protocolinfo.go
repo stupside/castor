@@ -109,7 +109,7 @@ func fallbackCaps() (*mediav1.Capabilities, map[mediav1.Container]sinkEntry) {
 
 // audioSupportFor builds the copy envelope for an audio codec.
 func audioSupportFor(codec mediav1.AudioCodec) *mediav1.AudioSupport {
-	if codec == mediav1.AudioCodec_AUDIO_CODEC_AAC {
+	if codec == mediav1.AudioCodec_AUDIO_CODEC_AAC || codec == mediav1.AudioCodec_AUDIO_CODEC_PCM_S16LE {
 		return &mediav1.AudioSupport{Codec: codec, MaxChannels: 2}
 	}
 	return &mediav1.AudioSupport{Codec: codec}
@@ -194,6 +194,9 @@ func parseSinkProtocolInfo(sink string) (*mediav1.Capabilities, map[mediav1.Cont
 	})
 	for _, f := range r.Formats {
 		f.Captions = slices.Clone(captions)
+	}
+	if len(r.Formats) == 0 && !namesPicture(sink) {
+		return parseSoundSink(sink)
 	}
 	return r, sinks
 

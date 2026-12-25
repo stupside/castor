@@ -13,7 +13,7 @@ import (
 // ErrNoCut is a stream that ended before it reached a cut.
 var ErrNoCut = errors.New("the stream ended before a keyframe to cut at")
 
-// Cut is a place the stream can be cut: a keyframe, with the tables a reader starting there needs.
+// Cut is a place the stream can be cut: a keyframe, or any frame of sound alone, with the tables a reader starting there needs.
 type Cut struct {
 	// Offset is where the keyframe starts in the buffer.
 	Offset int64
@@ -29,7 +29,7 @@ type Index struct {
 	more   chan struct{}
 	closed bool
 	cuts   []Cut
-	// latest is the time of the last picture seen, whether a keyframe or not.
+	// latest is the time of the last picture seen, whether a keyframe or not, or of the last sound where there is none.
 	latest time.Duration
 	seen   bool
 
@@ -82,7 +82,7 @@ func (x *Index) SoundAfter(offset int64) (time.Duration, bool) {
 	return x.sounds[i].pts, true
 }
 
-// Extent is the media the stream holds, from its first keyframe to its last picture.
+// Extent is the media the stream holds, from its first cut to its last picture, or its last sound where there is none.
 func (x *Index) Extent() time.Duration {
 	x.mu.Lock()
 	defer x.mu.Unlock()

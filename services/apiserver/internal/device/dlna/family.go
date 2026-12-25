@@ -106,7 +106,7 @@ func (Family) Connect(ctx context.Context, info device.Info) (device.Device, err
 	if err != nil {
 		return nil, err
 	}
-	streamed(caps)
+	streamed(caps, sinks)
 	return &session{transport: transport, caps: caps, sinks: sinks}, nil
 }
 
