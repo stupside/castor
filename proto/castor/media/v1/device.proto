@@ -110,6 +110,18 @@ message ProgressiveSupport {
       }
     }
   }];
+  // time_seek_headers are set, over served_headers, on a stream the device may ask for from a position in time.
+  map<string, string> time_seek_headers = 3 [(buf.validate.field).map = {
+    keys: {
+      string: {well_known_regex: KNOWN_REGEX_HTTP_HEADER_NAME}
+    }
+    values: {
+      string: {
+        well_known_regex: KNOWN_REGEX_HTTP_HEADER_VALUE
+        strict: false
+      }
+    }
+  }];
 }
 
 message HLSSupport {

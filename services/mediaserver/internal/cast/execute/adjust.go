@@ -217,6 +217,11 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if a.stream.Again(at) {
+		a.signalSought()
+		slog.InfoContext(ctx, "the device is served the stream once more from where it began", "asked", at)
+		return nil
+	}
 	if err := a.workdir(); err != nil {
 		return err
 	}
@@ -280,12 +285,16 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 	if left != nil {
 		a.s.scope.Retire(left)
 	}
+	a.signalSought()
+	slog.InfoContext(ctx, "the device is served the stream from where it asked", "asked", at, "at", began.Round(time.Millisecond), "encoded", next != nil, "ceiling", ceiling.String())
+	return nil
+}
+
+func (a *adjustable) signalSought() {
 	select {
 	case a.sought <- struct{}{}:
 	default:
 	}
-	slog.InfoContext(ctx, "the device is served the stream from where it asked", "asked", at, "at", began.Round(time.Millisecond), "encoded", next != nil, "ceiling", ceiling.String())
-	return nil
 }
 
 // encodeFrom starts encoders over read from first, as the plan for ceiling says, writing a stream of their own released with rel.

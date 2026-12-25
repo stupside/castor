@@ -80,6 +80,8 @@ type Seekable interface {
 	SeekWith(runtime time.Duration, seek Seeker)
 	// Restart serves sp, the stream made from began, to every request from now on.
 	Restart(began time.Duration, sp *storage.Spool)
+	// Again serves the stream there is once more to a device that asked for where it begins, false where it has to be made.
+	Again(at time.Duration) bool
 }
 
 // Adapter accepts complete transport envelopes. An unsupported caption request
@@ -157,10 +159,12 @@ type Artifact struct {
 
 // Opening is everything a delivery mechanism is opened with.
 type Opening struct {
-	Live     bool
-	Format   container.Format
-	Headers  map[string]string
-	Sidecars []media.Caption
+	Live    bool
+	Format  container.Format
+	Headers map[string]string
+	// TimeSeekHeaders are set over Headers by a stream the device may ask for from a position in time.
+	TimeSeekHeaders map[string]string
+	Sidecars        []media.Caption
 
 	// IdleGrace is how long an idle device is waited for before the delivery counts as done.
 	IdleGrace time.Duration
