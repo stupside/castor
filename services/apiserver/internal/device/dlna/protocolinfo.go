@@ -50,6 +50,7 @@ func negotiateCaps(
 	}
 	if samsungRenderer(loc) {
 		addSamsungCaptions(caps)
+		addSamsungFeatures(caps, sinks)
 	}
 	return caps, sinks, nil
 }
@@ -78,6 +79,18 @@ func addSamsungCaptions(caps *mediav1.Capabilities) {
 	for _, format := range caps.Formats {
 		if format.GetProgressive() != nil && format.GetAv().GetVideo() != nil && !slices.Contains(format.Captions, srt) {
 			format.Captions = append(format.Captions, srt)
+		}
+	}
+}
+
+// addSamsungFeatures has an MPEG-TS stream castor seeks answer with the features its metadata states: a UE50RU7170 asks for them, and refuses Pause without them.
+func addSamsungFeatures(caps *mediav1.Capabilities, sinks map[mediav1.Container]sinkEntry) {
+	sought := &mediav1.DeviceCommand_Play{Stream: &mediav1.DeviceCommand_Play_Progressive_{Progressive: &mediav1.DeviceCommand_Play_Progressive{
+		Timeline: &mediav1.DeviceCommand_Play_Progressive_Runtime{Runtime: &mediav1.DeviceCommand_Play_Runtime{Seek: mediav1.DeviceCommand_Play_Runtime_SEEK_TIME}},
+	}}}
+	for _, format := range caps.Formats {
+		if p := format.GetProgressive(); p.GetContainer() == mediav1.ProgressiveSupport_CONTAINER_MPEGTS {
+			p.TimeSeekHeaders = map[string]string{"contentFeatures.dlna.org": stated(sinks[mediav1.Container_CONTAINER_MPEGTS], sought)}
 		}
 	}
 }

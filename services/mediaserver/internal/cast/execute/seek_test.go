@@ -1,6 +1,7 @@
 package execute
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -99,6 +100,36 @@ func TestASeekServesTheStreamFromWhereTheDeviceAsked(t *testing.T) {
 				t.Errorf("the seek served pictures from %.2fs into the source, want about 30s", at-from)
 			}
 		})
+	}
+}
+
+// A Samsung is told in the response that the stream is sought in time, and may open every connection with a seek to 0.
+func TestASamsungOpeningTheStreamAtItsStartWaitsForNoOtherRead(t *testing.T) {
+	const features = "DLNA.ORG_OP=10"
+	caps := dlnaLike()
+	for i := range caps.Formats {
+		caps.Formats[i].TimeSeekHeaders = map[string]string{"contentFeatures.dlna.org": features}
+	}
+	p, ctx := seekable(t, caps)
+	a := p.local().rate.(*adjustable)
+	_, head := fetchFrom(t, ctx, p.target.String(), "", 64<<10)
+	for range 3 {
+		resp, body := fetchFrom(t, ctx, p.target.String(), "npt=0-", 64<<10)
+		if resp.StatusCode != http.StatusOK || !bytes.Equal(body, head) || resp.Header.Get("contentFeatures.dlna.org") != features {
+			t.Fatalf("a seek to the start got %s with %v, want the stream as it began", resp.Status, resp.Header)
+		}
+	}
+	if a.made != 0 {
+		t.Errorf("%d reads of the source were made for it, want none", a.made)
+	}
+	select {
+	case <-p.local().sought:
+	default:
+		t.Error("nothing heard that the device went back to the start")
+	}
+	fetchFrom(t, ctx, p.target.String(), "npt=30-", 64<<10)
+	if a.made != 1 {
+		t.Errorf("a seek to 0:30 made %d reads, want one", a.made)
 	}
 }
 

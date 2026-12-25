@@ -118,7 +118,11 @@ func FromCapabilities(c *mediav1.Capabilities) media.Capabilities {
 		default:
 			continue
 		}
-		support := media.FormatSupport{Transport: transport, ServedHeaders: f.GetProgressive().GetServedHeaders()}
+		support := media.FormatSupport{
+			Transport:       transport,
+			ServedHeaders:   f.GetProgressive().GetServedHeaders(),
+			TimeSeekHeaders: f.GetProgressive().GetTimeSeekHeaders(),
+		}
 		if slices.Contains(f.GetHls().GetExtraSegmentFormats(), mediav1.HLSSupport_EXTRA_SEGMENT_FORMAT_TIKTIKPX) {
 			support.ExtraSegments.Add(envelope.TIKTIKPX)
 		}

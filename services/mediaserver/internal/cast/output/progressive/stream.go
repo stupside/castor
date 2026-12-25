@@ -83,6 +83,16 @@ func (s *Stream) Restart(began time.Duration, sp *storage.Spool) {
 	s.run.Store(&run{spool: sp, began: began, gen: s.audience.restart()})
 }
 
+// Again serves the run there is once more where it began at at: a device told that the stream is sought in time may open every connection by asking for its start.
+func (s *Stream) Again(at time.Duration) bool {
+	r := s.run.Load()
+	if first, _ := r.spool.Retained(); len(s.o.TimeSeekHeaders) == 0 || r.began != at || r.next != nil || first != 0 {
+		return false
+	}
+	s.Restart(at, r.spool)
+	return true
+}
+
 // cutMargin is how far past what any client was written a cut must lie, so no client is mid-write across it.
 const cutMargin = 128 << 10
 
