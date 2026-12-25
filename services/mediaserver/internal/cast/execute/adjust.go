@@ -30,6 +30,8 @@ type adjustable struct {
 	// reader is the cast's first read, which every read that takes its place is said through.
 	reader *pull
 	sought chan struct{}
+	// asked hears each time the device asks for the stream from a position, before it is made from there.
+	asked chan struct{}
 
 	// changing serializes changes of rate and of position; mu guards what follows.
 	changing sync.Mutex
@@ -64,7 +66,7 @@ func newAdjustable(
 	reader *pull,
 	chain *stages,
 ) *adjustable {
-	a := &adjustable{s: s, spec: spec, dir: dir, stream: stream, audience: audience, reader: reader, sought: make(chan struct{}, 1), stages: chain, ceiling: s.MaxBitrate}
+	a := &adjustable{s: s, spec: spec, dir: dir, stream: stream, audience: audience, reader: reader, sought: make(chan struct{}, 1), asked: make(chan struct{}, 1), stages: chain, ceiling: s.MaxBitrate}
 	s.scope.Push(func() error {
 		a.mu.Lock()
 		run := a.run
@@ -211,11 +213,17 @@ func (a *adjustable) begin(ctx context.Context, ceiling media.Bitrate) (int64, e
 
 // Seek makes the stream again from at, a position in the attempt's program, for a device that asked for it there, and has the output serve it.
 func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
+	signal(a.asked)
 	a.changing.Lock()
 	defer a.changing.Unlock()
 	// A device that gave up on a seek while a change held the delivery has asked again since.
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if began, ok := a.replay(at); ok {
+		signal(a.sought)
+		slog.InfoContext(ctx, "the device is served the stream once more from what the read holds", "asked", at, "at", began.Round(time.Millisecond))
+		return nil
 	}
 	if err := a.workdir(); err != nil {
 		return err
@@ -280,12 +288,43 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 	if left != nil {
 		a.s.scope.Retire(left)
 	}
-	select {
-	case a.sought <- struct{}{}:
-	default:
-	}
+	signal(a.sought)
 	slog.InfoContext(ctx, "the device is served the stream from where it asked", "asked", at, "at", began.Round(time.Millisecond), "encoded", next != nil, "ceiling", ceiling.String())
 	return nil
+}
+
+// replayReserve is the media a read must hold past a position to serve the stream from there; a read begun there gets ahead sooner.
+const replayReserve = 20 * time.Second
+
+// replay serves the stream from the keyframe before at out of what the read holds, false where it has to be made from there.
+func (a *adjustable) replay(at time.Duration) (began time.Duration, ok bool) {
+	read := a.reader.tail()
+	origin, ok := a.reader.index.First()
+	if !ok || read.index == nil {
+		return at, a.stream.Again(at)
+	}
+	first, begun := read.index.First()
+	cut, ok := read.index.Before(origin + at)
+	beyond := first + read.index.Extent() - (origin + at)
+	if !begun || !ok || beyond < 0 {
+		return at, a.stream.Again(at)
+	}
+	began = max(0, cut.PTS-origin)
+	if a.stream.Again(began) {
+		return began, true
+	}
+	if beyond < replayReserve && !read.completed() {
+		return began, false
+	}
+	return began, a.stream.Replay(began, read.spool, cut.Offset, cut.Tables)
+}
+
+// signal has whoever listens on heard, a channel of one, hear of it.
+func signal(heard chan<- struct{}) {
+	select {
+	case heard <- struct{}{}:
+	default:
+	}
 }
 
 // encodeFrom starts encoders over read from first, as the plan for ceiling says, writing a stream of their own released with rel.

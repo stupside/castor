@@ -34,12 +34,15 @@ func (c *cast) play(d *lend.Device) error {
 	return c.caster.Play(c.ctx, d, c.publisher, ready, c.start, c, c.seeks)
 }
 
-// seek moves the cast to at in its media, refused while no attempt plays it.
-func (c *cast) seek(at time.Duration) error {
+// seek moves the cast to at in its media, refused while no attempt plays it. The device makes the seek where it can.
+func (c *cast) seek(ctx context.Context, at time.Duration) error {
+	if d := c.device.Load(); d != nil && d.Seek(ctx, at) {
+		return nil
+	}
 	accepted := make(chan error, 1)
 	select {
 	// Recovery leaves the device before it starts the next attempt, so that attempt's Play always comes after.
-	case c.seeks <- recovery.Seek{At: at, Accepted: accepted, Leaving: func() { c.device.Load().Reload() }}:
+	case c.seeks <- recovery.Seek{At: at, Accepted: accepted, Leaving: func() { c.device.Load().Reload(ctx) }}:
 	default:
 		if c.ctx.Err() != nil {
 			return errEnded

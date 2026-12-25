@@ -49,7 +49,7 @@ func (s *Stream) handleStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	tail, err := s.tailAt(ctx, sv.start)
+	tail, err := s.tailFor(ctx, sv)
 	if err != nil {
 		if errors.Is(err, storage.ErrSpoolExpired) {
 			http.Error(w, err.Error(), http.StatusGone)
@@ -59,7 +59,8 @@ func (s *Stream) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tail.Close()
-	gen = tail.run.gen
+	// What the device took is counted in bytes of the buffer, wherever in it the run begins.
+	gen, sv.start = tail.run.gen, tail.pos
 
 	if err := s.respond(w, sv); err != nil {
 		disconnected(ctx, r, err, sv.start)
@@ -81,6 +82,18 @@ func (s *Stream) writeHeaders(w http.ResponseWriter, r *http.Request) {
 	}
 	for k, v := range s.o.Headers {
 		w.Header().Set(k, v)
+	}
+	if s.seek != nil {
+		for k, v := range s.o.TimeSeekHeaders {
+			w.Header().Set(k, v)
+		}
+		if len(s.o.TimeSeekHeaders) > 0 {
+			s.stateRange(w, r)
+		}
+		// Samsung renderers ask how long what they are served plays.
+		if r.Header.Get("getMediaInfo.sec") == "1" {
+			w.Header().Set("MediaInfo.sec", fmt.Sprintf("SEC_Duration=%d;", s.runtime.Milliseconds()))
+		}
 	}
 }
 

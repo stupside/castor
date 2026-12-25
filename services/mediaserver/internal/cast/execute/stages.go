@@ -67,6 +67,8 @@ type stageSpec struct {
 	// ladder moves the read between the source's rungs, nil where it has one.
 	ladder *ladder
 	warm   *production.Warmup
+	// timeSought is a device told that it may ask for the stream from a position in time.
+	timeSought bool
 }
 
 // stages is a chain of encoders over one buffer, each cut in where the last stopped, served as one stream no more than lead ahead of the device.

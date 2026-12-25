@@ -33,4 +33,6 @@ type Request struct {
 	Stream   Stream
 	// Begins is where in the media the stream starts.
 	Begins time.Duration
+	// Asked hears each time the device asks for Stream from a position in time, nil for a device not told that it may.
+	Asked <-chan struct{}
 }

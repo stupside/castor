@@ -242,6 +242,64 @@ func TestADeviceThatSoughtIsNotHeldOnTheReadingThatFindsItsNewReadEmpty(t *testi
 	})
 }
 
+// A viewer who presses Play has a Samsung ask for the stream again: its new read takes seconds to get ahead, which is no reason to hold what they just resumed.
+func TestADeviceThatSoughtIsHeldOnlyOnceItsNewReadHadTimeToGetAhead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pace  float64
+		holds bool
+	}{
+		"a read that gets ahead in three seconds":  {pace: 3},
+		"a read that never gets ahead of playback": {pace: 1, holds: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				const sought = 30 * time.Second
+				to := 29 * time.Minute
+				seek := &askingDevice{heldDevice: &heldDevice{}, seekAt: start.Add(sought), to: to}
+				producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
+					if d < sought {
+						return d + readCushion
+					}
+					return to + time.Second + time.Duration(tc.pace*float64(d-sought))
+				}}
+				ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+				defer cancel()
+				go func() {
+					<-ctx.Done()
+					close(producer.done)
+				}()
+				_ = watchFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: seek, Holdable: true}, seek.heldDevice)
+				seek.mu.Lock()
+				defer seek.mu.Unlock()
+				if held := len(seek.holds) > 0; held != tc.holds {
+					t.Errorf("held %t, want %t", held, tc.holds)
+				}
+			})
+		})
+	}
+}
+
+// What a buffer's bytes hold is still known when the device is served that buffer again, and forgotten with the buffer.
+func TestADeviceServedTheSameBufferAgainIsStillKnownToHaveTakenItsMedia(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing})
+		for i := range 60 {
+			o.weigh(time.Now(), media.Progress{Bytes: int64(i+1) * weight, Position: time.Duration(i+1) * time.Second})
+			time.Sleep(time.Second)
+		}
+		o.restarted(t.Context(), time.Now(), 40*time.Second)
+		o.weigh(time.Now(), media.Progress{Bytes: 61 * weight, Position: 61 * time.Second})
+		if took := o.mediaAt(45 * weight); took != 45*time.Second {
+			t.Errorf("a device that took 45s of the buffer it is served again is told to have taken %v", took)
+		}
+		o.weigh(time.Now(), media.Progress{Bytes: weight, Position: 20 * time.Minute})
+		if len(o.curve) != 1 {
+			t.Errorf("%d samples are kept of a buffer that was left", len(o.curve)-1)
+		}
+	})
+}
+
 // A read that falls behind a playing device has the device held, and released once it is the cushion ahead again.
 func TestADeviceOutrunningItsReadIsHeldThenReleased(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

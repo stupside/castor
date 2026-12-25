@@ -23,6 +23,16 @@ func (c Capabilities) Served(contentType string) map[string]string {
 	return nil
 }
 
+// TimeSought is the headers a response serving contentType carries besides, where the device may ask for a position in time.
+func (c Capabilities) TimeSought(contentType string) map[string]string {
+	for _, f := range c.Formats {
+		if f.Transport.ContentType() == contentType {
+			return f.TimeSeekHeaders
+		}
+	}
+	return nil
+}
+
 // Transport is a complete delivery variant, including its rendition support.
 type Transport uint8
 
@@ -132,6 +142,8 @@ type FormatSupport struct {
 	Captions      []CaptionFormat
 	ExtraSegments SegmentEncodings
 	ServedHeaders map[string]string
+	// TimeSeekHeaders are set over ServedHeaders on a stream the device may ask for from a position in time.
+	TimeSeekHeaders map[string]string
 }
 
 // SegmentEncoding identifies an additional decoding step required by the origin.

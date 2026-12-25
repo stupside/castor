@@ -47,6 +47,9 @@ type run struct {
 	next  *successor
 	began time.Duration
 	gen   int
+	// from is the byte of spool the run begins at, which a reader needs tables before.
+	from   int64
+	tables []byte
 }
 
 // successor is the buffer the stream carries on with from byte at.
@@ -61,7 +64,8 @@ var errRestarted = errors.New("the stream began again from another position")
 // Continue serves next after byte at, false where a client was written too close to at.
 func (s *Stream) Continue(at int64, next *storage.Spool) bool {
 	r := s.run.Load()
-	if handed, _ := s.audience.handed(); r.next != nil || at < handed+cutMargin {
+	// No client may have been written yet the byte the run begins at.
+	if handed, _ := s.audience.handed(); r.next != nil || at < max(handed, r.from)+cutMargin {
 		return false
 	}
 	carried := *r
@@ -79,8 +83,33 @@ func (s *Stream) Began() time.Duration { return s.run.Load().began }
 
 // Restart serves sp, made from began, to every request from now on.
 func (s *Stream) Restart(began time.Duration, sp *storage.Spool) {
+	s.serve(run{spool: sp, began: began})
+}
+
+func (s *Stream) serve(next run) {
 	// The audience moves first, so a client of the run it leaves credits nothing of the next.
-	s.run.Store(&run{spool: sp, began: began, gen: s.audience.restart()})
+	next.gen = s.audience.restart()
+	s.run.Store(&next)
+}
+
+// Again serves the run there is once more where it began at at: a device told that the stream is sought in time may open every connection by asking for its start.
+func (s *Stream) Again(at time.Duration) bool {
+	r := s.run.Load()
+	if first, _ := r.spool.Retained(); len(s.o.TimeSeekHeaders) == 0 || r.began != at || r.next != nil || first != 0 {
+		return false
+	}
+	s.serve(run{spool: r.spool, began: at, from: r.from, tables: r.tables})
+	return true
+}
+
+// Replay serves the run there is from a keyframe of its buffer, for a device told of seeks in time.
+func (s *Stream) Replay(began time.Duration, sp *storage.Spool, offset int64, tables []byte) bool {
+	r := s.run.Load()
+	if len(s.o.TimeSeekHeaders) == 0 || r.spool != sp || r.next != nil || sp.Live() {
+		return false
+	}
+	s.serve(run{spool: sp, began: began, from: offset, tables: tables})
+	return true
 }
 
 // cutMargin is how far past what any client was written a cut must lie, so no client is mid-write across it.

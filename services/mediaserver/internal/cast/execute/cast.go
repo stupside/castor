@@ -122,7 +122,11 @@ func certifyPresentation(p presentation) (*readyPresentation, error) {
 }
 
 func (p *readyPresentation) play(ctx context.Context, device playback.Device) error {
-	return hand(ctx, device, playback.Request{URL: p.target, Captions: p.captions, Stream: p.stream(), Begins: p.reached.began})
+	request := playback.Request{URL: p.target, Captions: p.captions, Stream: p.stream(), Begins: p.reached.began}
+	if d := p.local(); d != nil {
+		request.Asked = d.asked
+	}
+	return hand(ctx, device, request)
 }
 
 // hand points the device at p.

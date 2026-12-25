@@ -39,6 +39,8 @@ type tracker struct {
 	fetchedAt time.Time
 	began     time.Duration
 	handed    int64
+	// restartedAt is when the device last asked for the stream from elsewhere, zero before it did.
+	restartedAt time.Time
 
 	reading reading
 
@@ -141,8 +143,8 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 		// A device that asked for the stream again was handed it afresh, even from where it was.
 		if began := a.Began(); began != t.began || handed < t.handed {
 			t.restarted(ctx, now, began)
-			h.restarted = true
 		}
+		h.restarted = !t.restartedAt.IsZero() && now.Sub(t.restartedAt) < restartGrace
 		t.handed = handed
 		h.handed = handed
 		if handed > 0 {
@@ -218,13 +220,12 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 // restarted starts the measures over: what the device took and played before began says nothing of it now.
 func (t *tracker) restarted(ctx context.Context, now time.Time, began time.Duration) {
 	slog.InfoContext(ctx, "the device asked for the stream from elsewhere", "gate", t.m.Subject, "from", t.began, "to", began)
-	t.began, t.fetchedAt, t.held, t.grew, t.kept = began, time.Time{}, 0, now, now
+	t.began, t.restartedAt, t.fetchedAt, t.held, t.grew, t.kept = began, now, time.Time{}, 0, now, now
 	if !t.pausedAt.IsZero() {
 		t.pausedAt = now
 	}
 	t.viewerAt, t.viewerHolds = time.Time{}, 0
 	t.trail.Reset()
-	t.curve = nil
 	t.reading.restart()
 	t.reading.playhead.forget()
 }
@@ -249,6 +250,10 @@ func (t *tracker) weigh(now time.Time, progress media.Progress) float64 {
 		return 0
 	}
 	sample := made{at: now, bytes: progress.Bytes, position: progress.Position}
+	// Fewer bytes than before are another buffer's, of which nothing is known yet.
+	if n := len(t.curve); n > 0 && sample.bytes < t.curve[n-1].bytes {
+		t.curve = nil
+	}
 	if n := len(t.curve); n == 0 || t.curve[n-1].bytes < sample.bytes {
 		t.curve = append(t.curve, sample)
 	}
