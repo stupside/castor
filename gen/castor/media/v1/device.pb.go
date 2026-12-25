@@ -1611,6 +1611,7 @@ type DeviceError struct {
 	//
 	//	*DeviceError_Message
 	//	*DeviceError_Gone_
+	//	*DeviceError_Unsupported_
 	Error         isDeviceError_Error `protobuf_oneof:"error"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1671,6 +1672,15 @@ func (x *DeviceError) GetGone() *DeviceError_Gone {
 	return nil
 }
 
+func (x *DeviceError) GetUnsupported() *DeviceError_Unsupported {
+	if x != nil {
+		if x, ok := x.Error.(*DeviceError_Unsupported_); ok {
+			return x.Unsupported
+		}
+	}
+	return nil
+}
+
 type isDeviceError_Error interface {
 	isDeviceError_Error()
 }
@@ -1683,9 +1693,15 @@ type DeviceError_Gone_ struct {
 	Gone *DeviceError_Gone `protobuf:"bytes,2,opt,name=gone,proto3,oneof"`
 }
 
+type DeviceError_Unsupported_ struct {
+	Unsupported *DeviceError_Unsupported `protobuf:"bytes,3,opt,name=unsupported,proto3,oneof"`
+}
+
 func (*DeviceError_Message) isDeviceError_Error() {}
 
 func (*DeviceError_Gone_) isDeviceError_Error() {}
+
+func (*DeviceError_Unsupported_) isDeviceError_Error() {}
 
 type AnswerRequest_Done struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1786,6 +1802,7 @@ type DeviceCommand_Call struct {
 	//	*DeviceCommand_Call_Pause
 	//	*DeviceCommand_Call_Resume
 	//	*DeviceCommand_Call_Position
+	//	*DeviceCommand_Call_Stop
 	Operation     isDeviceCommand_Call_Operation `protobuf_oneof:"operation"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1880,6 +1897,15 @@ func (x *DeviceCommand_Call) GetPosition() *DeviceCommand_Position {
 	return nil
 }
 
+func (x *DeviceCommand_Call) GetStop() *DeviceCommand_Stop {
+	if x != nil {
+		if x, ok := x.Operation.(*DeviceCommand_Call_Stop); ok {
+			return x.Stop
+		}
+	}
+	return nil
+}
+
 type isDeviceCommand_Call_Operation interface {
 	isDeviceCommand_Call_Operation()
 }
@@ -1904,6 +1930,10 @@ type DeviceCommand_Call_Position struct {
 	Position *DeviceCommand_Position `protobuf:"bytes,6,opt,name=position,proto3,oneof"`
 }
 
+type DeviceCommand_Call_Stop struct {
+	Stop *DeviceCommand_Stop `protobuf:"bytes,7,opt,name=stop,proto3,oneof"`
+}
+
 func (*DeviceCommand_Call_Play) isDeviceCommand_Call_Operation() {}
 
 func (*DeviceCommand_Call_AwaitEnd) isDeviceCommand_Call_Operation() {}
@@ -1913,6 +1943,8 @@ func (*DeviceCommand_Call_Pause) isDeviceCommand_Call_Operation() {}
 func (*DeviceCommand_Call_Resume) isDeviceCommand_Call_Operation() {}
 
 func (*DeviceCommand_Call_Position) isDeviceCommand_Call_Operation() {}
+
+func (*DeviceCommand_Call_Stop) isDeviceCommand_Call_Operation() {}
 
 type DeviceCommand_Play struct {
 	state    protoimpl.MessageState   `protogen:"open.v1"`
@@ -2249,6 +2281,43 @@ func (*DeviceCommand_Position) Descriptor() ([]byte, []int) {
 	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{14, 6}
 }
 
+// Stop ends the stream castor handed the device.
+type DeviceCommand_Stop struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeviceCommand_Stop) Reset() {
+	*x = DeviceCommand_Stop{}
+	mi := &file_castor_media_v1_device_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeviceCommand_Stop) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeviceCommand_Stop) ProtoMessage() {}
+
+func (x *DeviceCommand_Stop) ProtoReflect() protoreflect.Message {
+	mi := &file_castor_media_v1_device_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeviceCommand_Stop.ProtoReflect.Descriptor instead.
+func (*DeviceCommand_Stop) Descriptor() ([]byte, []int) {
+	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{14, 7}
+}
+
 type DeviceCommand_Cancel struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
@@ -2258,7 +2327,7 @@ type DeviceCommand_Cancel struct {
 
 func (x *DeviceCommand_Cancel) Reset() {
 	*x = DeviceCommand_Cancel{}
-	mi := &file_castor_media_v1_device_proto_msgTypes[26]
+	mi := &file_castor_media_v1_device_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2270,7 +2339,7 @@ func (x *DeviceCommand_Cancel) String() string {
 func (*DeviceCommand_Cancel) ProtoMessage() {}
 
 func (x *DeviceCommand_Cancel) ProtoReflect() protoreflect.Message {
-	mi := &file_castor_media_v1_device_proto_msgTypes[26]
+	mi := &file_castor_media_v1_device_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2283,7 +2352,7 @@ func (x *DeviceCommand_Cancel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceCommand_Cancel.ProtoReflect.Descriptor instead.
 func (*DeviceCommand_Cancel) Descriptor() ([]byte, []int) {
-	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{14, 7}
+	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{14, 8}
 }
 
 func (x *DeviceCommand_Cancel) GetCommandId() string {
@@ -2310,7 +2379,7 @@ type DeviceCommand_Play_Source struct {
 
 func (x *DeviceCommand_Play_Source) Reset() {
 	*x = DeviceCommand_Play_Source{}
-	mi := &file_castor_media_v1_device_proto_msgTypes[27]
+	mi := &file_castor_media_v1_device_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2322,7 +2391,7 @@ func (x *DeviceCommand_Play_Source) String() string {
 func (*DeviceCommand_Play_Source) ProtoMessage() {}
 
 func (x *DeviceCommand_Play_Source) ProtoReflect() protoreflect.Message {
-	mi := &file_castor_media_v1_device_proto_msgTypes[27]
+	mi := &file_castor_media_v1_device_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2402,7 +2471,7 @@ type DeviceCommand_Play_Progressive struct {
 
 func (x *DeviceCommand_Play_Progressive) Reset() {
 	*x = DeviceCommand_Play_Progressive{}
-	mi := &file_castor_media_v1_device_proto_msgTypes[28]
+	mi := &file_castor_media_v1_device_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2414,7 +2483,7 @@ func (x *DeviceCommand_Play_Progressive) String() string {
 func (*DeviceCommand_Play_Progressive) ProtoMessage() {}
 
 func (x *DeviceCommand_Play_Progressive) ProtoReflect() protoreflect.Message {
-	mi := &file_castor_media_v1_device_proto_msgTypes[28]
+	mi := &file_castor_media_v1_device_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2488,7 +2557,7 @@ type DeviceCommand_Play_Runtime struct {
 
 func (x *DeviceCommand_Play_Runtime) Reset() {
 	*x = DeviceCommand_Play_Runtime{}
-	mi := &file_castor_media_v1_device_proto_msgTypes[29]
+	mi := &file_castor_media_v1_device_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2500,7 +2569,7 @@ func (x *DeviceCommand_Play_Runtime) String() string {
 func (*DeviceCommand_Play_Runtime) ProtoMessage() {}
 
 func (x *DeviceCommand_Play_Runtime) ProtoReflect() protoreflect.Message {
-	mi := &file_castor_media_v1_device_proto_msgTypes[29]
+	mi := &file_castor_media_v1_device_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2550,7 +2619,7 @@ type DeviceCommand_Play_Playlist struct {
 
 func (x *DeviceCommand_Play_Playlist) Reset() {
 	*x = DeviceCommand_Play_Playlist{}
-	mi := &file_castor_media_v1_device_proto_msgTypes[30]
+	mi := &file_castor_media_v1_device_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2562,7 +2631,7 @@ func (x *DeviceCommand_Play_Playlist) String() string {
 func (*DeviceCommand_Play_Playlist) ProtoMessage() {}
 
 func (x *DeviceCommand_Play_Playlist) ProtoReflect() protoreflect.Message {
-	mi := &file_castor_media_v1_device_proto_msgTypes[30]
+	mi := &file_castor_media_v1_device_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2642,7 +2711,7 @@ type DeviceCommand_Play_EmbeddedCaptions struct {
 
 func (x *DeviceCommand_Play_EmbeddedCaptions) Reset() {
 	*x = DeviceCommand_Play_EmbeddedCaptions{}
-	mi := &file_castor_media_v1_device_proto_msgTypes[31]
+	mi := &file_castor_media_v1_device_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2654,7 +2723,7 @@ func (x *DeviceCommand_Play_EmbeddedCaptions) String() string {
 func (*DeviceCommand_Play_EmbeddedCaptions) ProtoMessage() {}
 
 func (x *DeviceCommand_Play_EmbeddedCaptions) ProtoReflect() protoreflect.Message {
-	mi := &file_castor_media_v1_device_proto_msgTypes[31]
+	mi := &file_castor_media_v1_device_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2679,7 +2748,7 @@ type DeviceCommand_Play_Live struct {
 
 func (x *DeviceCommand_Play_Live) Reset() {
 	*x = DeviceCommand_Play_Live{}
-	mi := &file_castor_media_v1_device_proto_msgTypes[32]
+	mi := &file_castor_media_v1_device_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2691,7 +2760,7 @@ func (x *DeviceCommand_Play_Live) String() string {
 func (*DeviceCommand_Play_Live) ProtoMessage() {}
 
 func (x *DeviceCommand_Play_Live) ProtoReflect() protoreflect.Message {
-	mi := &file_castor_media_v1_device_proto_msgTypes[32]
+	mi := &file_castor_media_v1_device_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2707,6 +2776,51 @@ func (*DeviceCommand_Play_Live) Descriptor() ([]byte, []int) {
 	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{14, 1, 5}
 }
 
+// Unsupported is a control the device does not have.
+type DeviceError_Unsupported struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cause         string                 `protobuf:"bytes,1,opt,name=cause,proto3" json:"cause,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeviceError_Unsupported) Reset() {
+	*x = DeviceError_Unsupported{}
+	mi := &file_castor_media_v1_device_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeviceError_Unsupported) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeviceError_Unsupported) ProtoMessage() {}
+
+func (x *DeviceError_Unsupported) ProtoReflect() protoreflect.Message {
+	mi := &file_castor_media_v1_device_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeviceError_Unsupported.ProtoReflect.Descriptor instead.
+func (*DeviceError_Unsupported) Descriptor() ([]byte, []int) {
+	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{15, 0}
+}
+
+func (x *DeviceError_Unsupported) GetCause() string {
+	if x != nil {
+		return x.Cause
+	}
+	return ""
+}
+
 type DeviceError_Gone struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Device        string                 `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
@@ -2718,7 +2832,7 @@ type DeviceError_Gone struct {
 
 func (x *DeviceError_Gone) Reset() {
 	*x = DeviceError_Gone{}
-	mi := &file_castor_media_v1_device_proto_msgTypes[33]
+	mi := &file_castor_media_v1_device_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2730,7 +2844,7 @@ func (x *DeviceError_Gone) String() string {
 func (*DeviceError_Gone) ProtoMessage() {}
 
 func (x *DeviceError_Gone) ProtoReflect() protoreflect.Message {
-	mi := &file_castor_media_v1_device_proto_msgTypes[33]
+	mi := &file_castor_media_v1_device_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2743,7 +2857,7 @@ func (x *DeviceError_Gone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceError_Gone.ProtoReflect.Descriptor instead.
 func (*DeviceError_Gone) Descriptor() ([]byte, []int) {
-	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{15, 0}
+	return file_castor_media_v1_device_proto_rawDescGZIP(), []int{15, 1}
 }
 
 func (x *DeviceError_Gone) GetDevice() string {
@@ -2881,17 +2995,18 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\fAudioSupport\x12=\n" +
 	"\x05codec\x18\x01 \x01(\x0e2\x1b.castor.media.v1.AudioCodecB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x05codec\x12!\n" +
-	"\fmax_channels\x18\x02 \x01(\rR\vmaxChannels\"\xea\x13\n" +
+	"\fmax_channels\x18\x02 \x01(\rR\vmaxChannels\"\xad\x14\n" +
 	"\rDeviceCommand\x129\n" +
 	"\x04call\x18\x01 \x01(\v2#.castor.media.v1.DeviceCommand.CallH\x00R\x04call\x12?\n" +
-	"\x06cancel\x18\x02 \x01(\v2%.castor.media.v1.DeviceCommand.CancelH\x00R\x06cancel\x1a\xfc\x02\n" +
+	"\x06cancel\x18\x02 \x01(\v2%.castor.media.v1.DeviceCommand.CancelH\x00R\x06cancel\x1a\xb7\x03\n" +
 	"\x04Call\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x02id\x129\n" +
 	"\x04play\x18\x02 \x01(\v2#.castor.media.v1.DeviceCommand.PlayH\x00R\x04play\x12F\n" +
 	"\tawait_end\x18\x03 \x01(\v2'.castor.media.v1.DeviceCommand.AwaitEndH\x00R\bawaitEnd\x12<\n" +
 	"\x05pause\x18\x04 \x01(\v2$.castor.media.v1.DeviceCommand.PauseH\x00R\x05pause\x12?\n" +
 	"\x06resume\x18\x05 \x01(\v2%.castor.media.v1.DeviceCommand.ResumeH\x00R\x06resume\x12E\n" +
-	"\bposition\x18\x06 \x01(\v2'.castor.media.v1.DeviceCommand.PositionH\x00R\bpositionB\x12\n" +
+	"\bposition\x18\x06 \x01(\v2'.castor.media.v1.DeviceCommand.PositionH\x00R\bposition\x129\n" +
+	"\x04stop\x18\a \x01(\v2#.castor.media.v1.DeviceCommand.StopH\x00R\x04stopB\x12\n" +
 	"\toperation\x12\x05\xbaH\x02\b\x01\x1a\xa9\r\n" +
 	"\x04Play\x12)\n" +
 	"\x03url\x18\x01 \x01(\tB\x17\xbaH\x14r\x12(\x80@2\n" +
@@ -2955,14 +3070,18 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\x05Pause\x1a\b\n" +
 	"\x06Resume\x1a\n" +
 	"\n" +
-	"\bPosition\x1a0\n" +
+	"\bPosition\x1a\x06\n" +
+	"\x04Stop\x1a0\n" +
 	"\x06Cancel\x12&\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tcommandIdB\x10\n" +
-	"\acommand\x12\x05\xbaH\x02\b\x01\"\xcd\x01\n" +
+	"\acommand\x12\x05\xbaH\x02\b\x01\"\xc0\x02\n" +
 	"\vDeviceError\x12#\n" +
 	"\amessage\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\amessage\x127\n" +
-	"\x04gone\x18\x02 \x01(\v2!.castor.media.v1.DeviceError.GoneH\x00R\x04gone\x1aP\n" +
+	"\x04gone\x18\x02 \x01(\v2!.castor.media.v1.DeviceError.GoneH\x00R\x04gone\x12L\n" +
+	"\vunsupported\x18\x03 \x01(\v2(.castor.media.v1.DeviceError.UnsupportedH\x00R\vunsupported\x1a#\n" +
+	"\vUnsupported\x12\x14\n" +
+	"\x05cause\x18\x01 \x01(\tR\x05cause\x1aP\n" +
 	"\x04Gone\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x1a\n" +
 	"\bobserved\x18\x02 \x01(\tR\bobserved\x12\x14\n" +
@@ -3008,7 +3127,7 @@ func file_castor_media_v1_device_proto_rawDescGZIP() []byte {
 }
 
 var file_castor_media_v1_device_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
-var file_castor_media_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_castor_media_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
 var file_castor_media_v1_device_proto_goTypes = []any{
 	(CaptionFormat)(0),                            // 0: castor.media.v1.CaptionFormat
 	(Container)(0),                                // 1: castor.media.v1.Container
@@ -3047,16 +3166,18 @@ var file_castor_media_v1_device_proto_goTypes = []any{
 	(*DeviceCommand_Pause)(nil),                   // 34: castor.media.v1.DeviceCommand.Pause
 	(*DeviceCommand_Resume)(nil),                  // 35: castor.media.v1.DeviceCommand.Resume
 	(*DeviceCommand_Position)(nil),                // 36: castor.media.v1.DeviceCommand.Position
-	(*DeviceCommand_Cancel)(nil),                  // 37: castor.media.v1.DeviceCommand.Cancel
-	(*DeviceCommand_Play_Source)(nil),             // 38: castor.media.v1.DeviceCommand.Play.Source
-	(*DeviceCommand_Play_Progressive)(nil),        // 39: castor.media.v1.DeviceCommand.Play.Progressive
-	(*DeviceCommand_Play_Runtime)(nil),            // 40: castor.media.v1.DeviceCommand.Play.Runtime
-	(*DeviceCommand_Play_Playlist)(nil),           // 41: castor.media.v1.DeviceCommand.Play.Playlist
-	(*DeviceCommand_Play_EmbeddedCaptions)(nil),   // 42: castor.media.v1.DeviceCommand.Play.EmbeddedCaptions
-	(*DeviceCommand_Play_Live)(nil),               // 43: castor.media.v1.DeviceCommand.Play.Live
-	(*DeviceError_Gone)(nil),                      // 44: castor.media.v1.DeviceError.Gone
-	(*durationpb.Duration)(nil),                   // 45: google.protobuf.Duration
-	(*descriptorpb.EnumValueOptions)(nil),         // 46: google.protobuf.EnumValueOptions
+	(*DeviceCommand_Stop)(nil),                    // 37: castor.media.v1.DeviceCommand.Stop
+	(*DeviceCommand_Cancel)(nil),                  // 38: castor.media.v1.DeviceCommand.Cancel
+	(*DeviceCommand_Play_Source)(nil),             // 39: castor.media.v1.DeviceCommand.Play.Source
+	(*DeviceCommand_Play_Progressive)(nil),        // 40: castor.media.v1.DeviceCommand.Play.Progressive
+	(*DeviceCommand_Play_Runtime)(nil),            // 41: castor.media.v1.DeviceCommand.Play.Runtime
+	(*DeviceCommand_Play_Playlist)(nil),           // 42: castor.media.v1.DeviceCommand.Play.Playlist
+	(*DeviceCommand_Play_EmbeddedCaptions)(nil),   // 43: castor.media.v1.DeviceCommand.Play.EmbeddedCaptions
+	(*DeviceCommand_Play_Live)(nil),               // 44: castor.media.v1.DeviceCommand.Play.Live
+	(*DeviceError_Unsupported)(nil),               // 45: castor.media.v1.DeviceError.Unsupported
+	(*DeviceError_Gone)(nil),                      // 46: castor.media.v1.DeviceError.Gone
+	(*durationpb.Duration)(nil),                   // 47: google.protobuf.Duration
+	(*descriptorpb.EnumValueOptions)(nil),         // 48: google.protobuf.EnumValueOptions
 }
 var file_castor_media_v1_device_proto_depIdxs = []int32{
 	15, // 0: castor.media.v1.DriveRequest.capabilities:type_name -> castor.media.v1.Capabilities
@@ -3084,41 +3205,43 @@ var file_castor_media_v1_device_proto_depIdxs = []int32{
 	7,  // 22: castor.media.v1.HEVCSupport.profiles:type_name -> castor.media.v1.HEVCSupport.Profile
 	2,  // 23: castor.media.v1.AudioSupport.codec:type_name -> castor.media.v1.AudioCodec
 	30, // 24: castor.media.v1.DeviceCommand.call:type_name -> castor.media.v1.DeviceCommand.Call
-	37, // 25: castor.media.v1.DeviceCommand.cancel:type_name -> castor.media.v1.DeviceCommand.Cancel
-	44, // 26: castor.media.v1.DeviceError.gone:type_name -> castor.media.v1.DeviceError.Gone
-	45, // 27: castor.media.v1.AnswerRequest.Position.at:type_name -> google.protobuf.Duration
-	31, // 28: castor.media.v1.DeviceCommand.Call.play:type_name -> castor.media.v1.DeviceCommand.Play
-	33, // 29: castor.media.v1.DeviceCommand.Call.await_end:type_name -> castor.media.v1.DeviceCommand.AwaitEnd
-	34, // 30: castor.media.v1.DeviceCommand.Call.pause:type_name -> castor.media.v1.DeviceCommand.Pause
-	35, // 31: castor.media.v1.DeviceCommand.Call.resume:type_name -> castor.media.v1.DeviceCommand.Resume
-	36, // 32: castor.media.v1.DeviceCommand.Call.position:type_name -> castor.media.v1.DeviceCommand.Position
-	32, // 33: castor.media.v1.DeviceCommand.Play.captions:type_name -> castor.media.v1.DeviceCommand.Caption
-	38, // 34: castor.media.v1.DeviceCommand.Play.source:type_name -> castor.media.v1.DeviceCommand.Play.Source
-	39, // 35: castor.media.v1.DeviceCommand.Play.progressive:type_name -> castor.media.v1.DeviceCommand.Play.Progressive
-	41, // 36: castor.media.v1.DeviceCommand.Play.playlist:type_name -> castor.media.v1.DeviceCommand.Play.Playlist
-	0,  // 37: castor.media.v1.DeviceCommand.Caption.format:type_name -> castor.media.v1.CaptionFormat
-	1,  // 38: castor.media.v1.DeviceCommand.Play.Source.container:type_name -> castor.media.v1.Container
-	45, // 39: castor.media.v1.DeviceCommand.Play.Source.duration:type_name -> google.protobuf.Duration
-	43, // 40: castor.media.v1.DeviceCommand.Play.Source.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
-	8,  // 41: castor.media.v1.DeviceCommand.Play.Progressive.container:type_name -> castor.media.v1.DeviceCommand.Play.Progressive.Container
-	40, // 42: castor.media.v1.DeviceCommand.Play.Progressive.runtime:type_name -> castor.media.v1.DeviceCommand.Play.Runtime
-	43, // 43: castor.media.v1.DeviceCommand.Play.Progressive.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
-	45, // 44: castor.media.v1.DeviceCommand.Play.Runtime.duration:type_name -> google.protobuf.Duration
-	9,  // 45: castor.media.v1.DeviceCommand.Play.Runtime.seek:type_name -> castor.media.v1.DeviceCommand.Play.Runtime.Seek
-	45, // 46: castor.media.v1.DeviceCommand.Play.Playlist.duration:type_name -> google.protobuf.Duration
-	43, // 47: castor.media.v1.DeviceCommand.Play.Playlist.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
-	10, // 48: castor.media.v1.DeviceCommand.Play.Playlist.segments:type_name -> castor.media.v1.DeviceCommand.Play.Playlist.Container
-	42, // 49: castor.media.v1.DeviceCommand.Play.Playlist.embedded_captions:type_name -> castor.media.v1.DeviceCommand.Play.EmbeddedCaptions
-	46, // 50: castor.media.v1.mime:extendee -> google.protobuf.EnumValueOptions
-	11, // 51: castor.media.v1.DeviceService.Drive:input_type -> castor.media.v1.DriveRequest
-	13, // 52: castor.media.v1.DeviceService.Answer:input_type -> castor.media.v1.AnswerRequest
-	12, // 53: castor.media.v1.DeviceService.Drive:output_type -> castor.media.v1.DriveResponse
-	14, // 54: castor.media.v1.DeviceService.Answer:output_type -> castor.media.v1.AnswerResponse
-	53, // [53:55] is the sub-list for method output_type
-	51, // [51:53] is the sub-list for method input_type
-	51, // [51:51] is the sub-list for extension type_name
-	50, // [50:51] is the sub-list for extension extendee
-	0,  // [0:50] is the sub-list for field type_name
+	38, // 25: castor.media.v1.DeviceCommand.cancel:type_name -> castor.media.v1.DeviceCommand.Cancel
+	46, // 26: castor.media.v1.DeviceError.gone:type_name -> castor.media.v1.DeviceError.Gone
+	45, // 27: castor.media.v1.DeviceError.unsupported:type_name -> castor.media.v1.DeviceError.Unsupported
+	47, // 28: castor.media.v1.AnswerRequest.Position.at:type_name -> google.protobuf.Duration
+	31, // 29: castor.media.v1.DeviceCommand.Call.play:type_name -> castor.media.v1.DeviceCommand.Play
+	33, // 30: castor.media.v1.DeviceCommand.Call.await_end:type_name -> castor.media.v1.DeviceCommand.AwaitEnd
+	34, // 31: castor.media.v1.DeviceCommand.Call.pause:type_name -> castor.media.v1.DeviceCommand.Pause
+	35, // 32: castor.media.v1.DeviceCommand.Call.resume:type_name -> castor.media.v1.DeviceCommand.Resume
+	36, // 33: castor.media.v1.DeviceCommand.Call.position:type_name -> castor.media.v1.DeviceCommand.Position
+	37, // 34: castor.media.v1.DeviceCommand.Call.stop:type_name -> castor.media.v1.DeviceCommand.Stop
+	32, // 35: castor.media.v1.DeviceCommand.Play.captions:type_name -> castor.media.v1.DeviceCommand.Caption
+	39, // 36: castor.media.v1.DeviceCommand.Play.source:type_name -> castor.media.v1.DeviceCommand.Play.Source
+	40, // 37: castor.media.v1.DeviceCommand.Play.progressive:type_name -> castor.media.v1.DeviceCommand.Play.Progressive
+	42, // 38: castor.media.v1.DeviceCommand.Play.playlist:type_name -> castor.media.v1.DeviceCommand.Play.Playlist
+	0,  // 39: castor.media.v1.DeviceCommand.Caption.format:type_name -> castor.media.v1.CaptionFormat
+	1,  // 40: castor.media.v1.DeviceCommand.Play.Source.container:type_name -> castor.media.v1.Container
+	47, // 41: castor.media.v1.DeviceCommand.Play.Source.duration:type_name -> google.protobuf.Duration
+	44, // 42: castor.media.v1.DeviceCommand.Play.Source.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
+	8,  // 43: castor.media.v1.DeviceCommand.Play.Progressive.container:type_name -> castor.media.v1.DeviceCommand.Play.Progressive.Container
+	41, // 44: castor.media.v1.DeviceCommand.Play.Progressive.runtime:type_name -> castor.media.v1.DeviceCommand.Play.Runtime
+	44, // 45: castor.media.v1.DeviceCommand.Play.Progressive.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
+	47, // 46: castor.media.v1.DeviceCommand.Play.Runtime.duration:type_name -> google.protobuf.Duration
+	9,  // 47: castor.media.v1.DeviceCommand.Play.Runtime.seek:type_name -> castor.media.v1.DeviceCommand.Play.Runtime.Seek
+	47, // 48: castor.media.v1.DeviceCommand.Play.Playlist.duration:type_name -> google.protobuf.Duration
+	44, // 49: castor.media.v1.DeviceCommand.Play.Playlist.live:type_name -> castor.media.v1.DeviceCommand.Play.Live
+	10, // 50: castor.media.v1.DeviceCommand.Play.Playlist.segments:type_name -> castor.media.v1.DeviceCommand.Play.Playlist.Container
+	43, // 51: castor.media.v1.DeviceCommand.Play.Playlist.embedded_captions:type_name -> castor.media.v1.DeviceCommand.Play.EmbeddedCaptions
+	48, // 52: castor.media.v1.mime:extendee -> google.protobuf.EnumValueOptions
+	11, // 53: castor.media.v1.DeviceService.Drive:input_type -> castor.media.v1.DriveRequest
+	13, // 54: castor.media.v1.DeviceService.Answer:input_type -> castor.media.v1.AnswerRequest
+	12, // 55: castor.media.v1.DeviceService.Drive:output_type -> castor.media.v1.DriveResponse
+	14, // 56: castor.media.v1.DeviceService.Answer:output_type -> castor.media.v1.AnswerResponse
+	55, // [55:57] is the sub-list for method output_type
+	53, // [53:55] is the sub-list for method input_type
+	53, // [53:53] is the sub-list for extension type_name
+	52, // [52:53] is the sub-list for extension extendee
+	0,  // [0:52] is the sub-list for field type_name
 }
 
 func init() { file_castor_media_v1_device_proto_init() }
@@ -3150,6 +3273,7 @@ func file_castor_media_v1_device_proto_init() {
 	file_castor_media_v1_device_proto_msgTypes[15].OneofWrappers = []any{
 		(*DeviceError_Message)(nil),
 		(*DeviceError_Gone_)(nil),
+		(*DeviceError_Unsupported_)(nil),
 	}
 	file_castor_media_v1_device_proto_msgTypes[19].OneofWrappers = []any{
 		(*DeviceCommand_Call_Play)(nil),
@@ -3157,21 +3281,22 @@ func file_castor_media_v1_device_proto_init() {
 		(*DeviceCommand_Call_Pause)(nil),
 		(*DeviceCommand_Call_Resume)(nil),
 		(*DeviceCommand_Call_Position)(nil),
+		(*DeviceCommand_Call_Stop)(nil),
 	}
 	file_castor_media_v1_device_proto_msgTypes[20].OneofWrappers = []any{
 		(*DeviceCommand_Play_Source_)(nil),
 		(*DeviceCommand_Play_Progressive_)(nil),
 		(*DeviceCommand_Play_Playlist_)(nil),
 	}
-	file_castor_media_v1_device_proto_msgTypes[27].OneofWrappers = []any{
+	file_castor_media_v1_device_proto_msgTypes[28].OneofWrappers = []any{
 		(*DeviceCommand_Play_Source_Duration)(nil),
 		(*DeviceCommand_Play_Source_Live)(nil),
 	}
-	file_castor_media_v1_device_proto_msgTypes[28].OneofWrappers = []any{
+	file_castor_media_v1_device_proto_msgTypes[29].OneofWrappers = []any{
 		(*DeviceCommand_Play_Progressive_Runtime)(nil),
 		(*DeviceCommand_Play_Progressive_Live)(nil),
 	}
-	file_castor_media_v1_device_proto_msgTypes[30].OneofWrappers = []any{
+	file_castor_media_v1_device_proto_msgTypes[31].OneofWrappers = []any{
 		(*DeviceCommand_Play_Playlist_Duration)(nil),
 		(*DeviceCommand_Play_Playlist_Live)(nil),
 	}
@@ -3181,7 +3306,7 @@ func file_castor_media_v1_device_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_castor_media_v1_device_proto_rawDesc), len(file_castor_media_v1_device_proto_rawDesc)),
 			NumEnums:      11,
-			NumMessages:   34,
+			NumMessages:   36,
 			NumExtensions: 1,
 			NumServices:   1,
 		},

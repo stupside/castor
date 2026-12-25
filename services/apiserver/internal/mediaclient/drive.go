@@ -122,6 +122,8 @@ func (d *driver) exec(ctx context.Context, cmd *mediav1.DeviceCommand_Call) *med
 		return outcome(d.device.Resume(ctx))
 	case *mediav1.DeviceCommand_Call_Position:
 		return d.position(ctx)
+	case *mediav1.DeviceCommand_Call_Stop:
+		return outcome(d.device.Stop(ctx))
 	}
 	return failure(fmt.Errorf("device command %q is one this drive does not know", cmd.GetId()))
 }
@@ -163,6 +165,9 @@ func deviceError(err error) *mediav1.DeviceError {
 			g.Cause = gone.Err.Error()
 		}
 		return &mediav1.DeviceError{Error: &mediav1.DeviceError_Gone_{Gone: g}}
+	}
+	if errors.Is(err, device.ErrUnsupported) {
+		return &mediav1.DeviceError{Error: &mediav1.DeviceError_Unsupported_{Unsupported: &mediav1.DeviceError_Unsupported{Cause: err.Error()}}}
 	}
 	// The contract refuses an empty message, which would end the drive rather than report the failure.
 	return &mediav1.DeviceError{Error: &mediav1.DeviceError_Message{Message: cmp.Or(err.Error(), fmt.Sprintf("%T", err))}}

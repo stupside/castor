@@ -3,6 +3,7 @@ package wire
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 
@@ -191,7 +192,7 @@ func fromVideo(v *mediav1.VideoSupport) (media.VideoSupport, bool) {
 	return media.VideoSupport{}, false
 }
 
-// FromDeviceError is how the wire says a device failed, a *media.Gone for one that went away.
+// FromDeviceError is how the wire says a device failed: a *media.Gone went away, a media.ErrUnsupported lacks the control.
 func FromDeviceError(e *mediav1.DeviceError) error {
 	if g := e.GetGone(); g != nil {
 		gone := &media.Gone{Device: g.GetDevice(), Observed: g.GetObserved()}
@@ -199,6 +200,9 @@ func FromDeviceError(e *mediav1.DeviceError) error {
 			gone.Err = errors.New(g.GetCause())
 		}
 		return gone
+	}
+	if u := e.GetUnsupported(); u != nil {
+		return fmt.Errorf("%w: %s", media.ErrUnsupported, u.GetCause())
 	}
 	return errors.New(e.GetMessage())
 }

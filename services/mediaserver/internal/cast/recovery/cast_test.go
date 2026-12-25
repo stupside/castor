@@ -828,6 +828,47 @@ func TestARunOfSeeksMovesTheCastOnceToTheLast(t *testing.T) {
 	})
 }
 
+func TestAHeldSeekStartsNoAttemptUntilASeekThatDoesNotHold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		head := link(t, "https://cdn.example/one.m3u8")
+		seeks := make(chan Seek)
+		in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Seeks: seeks}
+		var seen []Attempt
+		run := runnerFunc(func(ctx context.Context, a Attempt) Outcome {
+			seen = append(seen, a)
+			if len(seen) > 1 {
+				return delivered
+			}
+			<-ctx.Done()
+			return Outcome{Err: context.Cause(ctx), Evidence: Evidence{Reached: health.Playing, Cancelled: true}}
+		})
+		cast := make(chan error, 1)
+		go func() { cast <- Cast(t.Context(), in, run, publishing(head, ladder(), source.Rendition{})) }()
+
+		accepted := make(chan error, 1)
+		seek := func(at time.Duration, hold bool) {
+			seeks <- Seek{At: at, Hold: hold, Accepted: accepted, Leaving: func() {}}
+			if err := <-accepted; err != nil {
+				t.Fatalf("seek to %s: %v", at, err)
+			}
+		}
+		seek(10*time.Minute, true)
+		time.Sleep(time.Minute)
+		seek(12*time.Minute, true)
+		time.Sleep(time.Minute)
+		if len(seen) != 1 {
+			t.Fatalf("ran %d attempts while the viewer held the cast, want only the one they paused", len(seen))
+		}
+		seek(12*time.Minute, false)
+		if err := <-cast; err != nil {
+			t.Fatalf("cast: %v", err)
+		}
+		if len(seen) != 2 || seen[1].Program.Start != 12*time.Minute || seen[1].Try != 2 {
+			t.Errorf("ran %d attempts, the last from %s; want a second from where the held cast was moved, 12m", len(seen), seen[len(seen)-1].Program.Start)
+		}
+	})
+}
+
 func TestSeekSettlementJoinsTheAttemptAndHonorsCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())

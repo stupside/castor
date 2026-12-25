@@ -57,6 +57,8 @@ func (r *remote) device(t *testing.T, at time.Duration) *Device {
 			case *mediav1.DeviceCommand_Call_Resume:
 				r.paused = false
 				r.presses = append(r.presses, "resume")
+			case *mediav1.DeviceCommand_Call_Stop:
+				r.presses = append(r.presses, "stop")
 			case *mediav1.DeviceCommand_Call_Position:
 				answer.Answer = &mediav1.AnswerRequest_Position_{Position: &mediav1.AnswerRequest_Position{At: durationpb.New(at), Paused: r.paused}}
 				if late := r.late; late != nil {
@@ -513,6 +515,33 @@ func TestBufferingHoldSurvivesARefusedPauseAfterRemoteResume(t *testing.T) {
 		}
 		if want := []string{"play", "pause", "pause", "resume"}; !slices.Equal(r.presses, want) {
 			t.Errorf("presses %v, want %v", r.presses, want)
+		}
+	})
+}
+
+func TestTheDeviceIsWhereItLastSaidAndPlaysOnFromThere(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{}
+		d := r.device(t, 30*time.Second)
+		ctx := t.Context()
+		_ = d.Play(ctx, fromAMinuteIn)
+		if at := d.Where(); at != time.Minute {
+			t.Errorf("a device that has not said where it plays is at %v, want where its stream begins, 1m", at)
+		}
+		d.Position(ctx)
+		time.Sleep(5 * time.Second)
+		if at := d.Where(); at != time.Minute+35*time.Second {
+			t.Errorf("a device that said 30s into its stream 5s ago is at %v, want 1m35s", at)
+		}
+		time.Sleep(2 * time.Hour)
+		if at := d.Where(); at != 91*time.Minute {
+			t.Errorf("a device long past its last answer is at %v, want no further than the end of its stream, 1h31m", at)
+		}
+		r.paused = true
+		d.Position(ctx)
+		time.Sleep(5 * time.Second)
+		if at := d.Where(); at != time.Minute+30*time.Second {
+			t.Errorf("a device paused from its own remote is at %v, want where it said, 1m30s", at)
 		}
 	})
 }

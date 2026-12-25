@@ -254,6 +254,7 @@ message DeviceCommand {
       Pause pause = 4;
       Resume resume = 5;
       Position position = 6;
+      Stop stop = 7;
     }
   }
 
@@ -376,6 +377,9 @@ message DeviceCommand {
 
   message Position {}
 
+  // Stop ends the stream castor handed the device.
+  message Stop {}
+
   message Cancel {
     string command_id = 1 [(buf.validate.field).string.min_len = 1];
   }
@@ -386,6 +390,12 @@ message DeviceError {
     option (buf.validate.oneof).required = true;
     string message = 1 [(buf.validate.field).string.min_len = 1];
     Gone gone = 2;
+    Unsupported unsupported = 3;
+  }
+
+  // Unsupported is a control the device does not have.
+  message Unsupported {
+    string cause = 1;
   }
 
   message Gone {
