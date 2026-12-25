@@ -175,7 +175,7 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 		{name: "still buffering", play: "timeout", state: "TRANSITIONING", uri: target},
 		{name: "playing another stream", play: "timeout", state: "PLAYING", uri: target + "-old"},
 		{name: "state unanswered", play: "timeout", query: "GetTransportInfo"},
-		{name: "URI unanswered", play: "timeout", wantDuration: 2 * actionTimeout, state: "PLAYING", query: "GetMediaInfo"},
+		{name: "URI unanswered", play: "timeout", wantDuration: heldPlayPatience + actionTimeout, state: "PLAYING", query: "GetMediaInfo"},
 		{name: "explicit refusal", noProbe: true, play: "refused", state: "PLAYING", uri: target},
 		{name: "SOAP refusal", noProbe: true, playFaults: []int{501}, state: "PLAYING", uri: target},
 		{name: "cancelled", noProbe: true, play: "timeout", state: "PLAYING", uri: target, cancelAt: "Play"},
@@ -284,8 +284,8 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 						t.Fatalf("Play() = %v, want preserved SOAP fault", err)
 					}
 				}
-				if got := time.Since(started); got > 2*actionTimeout {
-					t.Errorf("Play took %v, want at most two bounded actions", got)
+				if got := time.Since(started); got > heldPlayPatience+actionTimeout {
+					t.Errorf("Play took %v, want at most a held Play and one bounded query", got)
 				}
 				if tt.noProbe && !slices.Equal(actions, []string{"SetAVTransportURI", "Play"}) {
 					t.Errorf("unexpected actions: %v", actions)

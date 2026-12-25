@@ -18,8 +18,8 @@ func (s *session) sendPlay(ctx context.Context) error {
 	return s.action(ctx, "Play", &struct{ InstanceID, Speed string }{"0", "1"})
 }
 
-// The first Play keeps its normal action timeout. Its elapsed time counts
-// against the shorter window for transition polls and further Play commands.
+// The first Play may be held unanswered. Its elapsed time counts against
+// the shorter window for transition polls and further Play commands.
 func (s *session) startPlayback(ctx context.Context, target *url.URL) error {
 	transition, cancel := context.WithTimeout(ctx, playTransitionTimeout)
 	defer cancel()
@@ -33,7 +33,7 @@ func (s *session) startPlayback(ctx context.Context, target *url.URL) error {
 		if cause := context.Cause(playCtx); cause != nil {
 			return errors.Join(fault, cause)
 		}
-		err := s.sendPlay(playCtx)
+		err := s.sendHeldPlay(playCtx, target)
 		switch {
 		case err == nil:
 			return nil
