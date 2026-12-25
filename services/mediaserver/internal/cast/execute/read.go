@@ -50,6 +50,7 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 	}
 
 	floor, err := codec.Floor(ctx, codec.Inputs{
+		Caps:      s.capabilities,
 		Probe:     facts.Probe,
 		Measured:  facts.Complete,
 		Into:      encoding.SpoolFormat,
@@ -103,7 +104,7 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		offset := *facts.Probe.VideoStartOffset + program.Offsets[track.Input]
 		videoOffset = &offset
 	}
-	expected := facts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks())
+	expected := shown(facts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks()), s.capabilities)
 	return &buffered{reader: reader, transcript: transcript, expected: expected, captionVideoOffset: videoOffset, live: live}, nil
 }
 

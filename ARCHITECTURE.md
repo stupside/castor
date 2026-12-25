@@ -96,6 +96,8 @@ flowchart LR
     class page,device outside
 ```
 
+A device that names no picture format, as a DLNA speaker, gets the sound alone: the source's AAC as ADTS, or PCM as WAV.
+
 ### Ranking
 
 Pages often offer several links, some of them decoys. Castor probes each one:

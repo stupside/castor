@@ -53,7 +53,7 @@ func TestAProgressiveStreamIsServedWithTheDLNAStreamingHeaders(t *testing.T) {
 		return &mediav1.FormatSupport{Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: c}}}
 	}
 	caps := &mediav1.Capabilities{Formats: []*mediav1.FormatSupport{progressive(mediav1.ProgressiveSupport_CONTAINER_MPEGTS), progressive(mediav1.ProgressiveSupport_CONTAINER_MP4)}}
-	streamed(caps)
+	streamed(caps, nil)
 	for _, f := range caps.Formats {
 		if p := f.GetProgressive(); p != nil && p.GetServedHeaders()["transferMode.dlna.org"] != "Streaming" {
 			t.Errorf("%v is served with %v, want transferMode Streaming", p.GetContainer(), p.GetServedHeaders())

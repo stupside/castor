@@ -33,6 +33,8 @@ const (
 	TransportWebM
 	TransportHLS
 	TransportHLSWebVTT
+	TransportADTS
+	TransportWAV
 )
 
 func (t Transport) ContentType() string {
@@ -47,6 +49,10 @@ func (t Transport) ContentType() string {
 		return WebM
 	case TransportHLS, TransportHLSWebVTT:
 		return HLS
+	case TransportADTS:
+		return ADTS
+	case TransportWAV:
+		return WAV
 	}
 	return ""
 }
@@ -86,6 +92,11 @@ type AudioSupport struct {
 
 // PlaybackSampleRate is the highest audio sample rate any device castor serves plays.
 const PlaybackSampleRate = 48000
+
+// PlaysPicture is a device that decodes a picture in some format, as one not known yet is taken to.
+func (c Capabilities) PlaysPicture() bool {
+	return len(c.Formats) == 0 || slices.ContainsFunc(c.Formats, func(f FormatSupport) bool { return f.Video.Codec != "" })
+}
 
 func (c Capabilities) CanCopyVideo(v ProbeInfo) bool {
 	return slices.ContainsFunc(c.Formats, func(f FormatSupport) bool { return f.acceptsVideo(v, c.Deinterlaces) })

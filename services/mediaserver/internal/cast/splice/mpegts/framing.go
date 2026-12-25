@@ -68,8 +68,14 @@ func (s *scanner) packet(pkt []byte, found func(splice.Event)) {
 		s.video = streamPID(pkt, videoStreams)
 		s.sound = streamPID(pkt, soundStreams)
 	case pid == s.sound && start:
-		if pts, ok := presentation(pkt); ok {
-			found(splice.Event{Kind: splice.Sound, Offset: s.read, PTS: pts})
+		pts, ok := presentation(pkt)
+		if !ok {
+			return
+		}
+		found(splice.Event{Kind: splice.Sound, Offset: s.read, PTS: pts})
+		// With no picture to cut at, a reader can start at any frame of sound.
+		if s.video < 0 && s.pat != nil && s.table != nil {
+			found(splice.Event{Kind: splice.Keyframe, Offset: s.read, PTS: pts, Tables: slices.Concat(s.pat, s.table)})
 		}
 	case pid == s.video && start:
 		pts, ok := presentation(pkt)

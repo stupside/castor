@@ -82,6 +82,9 @@ const (
 	Container_CONTAINER_HLS         Container = 3
 	Container_CONTAINER_MKV         Container = 4
 	Container_CONTAINER_WEBM        Container = 5
+	// ADTS and WAV carry sound alone.
+	Container_CONTAINER_ADTS Container = 6
+	Container_CONTAINER_WAV  Container = 7
 )
 
 // Enum value maps for Container.
@@ -93,6 +96,8 @@ var (
 		3: "CONTAINER_HLS",
 		4: "CONTAINER_MKV",
 		5: "CONTAINER_WEBM",
+		6: "CONTAINER_ADTS",
+		7: "CONTAINER_WAV",
 	}
 	Container_value = map[string]int32{
 		"CONTAINER_UNSPECIFIED": 0,
@@ -101,6 +106,8 @@ var (
 		"CONTAINER_HLS":         3,
 		"CONTAINER_MKV":         4,
 		"CONTAINER_WEBM":        5,
+		"CONTAINER_ADTS":        6,
+		"CONTAINER_WAV":         7,
 	}
 )
 
@@ -140,6 +147,7 @@ const (
 	AudioCodec_AUDIO_CODEC_EAC3        AudioCodec = 3
 	AudioCodec_AUDIO_CODEC_MP3         AudioCodec = 4
 	AudioCodec_AUDIO_CODEC_VORBIS      AudioCodec = 5
+	AudioCodec_AUDIO_CODEC_PCM_S16LE   AudioCodec = 6
 )
 
 // Enum value maps for AudioCodec.
@@ -151,6 +159,7 @@ var (
 		3: "AUDIO_CODEC_EAC3",
 		4: "AUDIO_CODEC_MP3",
 		5: "AUDIO_CODEC_VORBIS",
+		6: "AUDIO_CODEC_PCM_S16LE",
 	}
 	AudioCodec_value = map[string]int32{
 		"AUDIO_CODEC_UNSPECIFIED": 0,
@@ -159,6 +168,7 @@ var (
 		"AUDIO_CODEC_EAC3":        3,
 		"AUDIO_CODEC_MP3":         4,
 		"AUDIO_CODEC_VORBIS":      5,
+		"AUDIO_CODEC_PCM_S16LE":   6,
 	}
 )
 
@@ -197,6 +207,9 @@ const (
 	ProgressiveSupport_CONTAINER_MPEGTS      ProgressiveSupport_Container = 2
 	ProgressiveSupport_CONTAINER_MKV         ProgressiveSupport_Container = 3
 	ProgressiveSupport_CONTAINER_WEBM        ProgressiveSupport_Container = 4
+	// ADTS and WAV carry sound alone.
+	ProgressiveSupport_CONTAINER_ADTS ProgressiveSupport_Container = 5
+	ProgressiveSupport_CONTAINER_WAV  ProgressiveSupport_Container = 6
 )
 
 // Enum value maps for ProgressiveSupport_Container.
@@ -207,6 +220,8 @@ var (
 		2: "CONTAINER_MPEGTS",
 		3: "CONTAINER_MKV",
 		4: "CONTAINER_WEBM",
+		5: "CONTAINER_ADTS",
+		6: "CONTAINER_WAV",
 	}
 	ProgressiveSupport_Container_value = map[string]int32{
 		"CONTAINER_UNSPECIFIED": 0,
@@ -214,6 +229,8 @@ var (
 		"CONTAINER_MPEGTS":      2,
 		"CONTAINER_MKV":         3,
 		"CONTAINER_WEBM":        4,
+		"CONTAINER_ADTS":        5,
+		"CONTAINER_WAV":         6,
 	}
 )
 
@@ -449,6 +466,8 @@ const (
 	DeviceCommand_Play_Progressive_CONTAINER_MPEGTS      DeviceCommand_Play_Progressive_Container = 2
 	DeviceCommand_Play_Progressive_CONTAINER_MKV         DeviceCommand_Play_Progressive_Container = 4
 	DeviceCommand_Play_Progressive_CONTAINER_WEBM        DeviceCommand_Play_Progressive_Container = 5
+	DeviceCommand_Play_Progressive_CONTAINER_ADTS        DeviceCommand_Play_Progressive_Container = 6
+	DeviceCommand_Play_Progressive_CONTAINER_WAV         DeviceCommand_Play_Progressive_Container = 7
 )
 
 // Enum value maps for DeviceCommand_Play_Progressive_Container.
@@ -459,6 +478,8 @@ var (
 		2: "CONTAINER_MPEGTS",
 		4: "CONTAINER_MKV",
 		5: "CONTAINER_WEBM",
+		6: "CONTAINER_ADTS",
+		7: "CONTAINER_WAV",
 	}
 	DeviceCommand_Play_Progressive_Container_value = map[string]int32{
 		"CONTAINER_UNSPECIFIED": 0,
@@ -466,6 +487,8 @@ var (
 		"CONTAINER_MPEGTS":      2,
 		"CONTAINER_MKV":         4,
 		"CONTAINER_WEBM":        5,
+		"CONTAINER_ADTS":        6,
+		"CONTAINER_WAV":         7,
 	}
 )
 
@@ -2828,20 +2851,22 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\x06tracks\x12\x05\xbaH\x02\b\x01J\x04\b\a\x10\bR\x0eserved_headers\"\x85\x01\n" +
 	"\tAVSupport\x12;\n" +
 	"\x05video\x18\x01 \x01(\v2\x1d.castor.media.v1.VideoSupportB\x06\xbaH\x03\xc8\x01\x01R\x05video\x12;\n" +
-	"\x05audio\x18\x02 \x01(\v2\x1d.castor.media.v1.AudioSupportB\x06\xbaH\x03\xc8\x01\x01R\x05audio\"\x9f\x03\n" +
+	"\x05audio\x18\x02 \x01(\v2\x1d.castor.media.v1.AudioSupportB\x06\xbaH\x03\xc8\x01\x01R\x05audio\"\xc7\x03\n" +
 	"\x12ProgressiveSupport\x12W\n" +
 	"\tcontainer\x18\x01 \x01(\x0e2-.castor.media.v1.ProgressiveSupport.ContainerB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\tcontainer\x12v\n" +
 	"\x0eserved_headers\x18\x02 \x03(\v26.castor.media.v1.ProgressiveSupport.ServedHeadersEntryB\x17\xbaH\x14\x9a\x01\x11\"\x05r\x03\xc0\x01\x01*\br\x06\xc8\x01\x00\xc0\x01\x02R\rservedHeaders\x1a@\n" +
 	"\x12ServedHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"v\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9d\x01\n" +
 	"\tContainer\x12\x19\n" +
 	"\x15CONTAINER_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rCONTAINER_MP4\x10\x01\x12\x14\n" +
 	"\x10CONTAINER_MPEGTS\x10\x02\x12\x11\n" +
 	"\rCONTAINER_MKV\x10\x03\x12\x12\n" +
-	"\x0eCONTAINER_WEBM\x10\x04\"\xef\x02\n" +
+	"\x0eCONTAINER_WEBM\x10\x04\x12\x12\n" +
+	"\x0eCONTAINER_ADTS\x10\x05\x12\x11\n" +
+	"\rCONTAINER_WAV\x10\x06\"\xef\x02\n" +
 	"\n" +
 	"HLSSupport\x12M\n" +
 	"\tsubtitles\x18\x01 \x01(\x0e2%.castor.media.v1.HLSSupport.SubtitlesB\b\xbaH\x05\x82\x01\x02\x10\x01R\tsubtitles\x12u\n" +
@@ -2881,7 +2906,7 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\fAudioSupport\x12=\n" +
 	"\x05codec\x18\x01 \x01(\x0e2\x1b.castor.media.v1.AudioCodecB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x05codec\x12!\n" +
-	"\fmax_channels\x18\x02 \x01(\rR\vmaxChannels\"\xea\x13\n" +
+	"\fmax_channels\x18\x02 \x01(\rR\vmaxChannels\"\x92\x14\n" +
 	"\rDeviceCommand\x129\n" +
 	"\x04call\x18\x01 \x01(\v2#.castor.media.v1.DeviceCommand.CallH\x00R\x04call\x12?\n" +
 	"\x06cancel\x18\x02 \x01(\v2%.castor.media.v1.DeviceCommand.CancelH\x00R\x06cancel\x1a\xfc\x02\n" +
@@ -2892,7 +2917,7 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\x05pause\x18\x04 \x01(\v2$.castor.media.v1.DeviceCommand.PauseH\x00R\x05pause\x12?\n" +
 	"\x06resume\x18\x05 \x01(\v2%.castor.media.v1.DeviceCommand.ResumeH\x00R\x06resume\x12E\n" +
 	"\bposition\x18\x06 \x01(\v2'.castor.media.v1.DeviceCommand.PositionH\x00R\bpositionB\x12\n" +
-	"\toperation\x12\x05\xbaH\x02\b\x01\x1a\xa9\r\n" +
+	"\toperation\x12\x05\xbaH\x02\b\x01\x1a\xd1\r\n" +
 	"\x04Play\x12)\n" +
 	"\x03url\x18\x01 \x01(\tB\x17\xbaH\x14r\x12(\x80@2\n" +
 	"^https?://\x88\x01\x01R\x03url\x12B\n" +
@@ -2905,18 +2930,20 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\tcontainer\x12A\n" +
 	"\bduration\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00H\x00R\bduration\x12>\n" +
 	"\x04live\x18\x03 \x01(\v2(.castor.media.v1.DeviceCommand.Play.LiveH\x00R\x04liveB\b\n" +
-	"\x06length\x1a\x85\x03\n" +
+	"\x06length\x1a\xad\x03\n" +
 	"\vProgressive\x12c\n" +
 	"\tcontainer\x18\x01 \x01(\x0e29.castor.media.v1.DeviceCommand.Play.Progressive.ContainerB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\tcontainer\x12G\n" +
 	"\aruntime\x18\x02 \x01(\v2+.castor.media.v1.DeviceCommand.Play.RuntimeH\x00R\aruntime\x12>\n" +
-	"\x04live\x18\x03 \x01(\v2(.castor.media.v1.DeviceCommand.Play.LiveH\x00R\x04live\"|\n" +
+	"\x04live\x18\x03 \x01(\v2(.castor.media.v1.DeviceCommand.Play.LiveH\x00R\x04live\"\xa3\x01\n" +
 	"\tContainer\x12\x19\n" +
 	"\x15CONTAINER_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rCONTAINER_MP4\x10\x01\x12\x14\n" +
 	"\x10CONTAINER_MPEGTS\x10\x02\x12\x11\n" +
 	"\rCONTAINER_MKV\x10\x04\x12\x12\n" +
-	"\x0eCONTAINER_WEBM\x10\x05\"\x04\b\x03\x10\x03B\n" +
+	"\x0eCONTAINER_WEBM\x10\x05\x12\x12\n" +
+	"\x0eCONTAINER_ADTS\x10\x06\x12\x11\n" +
+	"\rCONTAINER_WAV\x10\a\"\x04\b\x03\x10\x03B\n" +
 	"\n" +
 	"\btimeline\x1a\xdc\x01\n" +
 	"\aRuntime\x12B\n" +
@@ -2971,7 +2998,7 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\rCaptionFormat\x12\x1e\n" +
 	"\x1aCAPTION_FORMAT_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12CAPTION_FORMAT_VTT\x10\x01\x12\x16\n" +
-	"\x12CAPTION_FORMAT_SRT\x10\x02*\xe9\x01\n" +
+	"\x12CAPTION_FORMAT_SRT\x10\x02*\xae\x02\n" +
 	"\tContainer\x12\x19\n" +
 	"\x15CONTAINER_UNSPECIFIED\x10\x00\x12 \n" +
 	"\rCONTAINER_MP4\x10\x01\x1a\r\xc2\xf3\x18\tvideo/mp4\x12$\n" +
@@ -2980,7 +3007,9 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\rCONTAINER_HLS\x10\x03\x1a\x19\xc2\xf3\x18\x15application/x-mpegURL\x12'\n" +
 	"\rCONTAINER_MKV\x10\x04\x1a\x14\xc2\xf3\x18\x10video/x-matroska\x12\"\n" +
 	"\x0eCONTAINER_WEBM\x10\x05\x1a\x0e\xc2\xf3\x18\n" +
-	"video/webm*\x96\x01\n" +
+	"video/webm\x12!\n" +
+	"\x0eCONTAINER_ADTS\x10\x06\x1a\r\xc2\xf3\x18\taudio/aac\x12 \n" +
+	"\rCONTAINER_WAV\x10\a\x1a\r\xc2\xf3\x18\taudio/wav*\xb1\x01\n" +
 	"\n" +
 	"AudioCodec\x12\x1b\n" +
 	"\x17AUDIO_CODEC_UNSPECIFIED\x10\x00\x12\x13\n" +
@@ -2988,7 +3017,8 @@ const file_castor_media_v1_device_proto_rawDesc = "" +
 	"\x0fAUDIO_CODEC_AC3\x10\x02\x12\x14\n" +
 	"\x10AUDIO_CODEC_EAC3\x10\x03\x12\x13\n" +
 	"\x0fAUDIO_CODEC_MP3\x10\x04\x12\x16\n" +
-	"\x12AUDIO_CODEC_VORBIS\x10\x052\xa4\x01\n" +
+	"\x12AUDIO_CODEC_VORBIS\x10\x05\x12\x19\n" +
+	"\x15AUDIO_CODEC_PCM_S16LE\x10\x062\xa4\x01\n" +
 	"\rDeviceService\x12H\n" +
 	"\x05Drive\x12\x1d.castor.media.v1.DriveRequest\x1a\x1e.castor.media.v1.DriveResponse0\x01\x12I\n" +
 	"\x06Answer\x12\x1e.castor.media.v1.AnswerRequest\x1a\x1f.castor.media.v1.AnswerResponse:7\n" +

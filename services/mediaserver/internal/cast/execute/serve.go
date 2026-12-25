@@ -68,7 +68,7 @@ func (s *preparation) validateOutput(d delivery, opts encodePlan, f feed) error 
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
 	defer cancel()
-	expected := opts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks())
+	expected := shown(opts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks()), s.capabilities)
 	if f.buffered != nil {
 		expected = expected.Or(f.buffered.expected)
 	}
@@ -78,6 +78,12 @@ func (s *preparation) validateOutput(d delivery, opts encodePlan, f feed) error 
 		opts.Format.ContentType, expected, d.output.Done(),
 	)
 	return production.Validation(err, opts.EncodeOptions)
+}
+
+// shown is what a device is sent of the tracks a cast requires, without the picture it does not play.
+func shown(required media.TrackRequirements, device media.Capabilities) media.TrackRequirements {
+	required.Video = required.Video && device.PlaysPicture()
+	return required
 }
 
 // live is a feed that arrives at playback pace, which no pause gets ahead of.
