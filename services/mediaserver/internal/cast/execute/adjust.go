@@ -30,6 +30,8 @@ type adjustable struct {
 	// reader is the cast's first read, which every read that takes its place is said through.
 	reader *pull
 	sought chan struct{}
+	// asked hears each time the device asks for the stream from a position, before it is made from there.
+	asked chan struct{}
 
 	// changing serializes changes of rate and of position; mu guards what follows.
 	changing sync.Mutex
@@ -64,7 +66,7 @@ func newAdjustable(
 	reader *pull,
 	chain *stages,
 ) *adjustable {
-	a := &adjustable{s: s, spec: spec, dir: dir, stream: stream, audience: audience, reader: reader, sought: make(chan struct{}, 1), stages: chain, ceiling: s.MaxBitrate}
+	a := &adjustable{s: s, spec: spec, dir: dir, stream: stream, audience: audience, reader: reader, sought: make(chan struct{}, 1), asked: make(chan struct{}, 1), stages: chain, ceiling: s.MaxBitrate}
 	s.scope.Push(func() error {
 		a.mu.Lock()
 		run := a.run
@@ -211,6 +213,7 @@ func (a *adjustable) begin(ctx context.Context, ceiling media.Bitrate) (int64, e
 
 // Seek makes the stream again from at, a position in the attempt's program, for a device that asked for it there, and has the output serve it.
 func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
+	signal(a.asked)
 	a.changing.Lock()
 	defer a.changing.Unlock()
 	// A device that gave up on a seek while a change held the delivery has asked again since.
@@ -218,7 +221,7 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 		return err
 	}
 	if a.stream.Again(at) {
-		a.signalSought()
+		signal(a.sought)
 		slog.InfoContext(ctx, "the device is served the stream once more from where it began", "asked", at)
 		return nil
 	}
@@ -285,14 +288,15 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 	if left != nil {
 		a.s.scope.Retire(left)
 	}
-	a.signalSought()
+	signal(a.sought)
 	slog.InfoContext(ctx, "the device is served the stream from where it asked", "asked", at, "at", began.Round(time.Millisecond), "encoded", next != nil, "ceiling", ceiling.String())
 	return nil
 }
 
-func (a *adjustable) signalSought() {
+// signal has whoever listens on heard, a channel of one, hear of it.
+func signal(heard chan<- struct{}) {
 	select {
-	case a.sought <- struct{}{}:
+	case heard <- struct{}{}:
 	default:
 	}
 }

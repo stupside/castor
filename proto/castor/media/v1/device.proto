@@ -266,6 +266,8 @@ message DeviceCommand {
       Pause pause = 4;
       Resume resume = 5;
       Position position = 6;
+      Stop stop = 7;
+      Seek seek = 8;
     }
   }
 
@@ -387,6 +389,17 @@ message DeviceCommand {
   message Resume {}
 
   message Position {}
+
+  // Stop ends the stream castor handed the device.
+  message Stop {}
+
+  // Seek moves the device within the stream it plays, counted from that stream's own start.
+  message Seek {
+    google.protobuf.Duration position = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).duration.gte = {}
+    ];
+  }
 
   message Cancel {
     string command_id = 1 [(buf.validate.field).string.min_len = 1];

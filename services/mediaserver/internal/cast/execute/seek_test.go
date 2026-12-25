@@ -127,9 +127,24 @@ func TestASamsungOpeningTheStreamAtItsStartWaitsForNoOtherRead(t *testing.T) {
 	default:
 		t.Error("nothing heard that the device went back to the start")
 	}
+	d := &fakeDevice{caps: caps}
+	if err := (*readyPresentation)(&p).play(ctx, d); err != nil || d.handed.Asked == nil {
+		t.Fatalf("the device was handed %+v, %v; want it heard when it asks for a position", d.handed, err)
+	}
+	for len(d.handed.Asked) > 0 {
+		<-d.handed.Asked
+	}
 	fetchFrom(t, ctx, p.target.String(), "npt=30-", 64<<10)
-	if a.made != 1 {
-		t.Errorf("a seek to 0:30 made %d reads, want one", a.made)
+	if a.made != 1 || len(d.handed.Asked) != 1 {
+		t.Errorf("a seek to 0:30 made %d reads and was heard %d times, want one and one", a.made, len(d.handed.Asked))
+	}
+}
+
+func TestADeviceNotToldOfSeeksInTimeIsNotAskedToSeek(t *testing.T) {
+	p, ctx := seekable(t, dlnaLike())
+	d := &fakeDevice{caps: dlnaLike()}
+	if err := (*readyPresentation)(&p).play(ctx, d); err != nil || d.handed.Asked != nil {
+		t.Errorf("the device was handed %+v, %v; want castor to move the cast", d.handed, err)
 	}
 }
 

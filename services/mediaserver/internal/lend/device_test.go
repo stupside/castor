@@ -25,6 +25,8 @@ type remote struct {
 	heads       []*castorv1.Playhead
 	paused      bool
 	refusePause bool
+	// sought is what the device does on a seek, nil for one that refuses it.
+	sought func()
 	// late, where set, holds where the device says it plays until it is closed.
 	late chan struct{}
 }
@@ -57,6 +59,15 @@ func (r *remote) device(t *testing.T, at time.Duration) *Device {
 			case *mediav1.DeviceCommand_Call_Resume:
 				r.paused = false
 				r.presses = append(r.presses, "resume")
+			case *mediav1.DeviceCommand_Call_Stop:
+				r.presses = append(r.presses, "stop")
+			case *mediav1.DeviceCommand_Call_Seek:
+				r.presses = append(r.presses, "seek "+op.Seek.GetPosition().AsDuration().String())
+				if r.sought == nil {
+					answer.Answer = &mediav1.AnswerRequest_Error{Error: &mediav1.DeviceError{Error: &mediav1.DeviceError_Message{Message: "UPnPError 701"}}}
+				} else {
+					r.sought()
+				}
 			case *mediav1.DeviceCommand_Call_Position:
 				answer.Answer = &mediav1.AnswerRequest_Position_{Position: &mediav1.AnswerRequest_Position{At: durationpb.New(at), Paused: r.paused}}
 				if late := r.late; late != nil {
@@ -292,7 +303,7 @@ func TestWhatTheDeviceSaysOfAStreamItWasMovedOffIsDropped(t *testing.T) {
 		d := r.device(t, 30*time.Second)
 		ctx := t.Context()
 		_ = d.Play(ctx, fromAMinuteIn)
-		d.Reload()
+		d.Reload(ctx)
 		if _, _, ok := d.Position(ctx); ok || len(r.heads) != 0 {
 			t.Errorf("a position of the stream the viewer moved off was kept: %v", r.heads)
 		}
@@ -411,7 +422,7 @@ func TestTheDeviceIsHeldExactlyWhileSomeoneHoldsItAndNeverWithoutAStream(t *test
 		{"castor lets go while the viewer holds", func() { _ = d.Hold(t.Context(), Castor, false) }, held, Viewer},
 		{"the viewer lets go", func() { _ = d.Hold(t.Context(), Viewer, false) }, playing, 0},
 		{"castor holds it again", func() { _ = d.Hold(t.Context(), Castor, true) }, held, Castor},
-		{"the viewer moves the cast off its stream", d.Reload, noStream, 0},
+		{"the viewer moves the cast off its stream", func() { d.Reload(t.Context()) }, noStream, 0},
 	} {
 		step.do()
 		d.mu.Lock()

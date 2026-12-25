@@ -52,7 +52,10 @@ func (s *session) name() string {
 	return cmp.Or(friendly, location, "DLNA device")
 }
 
-var _ device.Device = (*session)(nil)
+var (
+	_ device.Device = (*session)(nil)
+	_ device.Seeker = (*session)(nil)
+)
 
 const (
 	transportLockedAttempts = 5
@@ -144,6 +147,15 @@ func shownCaption(captions []*mediav1.DeviceCommand_Caption) *mediav1.DeviceComm
 func (s *session) Pause(ctx context.Context) error {
 	if err := s.action(ctx, "Pause", &struct{ InstanceID string }{"0"}); err != nil {
 		return fmt.Errorf("pausing playback: %w", err)
+	}
+	return nil
+}
+
+// Seek moves the renderer within the stream it plays, counted from that stream's own start.
+func (s *session) Seek(ctx context.Context, at time.Duration) error {
+	target := fmt.Sprintf("%d:%02d:%02d", int(at.Hours()), int(at.Minutes())%60, int(at.Seconds())%60)
+	if err := s.action(ctx, "Seek", &struct{ InstanceID, Unit, Target string }{"0", "REL_TIME", target}); err != nil {
+		return fmt.Errorf("seeking playback: %w", err)
 	}
 	return nil
 }
