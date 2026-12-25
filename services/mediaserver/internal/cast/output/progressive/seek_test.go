@@ -69,6 +69,101 @@ func TestASeekServesTheStreamMadeFromThePositionAskedFor(t *testing.T) {
 	}
 }
 
+func TestASeekToWhereTheStreamBeginsServesItAsItIs(t *testing.T) {
+	stream, _, own, rest := continuing(t)
+	if stream.Again(0) {
+		t.Error("a device that was not told of seeks in time is served the stream again, want it made as before")
+	}
+	stream.o.TimeSeekHeaders = map[string]string{"contentFeatures.dlna.org": "DLNA.ORG_OP=10"}
+	stream.audience.record(0, int64(len(own)), time.Now())
+	if !stream.Again(0) || stream.run.Load().spool != stream.spool {
+		t.Fatal("the stream there is was not served again from where it begins")
+	}
+	if handed, _ := stream.Handed(); handed != 0 {
+		t.Errorf("handed %d bytes of the stream served again, want the count to begin again too", handed)
+	}
+	if stream.Again(time.Minute) {
+		t.Error("the stream there is was served for a position it does not begin at")
+	}
+	stream.Restart(time.Minute, finished(t, rest))
+	if stream.Again(0) || !stream.Again(time.Minute) {
+		t.Error("a stream made from 1:00 begins there and nowhere else")
+	}
+}
+
+func TestOnlyAStreamSoughtInTimeSaysSo(t *testing.T) {
+	stream, srv, _, rest := continuing(t)
+	stream.o.TimeSeekHeaders = map[string]string{"contentFeatures.dlna.org": "DLNA.ORG_OP=10"}
+	ask := func(info bool) http.Header {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodHead, srv.URL+"/"+stream.Path(), nil)
+		if info {
+			req.Header.Set("getMediaInfo.sec", "1")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.Header
+	}
+	if h := ask(true); h.Get("contentFeatures.dlna.org") != "" || h.Get("MediaInfo.sec") != "" {
+		t.Errorf("a stream served from its start only answered %v", h)
+	}
+	stream.SeekWith(2*time.Minute, func(_ context.Context, at time.Duration) error { stream.Restart(at, finished(t, rest)); return nil })
+	if h := ask(true); h.Get("contentFeatures.dlna.org") != "DLNA.ORG_OP=10" || h.Get("MediaInfo.sec") != "SEC_Duration=120000;" {
+		t.Errorf("a stream sought in time answered %v, want its features and length", h)
+	}
+	if h := ask(false); h.Get("MediaInfo.sec") != "" {
+		t.Errorf("a device that did not ask for the length got %v", h)
+	}
+}
+
+// A Samsung UE50RU7170 asks for npt=0- in a HEAD before it plays, and its remote seeks only a stream that answers it.
+func TestADeviceToldOfSeeksInTimeIsToldWhatItMayAskFor(t *testing.T) {
+	for _, told := range []bool{true, false} {
+		stream, srv, _, rest := continuing(t)
+		if told {
+			stream.o.TimeSeekHeaders = map[string]string{"contentFeatures.dlna.org": "DLNA.ORG_OP=10"}
+		}
+		stream.SeekWith(2*time.Minute, func(_ context.Context, at time.Duration) error { stream.Restart(at, finished(t, rest)); return nil })
+		check := func(when, method, npt, want string) {
+			t.Helper()
+			req, _ := http.NewRequestWithContext(t.Context(), method, srv.URL+"/"+stream.Path(), nil)
+			if npt != "" {
+				req.Header.Set(timeSeekHeader, npt)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			available := "1 npt=0.000-120.000"
+			if !told {
+				available = ""
+				if method == http.MethodHead || npt == "" {
+					want = ""
+				}
+			}
+			if got := resp.Header.Get(timeSeekHeader); got != want {
+				t.Errorf("told %t, %s: %s = %q, want %q", told, when, timeSeekHeader, got, want)
+			}
+			if got := resp.Header.Get(seekableHeader); got != available {
+				t.Errorf("told %t, %s: %s = %q, want %q", told, when, seekableHeader, got, available)
+			}
+		}
+		check("the question before it plays", http.MethodHead, "npt=0-", "npt=0.000-120.000/120.000")
+		check("a question about a position", http.MethodHead, "npt=45.5-", "npt=45.500-120.000/120.000")
+		check("a position past the end", http.MethodHead, "npt=120-", "")
+		check("the first request", http.MethodGet, "", "npt=0.000-120.000/120.000")
+		if stream.Began() != 0 {
+			t.Fatalf("a question had the stream made again from %v", stream.Began())
+		}
+		check("a seek", http.MethodGet, "npt=30-", "npt=30.000-120.000/120.000")
+		check("a request with no position after the seek", http.MethodGet, "", "npt=30.000-120.000/120.000")
+		check("a seek past the end", http.MethodGet, "npt=120-", "")
+	}
+}
+
 func TestASeekPastTheRuntimeIsRefused(t *testing.T) {
 	stream, srv, _, rest := continuing(t)
 	stream.SeekWith(time.Minute, func(_ context.Context, at time.Duration) error { stream.Restart(at, finished(t, rest)); return nil })

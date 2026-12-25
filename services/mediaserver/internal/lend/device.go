@@ -85,6 +85,8 @@ type Device struct {
 	at                  time.Duration
 	// askedAt is the last time anyone asked where the device plays, saidAt the last it answered.
 	askedAt, saidAt time.Time
+	// asked is the playback.Request's Asked.
+	asked <-chan struct{}
 }
 
 var _ playback.Device = (*Device)(nil)
@@ -113,7 +115,7 @@ func (d *Device) Play(ctx context.Context, p playback.Request) error {
 	defer d.mu.Unlock()
 	d.handStream(ctx)
 	d.accepted = d.requested
-	d.begins, d.runtime, d.saidAt = p.Begins, p.Stream.Length(), time.Time{}
+	d.begins, d.runtime, d.saidAt, d.asked = p.Begins, p.Stream.Length(), time.Time{}, p.Asked
 	return nil
 }
 
@@ -180,11 +182,15 @@ func (d *Device) AwaitEnd(ctx context.Context) error {
 }
 
 // Reload leaves the stream the device plays behind until the next Play, as when the viewer moved the cast.
-func (d *Device) Reload() {
+func (d *Device) Reload(ctx context.Context) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	stop := d.asked != nil && d.streaming()
 	d.leaveStream()
 	d.accepted = d.requested
+	d.mu.Unlock()
+	if stop {
+		d.stop(ctx)
+	}
 }
 
 // handStream is a stream handed, which plays whatever pause came before.

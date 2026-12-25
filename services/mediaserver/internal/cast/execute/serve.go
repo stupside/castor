@@ -37,6 +37,8 @@ type delivery struct {
 	rate switchable
 	// sought hears each time the device asked for the stream from elsewhere, nil for a stream served from its start only.
 	sought <-chan struct{}
+	// asked is the playback.Request's Asked.
+	asked <-chan struct{}
 }
 
 // switchable is a delivery whose rate can change while the device plays it.
@@ -87,12 +89,13 @@ func (f feed) live() bool {
 
 func (opts encodePlan) opening(f feed) output.Opening {
 	return output.Opening{
-		Live:          f.live(),
-		Sidecars:      opts.sidecars,
-		Format:        opts.Format,
-		Headers:       opts.delivery.Capabilities.Served(opts.Format.ContentType),
-		IdleGrace:     idleGrace,
-		WriteDeadline: writeDeadline,
+		Live:            f.live(),
+		Sidecars:        opts.sidecars,
+		Format:          opts.Format,
+		Headers:         opts.delivery.Capabilities.Served(opts.Format.ContentType),
+		TimeSeekHeaders: opts.delivery.Capabilities.TimeSought(opts.Format.ContentType),
+		IdleGrace:       idleGrace,
+		WriteDeadline:   writeDeadline,
 	}
 }
 
@@ -224,16 +227,19 @@ func (s *preparation) relay(sink output.Output, reader *pull, dir string, stages
 
 // publishAdjustable wires seeks before the first request can reach the stream.
 func (s *preparation) publishAdjustable(sink output.Output, a *adjustable) (delivery, error) {
-	var sought <-chan struct{}
+	var sought, asked <-chan struct{}
 	if runtime := s.attempt.Timeline().Length(); runtime != 0 && a.reader.timeline {
 		a.stream.SeekWith(runtime, a.Seek)
 		sought = a.sought
+		if a.spec.timeSought {
+			asked = a.asked
+		}
 	}
 	pub, err := s.publish(sink)
 	if err != nil {
 		return delivery{}, err
 	}
-	return delivery{sink: sink, output: a, pub: pub, rate: a, sought: sought}, nil
+	return delivery{sink: sink, output: a, pub: pub, rate: a, sought: sought, asked: asked}, nil
 }
 
 func (d delivery) URL() *url.URL { return d.pub.URL(d.sink.Path()) }
@@ -314,6 +320,8 @@ func (s *preparation) stageSpec(opts encodePlan, dir, work string, reader *pull)
 		pool:    s.Encoders,
 		ladder:  rungs,
 		warm:    &production.Warmup{},
+
+		timeSought: len(opts.delivery.Capabilities.TimeSought(opts.Format.ContentType)) > 0,
 	}
 }
 

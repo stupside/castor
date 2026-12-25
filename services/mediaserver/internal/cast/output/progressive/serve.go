@@ -82,6 +82,18 @@ func (s *Stream) writeHeaders(w http.ResponseWriter, r *http.Request) {
 	for k, v := range s.o.Headers {
 		w.Header().Set(k, v)
 	}
+	if s.seek != nil {
+		for k, v := range s.o.TimeSeekHeaders {
+			w.Header().Set(k, v)
+		}
+		if len(s.o.TimeSeekHeaders) > 0 {
+			s.stateRange(w, r)
+		}
+		// Samsung renderers ask how long what they are served plays.
+		if r.Header.Get("getMediaInfo.sec") == "1" {
+			w.Header().Set("MediaInfo.sec", fmt.Sprintf("SEC_Duration=%d;", s.runtime.Milliseconds()))
+		}
+	}
 }
 
 func (s *Stream) admit(ctx context.Context, w http.ResponseWriter, r *http.Request) (served, bool) {

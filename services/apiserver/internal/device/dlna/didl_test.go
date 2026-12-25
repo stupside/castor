@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"buf.build/go/protovalidate"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/services/apiserver/internal/device"
@@ -170,5 +172,39 @@ func TestAStreamServedFromAnyTimeIsAnnouncedSeekableOverItsRuntime(t *testing.T)
 		if !strings.Contains(metadata, want) {
 			t.Errorf("metadata = %s, want %s", metadata, want)
 		}
+	}
+}
+
+func TestASeekableStreamForASamsungIsServedWithTheFeaturesItsMetadataStates(t *testing.T) {
+	caps, sinks := parseSinkProtocolInfo("http-get:*:video/mp2t:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO;DLNA.ORG_OP=01,http-get:*:video/mp4:*")
+	streamed(caps)
+	for _, f := range caps.GetFormats() {
+		if headers := f.GetProgressive().GetTimeSeekHeaders(); len(headers) != 0 {
+			t.Errorf("%v is served with %v to a renderer that is no Samsung", f.GetProgressive().GetContainer(), headers)
+		}
+	}
+	addSamsungFeatures(caps, sinks)
+	if err := protovalidate.Validate(caps); err != nil {
+		t.Fatal(err)
+	}
+	play := devicetest.Served(mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_TIME)
+	playback := device.Playback{URL: &url.URL{Scheme: "http", Host: "192.0.2.1"}, Play: play}
+	metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MPEGTS], playback, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, f := range caps.GetFormats() {
+		features := f.GetProgressive().GetTimeSeekHeaders()["contentFeatures.dlna.org"]
+		if f.GetProgressive().GetContainer() != mediav1.ProgressiveSupport_CONTAINER_MPEGTS {
+			continue
+		}
+		checked++
+		if !strings.Contains(features, "DLNA.ORG_OP=10") || !strings.Contains(metadata, ":"+features+`"`) {
+			t.Errorf("served with %q, want what its metadata states: %s", features, metadata)
+		}
+	}
+	if checked == 0 {
+		t.Fatalf("no MPEG-TS format was checked: %v", caps)
 	}
 }
