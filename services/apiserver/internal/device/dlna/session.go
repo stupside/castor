@@ -142,7 +142,11 @@ func shownCaption(captions []*mediav1.DeviceCommand_Caption) *mediav1.DeviceComm
 }
 
 func (s *session) Pause(ctx context.Context) error {
-	if err := s.action(ctx, "Pause", &struct{ InstanceID string }{"0"}); err != nil {
+	err := s.action(ctx, "Pause", &struct{ InstanceID string }{"0"})
+	if upnpError(err, invalidAction) || upnpError(err, optionalActionNotImplemented) {
+		err = fmt.Errorf("%w: %w", device.ErrUnsupported, err)
+	}
+	if err != nil {
 		return fmt.Errorf("pausing playback: %w", err)
 	}
 	return nil
@@ -176,8 +180,10 @@ func retryTransportLocked(ctx context.Context, do func() error) error {
 
 // AVTransport error codes.
 const (
-	transitionUnavailable = 701
-	transportLocked       = 705
+	invalidAction                = 401
+	optionalActionNotImplemented = 602
+	transitionUnavailable        = 701
+	transportLocked              = 705
 )
 
 func upnpError(err error, code int) bool {

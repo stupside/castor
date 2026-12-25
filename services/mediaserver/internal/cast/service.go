@@ -91,12 +91,8 @@ func (s *Service) hold(ctx context.Context, id string, held bool) error {
 	if c.ctx.Err() != nil {
 		return connect.NewError(connect.CodeFailedPrecondition, errEnded)
 	}
-	err = lend.ErrNotPlaying
-	if d := c.device.Load(); d != nil {
-		err = d.Hold(ctx, lend.Viewer, held)
-	}
-	switch {
-	case errors.Is(err, lend.ErrNotPlaying):
+	switch err := c.hold(ctx, held); {
+	case errors.Is(err, errEnded), errors.Is(err, lend.ErrNotPlaying):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case err != nil:
 		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the device did not take it: %w", err))

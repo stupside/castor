@@ -187,6 +187,28 @@ func (d *Device) Reload() {
 	d.accepted = d.requested
 }
 
+// Where is where in the whole media the device plays, by what it last said.
+func (d *Device) Where() time.Duration {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.saidAt.IsZero() {
+		return d.begins
+	}
+	at := d.at
+	if d.moves.Is(playing) {
+		at += time.Since(d.saidAt)
+	}
+	if d.runtime > 0 {
+		at = min(at, d.runtime)
+	}
+	return d.begins + at
+}
+
+// Stop ends the stream castor handed the device.
+func (d *Device) Stop(ctx context.Context) error {
+	return d.done(ctx, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Stop{Stop: &mediav1.DeviceCommand_Stop{}}})
+}
+
 // handStream is a stream handed, which plays whatever pause came before.
 func (d *Device) handStream(ctx context.Context) {
 	d.holders = 0

@@ -123,6 +123,8 @@ A client seeks any cast through the API. Castor ends the attempt playing and sta
 
 A DLNA TV can also seek by itself when castor serves it a single MPEG-TS stream, from a source with a known duration and no generated captions. Castor then reads the source again from the new position, at the same quality and rate, and serves it on the same URL.
 
+Some DLNA speakers have no pause. Castor stops them when their viewer pauses, and starts the next attempt from there on resume.
+
 ### Changing the stream mid-play
 
 - A change is a cut at a keyframe: the running encoder stops and a new one starts there, so the TV sees one continuous stream.

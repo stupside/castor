@@ -703,3 +703,19 @@ func TestTransportLockStopsAtTheLastAttempt(t *testing.T) {
 		}
 	})
 }
+
+func TestAPauseTheRendererDoesNotHaveIsRefusedAsUnsupported(t *testing.T) {
+	for code, unsupported := range map[string]bool{"401": true, "602": true, "701": false} {
+		client := soap.NewSOAPClient(url.URL{Scheme: "http", Host: "192.0.2.10", Path: "/control"})
+		client.HTTPClient.Transport = actionTransport(func(*http.Request) (*http.Response, error) {
+			// Gigaset's speakers answer Pause with 401 Invalid Action, every time.
+			body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>` + code + `</errorCode><errorDescription>Refused</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`
+			return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
+		})
+		s := &session{transport: goupnp.ServiceClient{SOAPClient: client, Service: &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"}}}
+		err := s.Pause(t.Context())
+		if err == nil || errors.Is(err, device.ErrUnsupported) != unsupported {
+			t.Errorf("Pause answered %s = %v, want unsupported %v", code, err, unsupported)
+		}
+	}
+}
