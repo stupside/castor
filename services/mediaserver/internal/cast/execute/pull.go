@@ -270,6 +270,16 @@ func (p *pull) Err() error {
 	}
 }
 
+// completed reports a read that brought all of its source.
+func (p *pull) completed() bool {
+	select {
+	case <-p.done:
+		return p.err == nil
+	default:
+		return false
+	}
+}
+
 // joined waits for this read alone to end, whoever carried it on, and is how its owner releases it.
 func (p *pull) joined() error {
 	<-p.done

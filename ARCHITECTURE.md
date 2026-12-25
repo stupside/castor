@@ -125,6 +125,8 @@ A DLNA TV can also seek by itself when castor serves it a single MPEG-TS stream,
 
 A Samsung is told in the response which positions it may ask for, so castor has it make a client's seek this way too, without reloading. If it does not ask for the new position, castor stops it and starts the next attempt.
 
+A Samsung also asks each time its viewer resumes. A position the read already holds is served from its buffer.
+
 ### Changing the stream mid-play
 
 - A change is a cut at a keyframe: the running encoder stops and a new one starts there, so the TV sees one continuous stream.

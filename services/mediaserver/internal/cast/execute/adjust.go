@@ -220,9 +220,9 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if a.stream.Again(at) {
+	if began, ok := a.replay(at); ok {
 		signal(a.sought)
-		slog.InfoContext(ctx, "the device is served the stream once more from where it began", "asked", at)
+		slog.InfoContext(ctx, "the device is served the stream once more from what the read holds", "asked", at, "at", began.Round(time.Millisecond))
 		return nil
 	}
 	if err := a.workdir(); err != nil {
@@ -291,6 +291,32 @@ func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
 	signal(a.sought)
 	slog.InfoContext(ctx, "the device is served the stream from where it asked", "asked", at, "at", began.Round(time.Millisecond), "encoded", next != nil, "ceiling", ceiling.String())
 	return nil
+}
+
+// replayReserve is the media a read must hold past a position to serve the stream from there; a read begun there gets ahead sooner.
+const replayReserve = 20 * time.Second
+
+// replay serves the stream from the keyframe before at out of what the read holds, false where it has to be made from there.
+func (a *adjustable) replay(at time.Duration) (began time.Duration, ok bool) {
+	read := a.reader.tail()
+	origin, ok := a.reader.index.First()
+	if !ok || read.index == nil {
+		return at, a.stream.Again(at)
+	}
+	first, begun := read.index.First()
+	cut, ok := read.index.Before(origin + at)
+	beyond := first + read.index.Extent() - (origin + at)
+	if !begun || !ok || beyond < 0 {
+		return at, a.stream.Again(at)
+	}
+	began = max(0, cut.PTS-origin)
+	if a.stream.Again(began) {
+		return began, true
+	}
+	if beyond < replayReserve && !read.completed() {
+		return began, false
+	}
+	return began, a.stream.Replay(began, read.spool, cut.Offset, cut.Tables)
 }
 
 // signal has whoever listens on heard, a channel of one, hear of it.

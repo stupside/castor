@@ -49,7 +49,7 @@ func (s *Stream) handleStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	tail, err := s.tailAt(ctx, sv.start)
+	tail, err := s.tailFor(ctx, sv)
 	if err != nil {
 		if errors.Is(err, storage.ErrSpoolExpired) {
 			http.Error(w, err.Error(), http.StatusGone)
@@ -59,7 +59,8 @@ func (s *Stream) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tail.Close()
-	gen = tail.run.gen
+	// What the device took is counted in bytes of the buffer, wherever in it the run begins.
+	gen, sv.start = tail.run.gen, tail.pos
 
 	if err := s.respond(w, sv); err != nil {
 		disconnected(ctx, r, err, sv.start)
