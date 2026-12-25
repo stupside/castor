@@ -42,6 +42,7 @@ type holding struct {
 // viewingMeter keeps what the device said and was held before its current fetch, which counts for nothing since.
 type viewingMeter struct {
 	since           time.Time
+	fetchedAt       time.Time
 	castor, stopped time.Duration
 	trail           playTrail
 	// seen is how long the device had been held by the last reading.
@@ -64,8 +65,8 @@ func (t *viewingMeter) heldSinceLast(p Playback, now time.Time) time.Duration {
 	return held
 }
 
-// read places the viewer of a fetch that began at began and was first taken at fetchedAt, zero while it was not.
-func (t *viewingMeter) read(p Playback, now time.Time, began time.Duration, fetchedAt time.Time) viewing {
+// read places the viewer of a fetch that began at began.
+func (t *viewingMeter) read(p Playback, now time.Time, began time.Duration, fetched bool) viewing {
 	v := viewing{playing: true, began: began}
 	// What it was asked before this fetch began is of the last one.
 	if v.headKnown = !p.Asked.Before(t.since); v.headKnown {
@@ -77,8 +78,13 @@ func (t *viewingMeter) read(p Playback, now time.Time, began time.Duration, fetc
 		}
 		v.pace, v.paceKnown = t.trail.rate(now)
 	}
-	if !fetchedAt.IsZero() {
-		v.played = now.Sub(fetchedAt) - (p.Stopped.For(now) - t.stopped)
+	if fetched && t.fetchedAt.IsZero() {
+		// Only the part of a hold after the first byte counts against playback.
+		t.fetchedAt = now
+		t.stopped = p.Stopped.For(now)
+	}
+	if !t.fetchedAt.IsZero() {
+		v.played = now.Sub(t.fetchedAt) - (p.Stopped.For(now) - t.stopped)
 	}
 	return v
 }

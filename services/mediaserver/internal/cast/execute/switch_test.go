@@ -3,6 +3,7 @@ package execute
 import (
 	"context"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -360,6 +361,17 @@ func TestAnAskForWhatIsMadeWithdrawsTheCutWaiting(t *testing.T) {
 	chain.mu.Unlock()
 	if waiting == nil {
 		t.Fatal("the cut is not waiting for the device")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := a.Switch(cancelled, asked); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled switch returned %v, want cancellation", err)
+	}
+	chain.mu.Lock()
+	unchanged := chain.next == waiting
+	chain.mu.Unlock()
+	if !unchanged || a.Ceiling() != 1_500_000 {
+		t.Fatal("a cancelled switch withdrew the pending cut or changed its ceiling")
 	}
 	if _, err := a.Switch(ctx, asked); err != nil {
 		t.Fatalf("switching back: %v", err)

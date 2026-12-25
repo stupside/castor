@@ -32,20 +32,30 @@ func Run(ctx context.Context, casts castorv1connect.CastServiceClient, to *casto
 	id := started.GetCastId()
 	ctx = castid.With(ctx, id)
 	ended, err := follow(ctx, casts, id)
-	if ctx.Err() == nil && err == nil {
+	if err == nil {
+		if ended.GetStopped() != nil && ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
 		return outcome(ended)
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		err = cause
 	}
 	// An interrupted command or broken watch stops the cast and waits for the device to be released.
 	stopping, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopGrace)
 	defer cancel()
-	if _, err := casts.Stop(stopping, &castorv1.StopRequest{CastId: id}); err != nil {
-		slog.WarnContext(ctx, "stopping the cast", "error", err)
+	_, stopErr := casts.Stop(stopping, &castorv1.StopRequest{CastId: id})
+	if stopErr != nil {
+		slog.WarnContext(ctx, "stopping the cast", "error", stopErr)
 	}
-	_, _ = follow(stopping, casts, id)
-	if ctx.Err() == nil {
-		return err
+	final, watchErr := follow(stopping, casts, id)
+	if watchErr != nil {
+		return errors.Join(err, stopErr, watchErr)
 	}
-	return context.Cause(ctx)
+	if final.GetFailed() != nil {
+		return errors.Join(err, outcome(final))
+	}
+	return err
 }
 
 // follow watches cast id to its end, logging what changes.

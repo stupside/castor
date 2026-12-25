@@ -29,7 +29,8 @@ func Primary(code string) string {
 		return ""
 	}
 	if tag, err := language.Parse(head); err == nil {
-		base, _ := tag.Base()
+		// Base guesses a likely language for "und", even when the file declares none.
+		base, _, _ := tag.Raw()
 		return base.String()
 	}
 	return head

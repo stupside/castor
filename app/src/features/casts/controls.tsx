@@ -19,7 +19,7 @@ import type { PlayheadValid } from "@/gen/castor/v1/cast_pb";
 import { pauseAction, resumeAction, seekAction } from "./actions";
 import { clock } from "./labels";
 import { useLivePosition } from "./live-playhead";
-import { type Seek, seekShown } from "./playhead-state";
+import { type Seek, seekPosition, seekShown } from "./playhead-state";
 
 const jumpMs = 10_000;
 
@@ -62,7 +62,8 @@ export function Controls({
       }
     });
   };
-  const commit = (to: number) => {
+  const commit = (target: number) => {
+    const to = seekPosition(target, duration);
     setDrag(undefined);
     seeks.current += 1;
     const request = seeks.current;
@@ -77,8 +78,7 @@ export function Controls({
       setSeek((s) => (s?.request === request ? { ...s, answered: true } : s));
     });
   };
-  const jump = (delta: number) =>
-    commit(Math.max(0, Math.min(duration ?? Infinity, shown + delta)));
+  const jump = (delta: number) => commit(shown + delta);
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented)

@@ -52,7 +52,7 @@ func revise(ctx context.Context, in Intent, o Outcome, f *fault, led *ledger, re
 	}
 
 	pos, _ := f.resumeAt()
-	facts := change{intent: in, attempt: f.attempt, outcome: o, resolver: resolver}
+	facts := change{intent: in, attempt: f.attempt, outcome: o, resolver: resolver, position: pos}
 	for _, s := range playbook[f.kind] {
 		next, ok := s.apply(ctx, facts)
 		if !ok {

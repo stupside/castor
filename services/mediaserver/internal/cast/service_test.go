@@ -21,6 +21,31 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
+func TestACanceledSeekNeverReachesPlayback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		svc := New(nil, nil)
+		defer svc.Drain(t.Context())
+		c := newCast(svc.ctx, castid.New(), nil, nil, nil, 0)
+		if err := svc.casts.Add(c.id, c, c.done); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			select {
+			case seek := <-c.seeks:
+				t.Error("canceled seek reached playback")
+				seek.Accepted <- nil
+			case <-c.ctx.Done():
+			}
+		}()
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := svc.Seek(ctx, &castorv1.SeekRequest{CastId: c.id}); !errors.Is(err, context.Canceled) {
+			t.Errorf("canceled seek = %v", err)
+		}
+	})
+}
+
 func TestACastNobodyLendsADeviceIsAbandonedAfterItsGrace(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := New(func(*mediav1.PlaybackSettings) Caster { return nil }, nil)
@@ -109,9 +134,13 @@ func TestMeasurementCountsSurviveAttemptsAndRevisions(t *testing.T) {
 		t.Fatalf("first attempt %v, want retained counts and no revision", first.status)
 	}
 	s.Revising(recovery.SwitchCandidate, "refused")
+	s.heard(&castorv1.Playhead{Paused: true})
 	s.Attempting(2)
 	now, _ = s.now.Load()
 	casting := now.status.GetCasting()
+	if casting.GetPlayhead() != nil {
+		t.Errorf("the new attempt still shows the previous stream's playhead: %v", casting.GetPlayhead())
+	}
 	if casting.GetStreams() != 5 || casting.GetCastable() != 3 || casting.GetAttempt() != 2 || casting.GetRevision().GetAction() != castorv1.RecoveryAction_RECOVERY_ACTION_SWITCH_CANDIDATE || casting.GetRevision().GetWhy() != "refused" {
 		t.Errorf("after switching candidate: %v", now.status)
 	}

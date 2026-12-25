@@ -68,6 +68,9 @@ func (a *adjustable) plan(ctx context.Context, from *pull, offset func() int64, 
 			if err == nil {
 				return c, nil
 			}
+			if cause := context.Cause(ctx); cause != nil {
+				return nil, cause
+			}
 			slog.WarnContext(ctx, "the cast could not move to another rung of its source, so it is made lighter from the one it reads", "rung", rung.Bitrate.String(), "error", err)
 		}
 	}
@@ -94,22 +97,15 @@ func (a *adjustable) moveTo(ctx context.Context, from *pull, offset func() int64
 		return nil, err
 	}
 	c := &change{from: from, to: to, opened: true}
-	if c.opts, err = a.arrive(ctx, from, to, ceiling); err != nil {
+	if !carriesSame(a.spec.probe(from), a.spec.probe(to)) {
+		c.abandon()
+		return nil, errNotTheSame
+	}
+	if c.opts, err = a.spec.plan(to, ceiling); err != nil {
 		c.abandon()
 		return nil, err
 	}
 	return c, nil
-}
-
-// arrive waits for the rung's first keyframe and plans the encode over what it carries.
-func (a *adjustable) arrive(ctx context.Context, from, to *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error) {
-	if _, err := nextCut(ctx, to, 0); err != nil {
-		return encoding.EncodeOptions{}, fmt.Errorf("opening the rung: %w", err)
-	}
-	if !carriesSame(a.spec.probe(from), a.spec.probe(to)) {
-		return encoding.EncodeOptions{}, errNotTheSame
-	}
-	return a.spec.plan(to, ceiling)
 }
 
 // nextCut is the first keyframe of read at or past offset, once it is made.
@@ -166,13 +162,19 @@ var errCutMissed = errors.New("the delivery was past the cut before it could be 
 func (a *adjustable) make(ctx context.Context, c *change, at func(margin int64) (int64, error), cutIn func(splice.Cut, *stage) (bool, error)) (splice.Cut, error) {
 	// A delivery that runs on while the new encoder warms up is cut further on the next time.
 	for attempt := range cutAttempts {
-		offset, err := at(a.spec.warm.Margin(a.read.Progress(), attempt))
+		// The margin is in bytes of the buffer being left, even after a seek or a pending rung change.
+		offset, err := at(a.spec.warm.Margin(c.from.progress(), attempt))
 		if err != nil {
 			c.abandon()
 			return splice.Cut{}, err
 		}
 		cut, next, err := a.cut(ctx, c, offset)
 		if err != nil {
+			c.abandon()
+			return splice.Cut{}, err
+		}
+		if err := context.Cause(ctx); err != nil {
+			next.close()
 			c.abandon()
 			return splice.Cut{}, err
 		}

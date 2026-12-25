@@ -37,13 +37,15 @@ export function Slider({
   onCancel: () => void;
 }) {
   const thumb = useRef<HTMLDivElement>(null);
-  const [movedBy, setMovedBy] = useState<"pointer" | "key">();
+  const [movedBy, setMovedBy] = useState<number | "key">();
   const [hover, setHover] = useState<number>();
 
-  const dragging = movedBy === "pointer";
+  const dragging = typeof movedBy === "number";
   const percent = (v: number) => (max > 0 ? (v / max) * 100 : 0);
-  const clamp = (v: number) =>
-    Math.min(max, Math.max(0, Math.round(v / step) * step));
+  const clamp = (v: number) => {
+    if (v >= max) return max;
+    return Math.min(max, Math.max(0, Math.round(v / step) * step));
+  };
   // The track spans the whole slider, so the slider's box is the track's.
   const at = (e: React.PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -71,6 +73,9 @@ export function Slider({
   const cancelKey = () => {
     if (movedBy === "key") cancel();
   };
+  const cancelPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (movedBy === e.pointerId) cancel();
+  };
 
   const bubble = dragging ? value : hover;
 
@@ -78,21 +83,33 @@ export function Slider({
     <div
       sx={[styles.root, stylex.defaultMarker()]}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || dragging) return;
+        // Keep the browser's subsequent mousedown from moving focus off the thumb.
+        e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
-        setMovedBy("pointer");
+        setMovedBy(e.pointerId);
         setHover(undefined);
         onChange(at(e));
         thumb.current?.focus({ preventScroll: true });
       }}
       onPointerMove={(e) => {
-        if (dragging) onChange(at(e));
-        else if (e.pointerType === "mouse") setHover(at(e));
+        // A final move can follow lostpointercapture before React re-renders.
+        if (
+          movedBy === e.pointerId &&
+          e.currentTarget.hasPointerCapture(e.pointerId)
+        ) {
+          onChange(at(e));
+        } else if (!dragging && e.pointerType === "mouse") {
+          setHover(at(e));
+        }
       }}
       onPointerUp={(e) => {
-        if (dragging) commit(at(e));
+        if (movedBy !== e.pointerId) return;
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) commit(at(e));
+        else cancel();
       }}
-      onPointerCancel={cancel}
+      onPointerCancel={cancelPointer}
+      onLostPointerCapture={cancelPointer}
       onPointerLeave={() => setHover(undefined)}
     >
       <div sx={styles.track}>

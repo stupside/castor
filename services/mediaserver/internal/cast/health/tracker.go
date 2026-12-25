@@ -29,6 +29,10 @@ func newTracker(m Monitor) tracker {
 	t.production = newProductionMeter(t.start)
 	t.uptake = newUptakeMeter(t.start, 0)
 	t.viewing = newViewingMeter(player, t.start)
+	if m.Audience == nil {
+		// With no audience to say when it began, the device is taken to play from the start.
+		t.viewing.fetchedAt = t.start
+	}
 	t.asked = newPacing(m.MaxBitrate, m.Asked)
 	return t
 }
@@ -69,12 +73,7 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 	h.switchable, h.climbAfter = t.m.Switchable, t.m.Climb
 	// Only a device plays, and not before it first fetches: the watch starts as Play returns, which understates the media on hand.
 	if t.m.Phase == Playing {
-		fetchedAt := t.uptake.fetchedAt
-		if t.m.Audience == nil {
-			// With no audience to say when it began, the device is taken to play from the start.
-			fetchedAt = t.start
-		}
-		h.viewing = t.viewing.read(player, now, t.uptake.began, fetchedAt)
+		h.viewing = t.viewing.read(player, now, t.uptake.began, h.handed > 0)
 		h.holding = t.viewing.holding(player, now)
 	}
 	h.holdable = t.m.Holdable && !t.pauseRefused

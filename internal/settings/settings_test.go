@@ -96,7 +96,7 @@ func TestTheNamedFileThenTheWorkingDirectoryWinOverTheUserConfig(t *testing.T) {
 	load := func(args ...string) sections {
 		t.Helper()
 		var got *sections
-		cmd := &cli.Command{Name: "castor", Flags: []cli.Flag{Flag}, Action: func(_ context.Context, cmd *cli.Command) (err error) {
+		cmd := &cli.Command{Name: "castor", Flags: []cli.Flag{Flag()}, Action: func(_ context.Context, cmd *cli.Command) (err error) {
 			got, err = Load(cmd, defaulted())
 			return err
 		}}
@@ -110,6 +110,9 @@ func TestTheNamedFileThenTheWorkingDirectoryWinOverTheUserConfig(t *testing.T) {
 	}
 	if got := load("--config", named); got.Cast.MaxHeight != 480 || got.Servers.API.Network.Timeout != 2*time.Second {
 		t.Errorf("loaded %+v with --config, want the named file's height over both, and the user's timeout", got)
+	}
+	if got := load(); got.Cast.MaxHeight != 720 {
+		t.Errorf("height after a previous command used --config = %d, want the working directory's 720", got.Cast.MaxHeight)
 	}
 }
 

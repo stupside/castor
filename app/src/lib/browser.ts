@@ -1,4 +1,4 @@
 import { createConnectTransport } from "@connectrpc/connect-web";
 
-// The proxy under app/rpc adds the token; the browser never holds it.
+// Next serves the two live subscriptions on the web origin.
 export const browserTransport = createConnectTransport({ baseUrl: "/rpc/api" });

@@ -126,6 +126,10 @@ func (a *adjustable) handed() int64 {
 func (a *adjustable) Switch(ctx context.Context, ceiling media.Bitrate) (int64, error) {
 	a.changing.Lock()
 	defer a.changing.Unlock()
+	// A cancelled request must not withdraw a pending cut after waiting for a seek.
+	if err := context.Cause(ctx); err != nil {
+		return 0, err
+	}
 	from, err := a.changeRate(ctx, ceiling)
 	if err != nil {
 		return 0, err
@@ -253,12 +257,7 @@ func (a *adjustable) readFrom(ctx context.Context, run *teardown.Scope, at time.
 			return nil, splice.Cut{}, err
 		}
 	}
-	read, err := a.reads.at(ctx, run, program, from.rung, a.reads.attempt.Program.Start+at, from, a.file("seek", encoding.SpoolFormat.Extension), &from.probe)
-	if err != nil {
-		return nil, splice.Cut{}, err
-	}
-	first, err := nextCut(ctx, read, 0)
-	return read, first, err
+	return a.reads.at(ctx, run, program, from.rung, a.reads.attempt.Program.Start+at, from, a.file("seek", encoding.SpoolFormat.Extension), &from.probe)
 }
 
 // encodeFrom starts encoders over read from first at the rate asked now, making a stream of their own.

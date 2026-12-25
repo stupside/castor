@@ -73,7 +73,7 @@ func (s *session) play(ctx context.Context, playback device.Playback) error {
 		// The receiver's HLS player takes segments for MPEG-TS unless told otherwise.
 		load.Media.HLSSegmentFormat, load.Media.HLSVideoSegmentFormat = "fmp4", "fmp4"
 	}
-	reply, err := s.ch.request(ctx, receiver.TransportId, nsMedia, load)
+	reply, sent, err := s.ch.request(ctx, receiver.TransportId, nsMedia, load)
 	answered := err == nil
 	if answered {
 		err = loadVerdict(reply, stream)
@@ -83,8 +83,8 @@ func (s *session) play(ctx context.Context, playback device.Playback) error {
 		// A Play begun since owns the watch now; this one's failure is not its to clear or name.
 		if s.watch == mine {
 			err = mine.named(err)
-			// The receiver may still play a LOAD it has not answered, so Stop has it to end.
-			if answered {
+			// Only a LOAD sent without an answer may still start playing.
+			if !sent || answered {
 				mine.abandon()
 				s.watch = nil
 			}
@@ -253,7 +253,7 @@ func (s *session) mediaRequest(ctx context.Context, msg string) (int, []byte, er
 	if mediaSession == 0 {
 		return 0, nil, errNoMediaSession
 	}
-	reply, err := s.ch.request(ctx, transport, nsMedia, &castmedia.MediaHeader{Type: msg, MediaSessionId: mediaSession})
+	reply, _, err := s.ch.request(ctx, transport, nsMedia, &castmedia.MediaHeader{Type: msg, MediaSessionId: mediaSession})
 	if err != nil {
 		return 0, nil, err
 	}
@@ -309,7 +309,7 @@ func (s *session) mediaReceiver(ctx context.Context) (castmedia.Application, err
 
 func (s *session) receiverStatus(ctx context.Context, payload castmedia.Payload) (castmedia.ReceiverStatusResponse, error) {
 	var status castmedia.ReceiverStatusResponse
-	reply, err := s.ch.request(ctx, receiverID, nsReceiver, payload)
+	reply, _, err := s.ch.request(ctx, receiverID, nsReceiver, payload)
 	if err != nil {
 		return status, err
 	}

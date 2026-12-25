@@ -22,7 +22,7 @@ func TestScrapingOwnsBrowserAndCaptureSettings(t *testing.T) {
 	t.Setenv("CASTOR_SERVERS__SCRAPING__BROWSER__TIMEOUT", "20s")
 	t.Setenv("CASTOR_SERVERS__SCRAPING__BROWSER__NO_SANDBOX", "true")
 	command := &cli.Command{
-		Name: "castor", Flags: []cli.Flag{settings.Flag},
+		Name: "castor", Flags: []cli.Flag{settings.Flag()},
 		Action: func(_ context.Context, cmd *cli.Command) error {
 			got, err := settings.Load(cmd, defaults())
 			if err != nil {

@@ -20,6 +20,14 @@ export function livePosition(elapsed: Elapsed, position: number): number {
     : position;
 }
 
+// The duration is the exclusive end of the media. Seeks use whole milliseconds.
+export function seekPosition(to: number, duration?: number): number {
+  return Math.max(
+    0,
+    Math.min(to, duration === undefined ? Infinity : duration - 1),
+  );
+}
+
 // A seek asked of the device: which request, where to, its last report before, and whether that request was answered.
 export type Seek = {
   request: number;

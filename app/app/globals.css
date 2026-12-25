@@ -35,7 +35,12 @@
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
-    *::after,
+    *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+
+    /* Unsupported view-transition selectors would invalidate the whole list above. */
     ::view-transition-group(*),
     ::view-transition-old(*),
     ::view-transition-new(*) {

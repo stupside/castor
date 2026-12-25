@@ -27,7 +27,7 @@ func TestADryRunOfALinkNeedsNoConfigAndNoServerWhicheverSideTheFlagIsTyped(t *te
 		{"castor", "-c", "absent.yaml", "cast", "--dry-run", "url", link},
 		{"castor", "-c", "absent.yaml", "cast", "url", link, "--dry-run"},
 	} {
-		root := &cli.Command{Name: "castor", Flags: process.Flags, Commands: Commands(refuse)}
+		root := &cli.Command{Name: "castor", Flags: process.Flags(), Commands: Commands(refuse)}
 		if err := root.Run(t.Context(), args); err != nil {
 			t.Errorf("%v: %v; a dry run of a link must not read a config or start a server", args, err)
 		}
@@ -56,7 +56,7 @@ func TestScanUsesTheConfiguredAPIWithoutRequiringACastDevice(t *testing.T) {
 	local := Local(func(context.Context, *cli.Command) (transport.Endpoint, func(), error) {
 		return transport.Endpoint{}, nil, errors.New("scan discarded the configured API and started local servers")
 	})
-	root := &cli.Command{Name: "castor", Flags: process.Flags, Commands: Commands(local)}
+	root := &cli.Command{Name: "castor", Flags: process.Flags(), Commands: Commands(local)}
 	if err := root.Run(t.Context(), []string{"castor", "--config", path, "scan"}); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestADirectCastWithoutADeviceFailsBeforeStartingServers(t *testing.T) {
 				started = true
 				return transport.Endpoint{}, nil, errors.New("server should not start")
 			})
-			root := &cli.Command{Name: "castor", Flags: process.Flags, Commands: Commands(local)}
+			root := &cli.Command{Name: "castor", Flags: process.Flags(), Commands: Commands(local)}
 			if err := root.Run(t.Context(), append([]string{"castor", "--config", path}, args...)); err == nil || !strings.Contains(err.Error(), "device.type'") {
 				t.Errorf("cast without a device: got %v", err)
 			}
@@ -104,7 +104,7 @@ func TestMissingCastArgumentsFailBeforeStartingServers(t *testing.T) {
 				started = true
 				return transport.Endpoint{}, nil, errors.New("server should not start")
 			})
-			root := &cli.Command{Name: "castor", Flags: process.Flags, Commands: Commands(local)}
+			root := &cli.Command{Name: "castor", Flags: process.Flags(), Commands: Commands(local)}
 			if err := root.Run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "Required argument") {
 				t.Errorf("missing argument: got %v", err)
 			}
@@ -155,7 +155,7 @@ func TestCastCommandsOnlyRequireConfigurationTheyUse(t *testing.T) {
 			local := Local(func(context.Context, *cli.Command) (transport.Endpoint, func(), error) {
 				return transport.Endpoint{}, nil, reachedAPI
 			})
-			root := &cli.Command{Name: "castor", Flags: process.Flags, Commands: Commands(local)}
+			root := &cli.Command{Name: "castor", Flags: process.Flags(), Commands: Commands(local)}
 			args := append([]string{"castor", "--config", path}, tc.args...)
 			if err := root.Run(t.Context(), args); !errors.Is(err, reachedAPI) {
 				t.Fatalf("command returned %v before contacting the API", err)

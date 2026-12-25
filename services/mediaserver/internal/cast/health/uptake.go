@@ -39,10 +39,9 @@ func (u uptake) Intake() media.Bitrate {
 // uptakeMeter keeps what the device took of its current fetch, and what that held.
 type uptakeMeter struct {
 	start time.Time
-	// began is where in the program the current fetch began, and fetchedAt when its first byte was taken.
-	began     time.Duration
-	fetchedAt time.Time
-	handed    int64
+	// began is where in the program the current fetch began.
+	began  time.Duration
+	handed int64
 
 	// intake is the bytes taken over intakeSpan and its later half; the lower outlasts the burst that fills a device's buffer.
 	intake, laterIntake media.Trail
@@ -67,9 +66,6 @@ func (t *uptakeMeter) read(m Monitor, now time.Time) uptake {
 		}
 		t.handed, u.handed = handed, handed
 		if handed > 0 {
-			if t.fetchedAt.IsZero() {
-				t.fetchedAt = now
-			}
 			u.intake, u.intakeKnown = t.intakeRate(now, handed)
 		}
 		// A device that fetched nothing yet is measured from the watch's start, not from the epoch.
@@ -110,7 +106,7 @@ type made struct {
 
 // weigh records what the delivery has made and reports the bytes a second of it weighs over the last intakeSpan.
 func (t *uptakeMeter) weigh(now time.Time, progress media.Progress) float64 {
-	if progress.Bytes <= 0 || progress.Position <= 0 {
+	if progress.Bytes <= 0 || progress.Position <= t.began {
 		return 0
 	}
 	sample := made{at: now, bytes: progress.Bytes, position: progress.Position}
@@ -125,13 +121,14 @@ func (t *uptakeMeter) weigh(now time.Time, progress media.Progress) float64 {
 	if span := sample.position - oldest.position; span >= 2*time.Second {
 		return float64(sample.bytes-oldest.bytes) / span.Seconds()
 	}
-	return float64(sample.bytes) / sample.position.Seconds()
+	// A seek resets the byte count, but positions stay on the cast's clock.
+	return float64(sample.bytes) / (sample.position - t.began).Seconds()
 }
 
 // mediaAt is the media a delivery had made by the time it had made bytes, as far as it has been seen to.
 func (t *uptakeMeter) mediaAt(bytes int64) time.Duration {
 	if bytes <= 0 || len(t.curve) == 0 {
-		return 0
+		return t.began
 	}
 	i, found := slices.BinarySearchFunc(t.curve, bytes, func(m made, b int64) int { return cmp.Compare(m.bytes, b) })
 	if found {
@@ -141,7 +138,7 @@ func (t *uptakeMeter) mediaAt(bytes int64) time.Duration {
 		return t.curve[i-1].position
 	}
 	if i == 0 {
-		return 0
+		return t.began
 	}
 	lo, hi := t.curve[i-1], t.curve[i]
 	share := float64(bytes-lo.bytes) / float64(hi.bytes-lo.bytes)

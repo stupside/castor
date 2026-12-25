@@ -37,7 +37,7 @@ They run in real time, so keep the machine otherwise idle.
 tilt up
 ```
 
-Tilt builds Whisper, installs app dependencies, generates the TypeScript client, and starts media (`:8410`), API (`:8411`), scraping (`:8412`), and Next.js (`:3000`). Open `http://localhost:3000` or your machine's LAN address. The app calls only public API through `/rpc`.
+Tilt builds Whisper, installs app dependencies, generates the TypeScript client, and starts media (`:8410`), API (`:8411`), scraping (`:8412`), and Next.js (`:3000`). Open `http://localhost:3000` or your machine's LAN address. The browser subscribes to `Watch` and `WatchDevices` under `/rpc/api`. These routes and server actions share one Connect client in Next.js, so only Next.js needs the Go API address and token.
 
 ## Observing a cast
 

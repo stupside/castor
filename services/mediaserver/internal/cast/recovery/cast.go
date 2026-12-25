@@ -35,15 +35,13 @@ func Cast(ctx context.Context, in Intent, run Runner, resolver SourceResolver) e
 	if err := validate(in); err != nil {
 		return err
 	}
-	a, ok := nextReadable(ctx, in, resolver, Attempt{Try: 1, candidate: -1, Delivery: in.Delivery})
+	first := change{intent: in, resolver: resolver, position: in.Start, attempt: Attempt{Try: 1, Delivery: in.Delivery}}
+	a, ok := first.readable(ctx, 0, len(in.Candidates))
 	if !ok {
 		if cause := context.Cause(ctx); cause != nil {
 			return cause
 		}
-		return fmt.Errorf("none of the %d links could be resolved", len(in.Candidates))
-	}
-	if a, ok = a.at(in.Start); !ok {
-		return fmt.Errorf("the source has no position %s to begin at", in.Start)
+		return fmt.Errorf("none of the %d links could be resolved for playback at %s", len(in.Candidates), in.Start)
 	}
 
 	led := &ledger{}

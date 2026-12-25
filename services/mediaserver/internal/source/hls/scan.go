@@ -54,20 +54,17 @@ func scanMedia(body string, base *url.URL) (listing, error) {
 		case tag == timeline.TagStart:
 			// EXT-X-START is a hint: one without a usable offset is skipped, not a reason to refuse the playlist.
 			a := attributes(value)
-			if offset, err := strconv.ParseFloat(a["TIME-OFFSET"], 64); err == nil {
-				out.start = &timeline.Start{Offset: seconds(offset), Precise: a["PRECISE"] == "YES"}
+			if offset, err := parseSeconds(a["TIME-OFFSET"]); err == nil {
+				out.start = &timeline.Start{Offset: offset, Precise: a["PRECISE"] == "YES"}
 			}
 		case tag == timeline.TagInf:
 			duration, _, _ := strings.Cut(value, ",")
-			d, err := strconv.ParseFloat(strings.TrimSpace(duration), 64)
+			d, err := parseSeconds(duration)
 			if err != nil {
 				return listing{}, fmt.Errorf("reading %s: %w", line, err)
 			}
-			if math.IsNaN(d) || d >= math.MaxInt64/float64(time.Second) {
-				return listing{}, fmt.Errorf("reading %s: not a duration", line)
-			}
 			// Some packagers write -1 for a duration they do not know.
-			pending.Duration = seconds(max(d, 0))
+			pending.Duration = max(d, 0)
 		case tag == timeline.TagByteRange:
 			span, ok := byteRange(value)
 			if !ok {
@@ -174,4 +171,13 @@ func attributes(list string) map[string]string {
 	return out
 }
 
-func seconds(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
+func parseSeconds(value string) (time.Duration, error) {
+	s, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if err != nil {
+		return 0, err
+	}
+	if math.IsNaN(s) || math.Abs(s) >= math.MaxInt64/float64(time.Second) {
+		return 0, errors.New("not a duration")
+	}
+	return time.Duration(s * float64(time.Second)), nil
+}

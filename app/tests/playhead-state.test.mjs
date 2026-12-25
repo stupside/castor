@@ -5,8 +5,17 @@ import { durationFromMs, DurationSchema } from "@bufbuild/protobuf/wkt";
 import {
   elapsedAfter,
   livePosition,
+  seekPosition,
   seekShown,
 } from "../src/features/casts/playhead-state.ts";
+
+test("the End key and jumps stay inside the playable interval", () => {
+  assert.equal(seekPosition(60_220, 60_220), 60_219);
+  assert.equal(seekPosition(65_000, 60_220), 60_219);
+  assert.equal(seekPosition(1, 1), 0);
+  assert.equal(seekPosition(-500), 0);
+  assert.equal(seekPosition(65_000), 65_000);
+});
 
 test("a seek holds over reports of the stream it leaves until its answer", () => {
   const asked = { request: 1, to: 600_000, from: 40_000, answered: false };

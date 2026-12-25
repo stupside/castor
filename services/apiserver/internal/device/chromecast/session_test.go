@@ -513,7 +513,7 @@ func TestCancellingABlockedCastWriteEndsTheConnection(t *testing.T) {
 	cause := errors.New("load abandoned")
 	result := make(chan error, 1)
 	go func() {
-		_, err := ch.request(ctx, receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
+		_, _, err := ch.request(ctx, receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
 		result <- err
 	}()
 	// Nothing reads the peer, so sending cannot complete before cancellation.
@@ -618,7 +618,7 @@ func TestRequestTimeoutRetainsDeadlineIdentity(t *testing.T) {
 		// Drain outgoing frames but never answer. No heartbeat participates in this request.
 		go func() { _, _ = io.Copy(io.Discard, remote) }()
 		ch := &channel{conn: local, writing: make(chan struct{}, 1), waiting: map[int]chan []byte{}, gone: make(chan struct{}), closeConn: local.Close}
-		_, err := ch.request(t.Context(), receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
+		_, _, err := ch.request(t.Context(), receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("request timeout lost deadline identity: %v", err)
 		}
@@ -639,6 +639,11 @@ type mediaCommand struct {
 func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) []any, answer func(requestID int, command mediaCommand) []any) (*session, func() []mediaCommand) {
 	t.Helper()
 	near, far := net.Pipe()
+	return recordOn(t, near, far, loaded, answer)
+}
+
+func recordOn(t *testing.T, near, far net.Conn, loaded func(int, mediaItem) []any, answer func(int, mediaCommand) []any) (*session, func() []mediaCommand) {
+	t.Helper()
 	dev := &session{}
 	dev.ch = newChannel(near, dev.watchMessage)
 	receiver := &channel{conn: far, writing: make(chan struct{}, 1), waiting: map[int]chan []byte{}, gone: make(chan struct{})}
@@ -790,6 +795,40 @@ func TestCaptionsTheReceiverRefusedToShowAreAskedForAgain(t *testing.T) {
 		}
 		if want := []string{"EDIT_TRACKS_INFO", "PLAY", "EDIT_TRACKS_INFO", "PLAY"}; !slices.Equal(commands, want) {
 			t.Errorf("the receiver heard %v, want %v: asked again once after its refusal, and never after it obeyed", commands, want)
+		}
+	})
+}
+
+type cancelAfterConnect struct {
+	net.Conn
+	cancel context.CancelFunc
+	writes int
+}
+
+func (c *cancelAfterConnect) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.writes++
+	if c.writes == 2 { // GET_STATUS and CONNECT went out, LOAD did not.
+		c.cancel()
+	}
+	return n, err
+}
+
+func TestCancellingBeforeLoadLeavesTheRunningReceiverAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		near, far := net.Pipe()
+		dev, heard := recordOn(t, &cancelAfterConnect{Conn: near, cancel: cancel}, far, playingNothingYet, obeys)
+		err := dev.Play(ctx, device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test"}, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Play = %v, want cancellation before LOAD", err)
+		}
+		if err := dev.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if commands := heard(); len(commands) != 0 {
+			t.Errorf("the receiver heard %v although no LOAD went out", commands)
 		}
 	})
 }

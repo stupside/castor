@@ -118,7 +118,7 @@ func (s *Service) connect(ctx context.Context, c *cast, target device.Info) (dev
 // supersede ends the older of c and the cast holding busy's device, and is whether c may now try again.
 func (s *Service) supersede(ctx context.Context, c *cast, busy *device.Busy) bool {
 	held, ok := s.casts.Find(busy.Owner)
-	if !ok {
+	if !ok || ctx.Err() != nil {
 		return false
 	}
 	if held.order > c.order {

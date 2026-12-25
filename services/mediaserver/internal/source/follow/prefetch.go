@@ -106,6 +106,13 @@ func (p *prefetcher) fetched(ctx context.Context, sequence int64, s timeline.Seg
 		// The reader is waiting on it, so it does not wait for a free slot; a read ahead that failed is asked for afresh.
 		sl = p.launch(sequence, s)
 	}
+	// Drop past segments even if this request is abandoned. Active readers
+	// keep their own slot, and a retry can still use the previous segment.
+	for held := range p.slots {
+		if held < p.reached-1 {
+			delete(p.slots, held)
+		}
+	}
 	p.pump()
 	p.mu.Unlock()
 
@@ -113,17 +120,6 @@ func (p *prefetcher) fetched(ctx context.Context, sequence int64, s timeline.Seg
 	case <-sl.done:
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for held := range p.slots {
-		// One behind is kept for a reader that retries the segment it just failed to finish.
-		if held < sequence-1 {
-			delete(p.slots, held)
-		}
-	}
-	if sl.failed() && p.slots[sequence] == sl {
-		delete(p.slots, sequence)
 	}
 	return sl.body, sl.err
 }

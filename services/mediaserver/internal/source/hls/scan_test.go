@@ -86,7 +86,11 @@ func TestSpacesAroundADurationAreRead(t *testing.T) {
 }
 
 func TestADurationThatIsNotATimeIsRefused(t *testing.T) {
-	for _, duration := range []string{"NaN", "Inf", "1e30"} {
+	for _, duration := range []string{"NaN", "Inf", "-Inf", "1e30", "-1e30"} {
+		got, err := scanMedia("#EXTM3U\n#EXT-X-START:TIME-OFFSET="+duration+"\n#EXTINF:2,\na.ts\n", &url.URL{})
+		if err != nil || got.start != nil || len(got.segments) != 1 {
+			t.Errorf("unusable start %s gave %+v, %v; want the segment without a start", duration, got, err)
+		}
 		if _, err := scanMedia("#EXTM3U\n#EXTINF:"+duration+",\na.ts\n", &url.URL{}); err == nil {
 			t.Errorf("read a segment of duration %s", duration)
 		}

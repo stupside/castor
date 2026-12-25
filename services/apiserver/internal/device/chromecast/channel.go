@@ -197,7 +197,8 @@ func (ch *channel) answer(requestID int, payload []byte) {
 }
 
 // request sends payload under a fresh request id and returns the receiver's answer to it.
-func (ch *channel) request(ctx context.Context, destination, namespace string, payload castmedia.Payload) ([]byte, error) {
+// sent distinguishes a command still awaiting its answer from one that never went out.
+func (ch *channel) request(ctx context.Context, destination, namespace string, payload castmedia.Payload) (replyBody []byte, sent bool, err error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, answerWithin, fmt.Errorf("the chromecast did not answer within %s: %w", answerWithin, context.DeadlineExceeded))
 	defer cancel()
 	reply := make(chan []byte, 1)
@@ -214,15 +215,15 @@ func (ch *channel) request(ctx context.Context, destination, namespace string, p
 
 	payload.SetRequestId(id)
 	if err := ch.send(ctx, destination, namespace, payload); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	select {
 	case body := <-reply:
-		return body, nil
+		return body, true, nil
 	case <-ch.gone:
-		return nil, fmt.Errorf("the chromecast closed the connection before answering: %w", ch.why())
+		return nil, true, fmt.Errorf("the chromecast closed the connection before answering: %w", ch.why())
 	case <-ctx.Done():
-		return nil, context.Cause(ctx)
+		return nil, true, context.Cause(ctx)
 	}
 }
 

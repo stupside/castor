@@ -262,6 +262,9 @@ func (d *Device) Resume(ctx context.Context) error { return d.Hold(ctx, Castor, 
 func (d *Device) Hold(ctx context.Context, by Holder, held bool) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !d.streaming() {
 		return ErrNotPlaying
 	}

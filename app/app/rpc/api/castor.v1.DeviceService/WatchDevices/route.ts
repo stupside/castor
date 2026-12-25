@@ -1,11 +1,8 @@
 import { DeviceService } from "@/gen/castor/v1/device_pb";
-import { accessDenied } from "@/lib/access";
-import { env } from "@/lib/env";
-import { proxyWatch } from "@/lib/watch-proxy";
+import { watchRoute } from "@/lib/api";
+import { devices } from "@/lib/server";
 
-export async function POST(req: Request) {
-  return (
-    accessDenied(req.headers) ??
-    proxyWatch(DeviceService.method.watchDevices, req, env.api)
-  );
-}
+export const POST = watchRoute(
+  DeviceService.method.watchDevices,
+  devices.watchDevices,
+);

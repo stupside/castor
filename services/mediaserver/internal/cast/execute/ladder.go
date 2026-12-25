@@ -74,7 +74,7 @@ func (l *ladder) open(ctx context.Context, run *teardown.Scope, rung source.Rend
 		return nil, err
 	}
 	own := run.Child()
-	read, err := l.reads.at(ctx, own, program, rung, at, from, spool, nil)
+	read, _, err := l.reads.at(ctx, own, program, rung, at, from, spool, nil)
 	if err != nil {
 		return nil, errors.Join(err, own.Release())
 	}

@@ -96,6 +96,30 @@ func TestTheDevicePlaysOnlyOnceNeitherTheViewerNorCastorHoldsIt(t *testing.T) {
 	})
 }
 
+func TestACanceledPauseDoesNotKeepTheDeviceHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{}
+		d := r.device(t, 0)
+		if err := d.Play(t.Context(), fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Pause(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := d.Hold(ctx, Viewer, true); !errors.Is(err, context.Canceled) {
+			t.Errorf("canceled pause = %v", err)
+		}
+		if err := d.Resume(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(r.presses, []string{"play", "pause", "resume"}) {
+			t.Errorf("device stayed paused after Castor resumed: %v", r.presses)
+		}
+	})
+}
+
 func TestANewStreamPlaysWhateverPauseCameBefore(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := &remote{}

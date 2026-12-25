@@ -116,7 +116,7 @@ func TestARequestTheReceiverClosedOnSaysHowItEnded(t *testing.T) {
 		_, _ = reader.receive()
 		_ = far.Close()
 	}()
-	_, err := ch.request(t.Context(), receiverID, nsReceiver, &castmedia.PayloadHeader{Type: "GET_STATUS"})
+	_, _, err := ch.request(t.Context(), receiverID, nsReceiver, &castmedia.PayloadHeader{Type: "GET_STATUS"})
 	if !errors.Is(err, io.EOF) {
 		t.Errorf("request = %v, want the receiver's close as its cause", err)
 	}

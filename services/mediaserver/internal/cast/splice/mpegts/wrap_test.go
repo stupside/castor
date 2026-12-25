@@ -46,6 +46,19 @@ func TestTimeRunsOnWhereTheClockStartsOver(t *testing.T) {
 	}
 }
 
+func TestAReadJustBeforeClockZeroDoesNotInventMediaUpToZero(t *testing.T) {
+	data := onAirFrom(wrap-5*time.Second, 2)
+	// Stop before the first sound to measure the picture alone.
+	x := written(t, splice.NewIndexNear(Framing{}.Scanner(), 0), data[:3*packetSize])
+	if at, ok := x.At(3 * packetSize); !ok || !close(at, -5*time.Second) {
+		t.Errorf("first picture at %v (%t), want -5s", at, ok)
+	}
+	written(t, x, data[3*packetSize:])
+	if got := x.Extent(); !close(got, time.Second) {
+		t.Errorf("extent %v, want 1s between the pictures", got)
+	}
+}
+
 func TestReadsThatBeganOnEitherSideOfAWrapMeetAtTheSamePicture(t *testing.T) {
 	before, after := onAirFrom(wrap-10*time.Second, 30), onAirFrom(5*time.Second, 15)
 	for name, tc := range map[string]struct{ from, to []byte }{

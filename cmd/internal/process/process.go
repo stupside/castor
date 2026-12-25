@@ -27,8 +27,10 @@ var version = "dev"
 
 const debugFlag = "debug"
 
-// Flags are the root flags every castor binary reads its configuration and verbosity through.
-var Flags = []cli.Flag{settings.Flag, &cli.BoolFlag{Name: debugFlag, Usage: "Enable debug logging"}}
+// Flags creates the root flags for one command tree.
+func Flags() []cli.Flag {
+	return []cli.Flag{settings.Flag(), &cli.BoolFlag{Name: debugFlag, Usage: "Enable debug logging"}}
+}
 
 // Run runs root until it returns or the process is interrupted, exiting non-zero on its error.
 func Run(root *cli.Command, observed func(*cli.Command) bool) {
@@ -56,7 +58,7 @@ func run(ctx context.Context, root *cli.Command, args []string, observed func(*c
 		}
 	}()
 	root.Version = version
-	root.Flags = append(root.Flags, Flags...)
+	root.Flags = append(root.Flags, Flags()...)
 	before := root.Before
 	root.Before = func(ctx context.Context, cmd *cli.Command) (context.Context, error) {
 		if cmd.Bool(debugFlag) {

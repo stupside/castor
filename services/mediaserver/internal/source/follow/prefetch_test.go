@@ -152,6 +152,29 @@ func TestReadingAheadIsBoundedWhereNoDurationIsDeclared(t *testing.T) {
 	})
 }
 
+func TestAbandonedRequestsDoNotKeepPastSegments(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := testFeed(t.Context(), "primary", origin(40, time.Second), nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		for _, sequence := range []int64{0, 15, 30} {
+			s, _ := f.listed(sequence)
+			ctx, cancel := context.WithCancel(t.Context())
+			time.AfterFunc(time.Millisecond, cancel)
+			if _, err := f.prefetch.fetched(ctx, sequence, s); !errors.Is(err, context.Canceled) {
+				t.Fatalf("fetch %d = %v, want cancellation", sequence, err)
+			}
+			f.prefetch.work.Wait()
+		}
+		for held := range f.prefetch.slots {
+			if held < 29 {
+				t.Fatalf("still holding segment %d after the reader moved to 30", held)
+			}
+		}
+	})
+}
+
 func TestReadingAheadStopsOnceEnoughBytesAreHeld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := origin(8, time.Second)

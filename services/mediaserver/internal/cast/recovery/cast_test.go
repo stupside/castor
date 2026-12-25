@@ -692,6 +692,38 @@ func TestAClimbFromTheThirdLinkThatFailsGoesStraightBackToIt(t *testing.T) {
 	}
 }
 
+func TestStartingAndResumingSkipLinksWithoutTheRequestedPosition(t *testing.T) {
+	const at = 20 * time.Minute
+	links := candidates(t, "https://cdn.example/first", "https://cdn.example/short", "https://cdn.example/live", "https://cdn.example/film")
+	resolver := &fakeProgram{answers: map[string]published{
+		links[1].URL.String(): {origin: source.Origin{Duration: at}},
+		links[2].URL.String(): {origin: source.Origin{Live: true}},
+		links[3].URL.String(): {origin: source.Origin{Duration: time.Hour}},
+	}}
+	unavailable := judged(health.Dead, health.Opening, observed)
+	for _, tt := range []struct {
+		name     string
+		start    time.Duration
+		links    []*source.Stream
+		outcomes []Outcome
+	}{
+		{"initial position", at, links[1:], []Outcome{delivered}},
+		{"resuming", 0, links, []Outcome{starvedAt(at), unavailable, delivered}},
+		{"climbing", 0, []*source.Stream{links[1], links[3], links[0]}, []Outcome{unavailable, unavailable, outrankedAt(at), delivered}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			in := Intent{Turns: unheard{}, Candidates: tt.links, Start: tt.start, Deadline: 30 * time.Second}
+			run := &scriptedRunner{outcomes: tt.outcomes}
+			if err := Cast(t.Context(), in, run, resolver); err != nil {
+				t.Fatal(err)
+			}
+			if got := run.seen[len(run.seen)-1]; got.Stream != links[3] || got.Program.Start != at {
+				t.Errorf("last attempt at %v on %v, want the film at %v", got.Program.Start, got.Stream.URL, at)
+			}
+		})
+	}
+}
+
 func TestAResumeThatFailsBeforePlayingStillResumesOnTheNextLink(t *testing.T) {
 	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
 	run := &scriptedRunner{outcomes: []Outcome{starvedAt(100 * time.Second), judged(health.Dead, health.Opening, observed), delivered}}

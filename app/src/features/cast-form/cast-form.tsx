@@ -104,7 +104,9 @@ export function CastForm() {
 
   return (
     <form
-      // Not the action prop: React resets that form after a refusal, and its choices with it.
+      // Keep the POST before hydration. Once interactive, dispatch manually
+      // so React preserves the form's choices after a refusal.
+      action={submit}
       onSubmit={(e) => {
         e.preventDefault();
         const form = new FormData(e.currentTarget);

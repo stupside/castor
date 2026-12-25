@@ -96,6 +96,8 @@ func (s *Service) hold(ctx context.Context, id string, held bool) error {
 		err = d.Hold(ctx, lend.Viewer, held)
 	}
 	switch {
+	case err != nil && ctx.Err() != nil:
+		return ctx.Err()
 	case errors.Is(err, lend.ErrNotPlaying):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case err != nil:
@@ -104,12 +106,12 @@ func (s *Service) hold(ctx context.Context, id string, held bool) error {
 	return nil
 }
 
-func (s *Service) Seek(_ context.Context, req *castorv1.SeekRequest) (*castorv1.SeekResponse, error) {
+func (s *Service) Seek(ctx context.Context, req *castorv1.SeekRequest) (*castorv1.SeekResponse, error) {
 	c, err := s.find(req.GetCastId())
 	if err != nil {
 		return nil, err
 	}
-	switch err := c.seek(req.GetPosition().AsDuration()); {
+	switch err := c.seek(ctx, req.GetPosition().AsDuration()); {
 	case errors.Is(err, recovery.ErrNoPosition):
 		return nil, connect.NewError(connect.CodeOutOfRange, err)
 	case errors.Is(err, errEnded), errors.Is(err, lend.ErrNotPlaying):

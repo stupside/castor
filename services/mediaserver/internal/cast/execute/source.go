@@ -56,20 +56,21 @@ func (s *sourceReads) at(
 	from *pull,
 	spool string,
 	known *media.ProbeInfo,
-) (_ *pull, err error) {
+) (_ *pull, first splice.Cut, err error) {
 	program.Start = start
 	followed, unfollow, err := s.follow(program)
 	if err != nil {
-		return nil, err
+		return nil, first, err
 	}
+	var pulled *pull
 	defer func() {
-		if err != nil {
+		if pulled == nil {
 			err = errors.Join(err, unfollow())
 		}
 	}()
 	read, err := s.open(followed)
 	if err != nil {
-		return nil, err
+		return nil, first, err
 	}
 	var probe media.ProbeInfo
 	if known != nil {
@@ -77,27 +78,26 @@ func (s *sourceReads) at(
 	} else {
 		measured := inspection.Measure(ctx, "the source this cast reads again", s.Probes.Source(followed, read.ProbeInputs()))
 		if !measured.Complete {
-			return nil, fmt.Errorf("the source could not be measured to read it again")
+			return nil, first, fmt.Errorf("the source could not be measured to read it again")
 		}
 		probe = measured.Probe
 	}
 	followed = inspection.Align(followed, probe.InputStarts)
 	if read, err = s.open(followed); err != nil {
-		return nil, err
+		return nil, first, err
 	}
-	pulled, err := startPull(s.ctx, pullSpec{
+	pulled, err = startPull(s.ctx, pullSpec{
 		ffmpegPath:   s.FFmpegPath,
 		source:       read,
 		probe:        probe,
 		spoolPath:    spool,
 		floor:        from.floor,
 		keepTimeline: true,
-		begins:       start,
 		rung:         rung,
 		index:        splice.NewIndexNear(encoding.SpoolFormat.Cuts.Scanner(), from.clockAt(start)),
 	})
 	if err != nil {
-		return nil, err
+		return nil, first, err
 	}
 	rel.Push(pulled.spool.Close)
 	rel.Worker(func() { pulled.stop(nil) }, pulled.joined)
@@ -105,5 +105,11 @@ func (s *sourceReads) at(
 	unfollowed := make(chan error, 1)
 	go func() { <-pulled.done; unfollowed <- unfollow() }()
 	rel.Worker(nil, func() error { return <-unfollowed })
-	return pulled, nil
+	first, err = nextCut(ctx, pulled, 0)
+	if err != nil {
+		return nil, first, err
+	}
+	// A seek can land at the beginning of the segment containing start.
+	pulled.begins = from.programAt(first.PTS)
+	return pulled, first, nil
 }

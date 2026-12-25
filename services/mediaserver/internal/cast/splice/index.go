@@ -70,7 +70,9 @@ func (x *Index) Write(p []byte) (int, error) {
 			x.cuts = append(x.cuts, Cut{Offset: e.Offset, PTS: e.PTS, Tables: e.Tables})
 			listed = true
 		}
-		x.latest, x.seen = max(x.latest, e.PTS), true
+		if !x.seen || e.PTS > x.latest {
+			x.latest, x.seen = e.PTS, true
+		}
 	})
 	if listed {
 		close(x.more)
@@ -116,7 +118,9 @@ func (x *Index) At(offset int64) (time.Duration, bool) {
 		at, known = x.sounds[i-1].pts, true
 	}
 	if i, _ := slices.BinarySearchFunc(x.cuts, offset, func(c Cut, o int64) int { return cmp.Compare(c.Offset, o) }); i > 0 {
-		at, known = max(at, x.cuts[i-1].PTS), true
+		if pts := x.cuts[i-1].PTS; !known || pts > at {
+			return pts, true
+		}
 	}
 	return at, known
 }

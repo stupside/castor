@@ -205,8 +205,18 @@ func TestASeekPastWhereTheSourcesClockStartsOverIsServedFromThere(t *testing.T) 
 	if err := p.local().rate.(*adjustable).Seek(ctx, 40*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if began := p.local().sink.Audience().Began(); began.Round(time.Second) != 36*time.Second {
+	began := p.local().sink.Audience().Began()
+	if began.Round(time.Second) != 36*time.Second {
 		t.Errorf("a seek to 40s was served from %v, want the segment holding it, at 36s", began)
+	}
+	reader := p.feed.buffered.reader
+	select {
+	case <-reader.Done():
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if got, want := reader.Progress().Position, began+reader.current().index.Extent(); got != want {
+		t.Errorf("read to %v, want %v from the keyframe actually served", got, want)
 	}
 }
 

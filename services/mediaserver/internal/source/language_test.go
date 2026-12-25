@@ -10,6 +10,7 @@ func TestSameLanguageUnderstandsContainerLanguageCodes(t *testing.T) {
 		{"fra", "fr", true},
 		{"fre", "fr-FR", true},
 		{"eng", "en-US", true},
+		{"und", "en", false},
 		{"deu", "fr", false},
 		{"", "en", false},
 	} {

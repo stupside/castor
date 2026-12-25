@@ -3,6 +3,7 @@ package recovery
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/compose"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -15,6 +16,7 @@ type change struct {
 	attempt  Attempt
 	outcome  Outcome
 	resolver SourceResolver
+	position time.Duration
 }
 
 // Action is a concrete change to the next attempt.
@@ -40,7 +42,7 @@ type strategy struct {
 var switchCandidate = strategy{
 	action: SwitchCandidate,
 	apply: func(ctx context.Context, c change) (Attempt, bool) {
-		return nextReadable(ctx, c.intent, c.resolver, c.attempt)
+		return c.readable(ctx, c.attempt.candidate+1, len(c.intent.Candidates))
 	},
 }
 
@@ -48,7 +50,7 @@ var switchCandidate = strategy{
 var climb = strategy{
 	action: SwitchCandidate,
 	apply: func(ctx context.Context, c change) (Attempt, bool) {
-		return readable(ctx, c.intent, c.resolver, c.attempt, 0, c.attempt.candidate)
+		return c.readable(ctx, 0, c.attempt.candidate)
 	},
 }
 
@@ -58,27 +60,27 @@ var stay = strategy{
 	apply:  func(_ context.Context, c change) (Attempt, bool) { return c.attempt, true },
 }
 
-// nextReadable resolves the links after a's in rank order, moving past any that cannot be resolved.
-func nextReadable(ctx context.Context, in Intent, resolver SourceResolver, a Attempt) (Attempt, bool) {
-	return readable(ctx, in, resolver, a, a.candidate+1, len(in.Candidates))
-}
-
-// readable is a on the first link from from up to to that resolves.
-func readable(ctx context.Context, in Intent, resolver SourceResolver, a Attempt, from, to int) (Attempt, bool) {
+// readable finds the first link in rank order that can play from the requested position.
+func (c change) readable(ctx context.Context, from, to int) (Attempt, bool) {
+	a, in := c.attempt, c.intent
 	for i := from; i < to; i++ {
 		if ctx.Err() != nil {
 			return a, false
 		}
 		link := in.Candidates[i]
-		resolved, err := resolver.Resolve(ctx, link, source.Rendition{}, in.Ceiling)
+		resolved, err := c.resolver.Resolve(ctx, link, source.Rendition{}, in.Ceiling)
 		if err != nil {
 			slog.WarnContext(ctx, "a link could not be resolved; moving past it", "host", link.URL.Host, "error", err)
 			continue
 		}
-		a.candidate, a.Stream = i, link
+		next, ok := a.reading(resolved, in.Deadline).at(c.position)
+		if !ok {
+			continue
+		}
+		next.candidate, next.Stream = i, link
 		// A new link keeps neither the last one's decode nor its software fallback.
-		a.Decode, a.Software = media.Axes{}, false
-		return a.reading(resolved, in.Deadline), true
+		next.Decode, next.Software = media.Axes{}, false
+		return next, true
 	}
 	return a, false
 }

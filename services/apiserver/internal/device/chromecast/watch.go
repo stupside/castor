@@ -51,7 +51,7 @@ func (s *session) hear(h messageHeader, payload []byte) (p *playback, show editT
 // askForCaptions asks the receiver to show p's captions, again at its next status if it refuses.
 func (s *session) askForCaptions(p *playback, show editTracksInfo) {
 	slog.Info("asking the chromecast to show the captions", "track", show.ActiveTrackIDs[0])
-	reply, err := s.ch.request(context.Background(), p.receiver.TransportId, nsMedia, &show)
+	reply, _, err := s.ch.request(context.Background(), p.receiver.TransportId, nsMedia, &show)
 	if err != nil {
 		slog.Warn("the chromecast did not say whether it shows the captions", "error", err)
 		return

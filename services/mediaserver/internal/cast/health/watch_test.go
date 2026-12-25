@@ -540,6 +540,22 @@ func rateFixture(ctx context.Context, m Monitor, w *weighing, refuse error) []ra
 
 const weight = 800_000
 
+func TestWeightAfterSeekCountsOnlyTheMediaServed(t *testing.T) {
+	const began = 20 * time.Minute
+	now := time.Now()
+	meter := newUptakeMeter(now, began)
+	// The encoder finished the last minute before the device started taking it.
+	made := media.Progress{Position: began + time.Minute, Bytes: 60 * weight}
+	for _, at := range []time.Time{now, now.Add(intakeSpan), now.Add(2 * intakeSpan)} {
+		if got := meter.weigh(at, made); got != weight {
+			t.Errorf("weight = %v bytes/s, want %d", got, weight)
+		}
+	}
+	if got := meter.mediaAt(made.Bytes / 2); got < began {
+		t.Errorf("media taken ends at %v, before the fetch began at %v", got, began)
+	}
+}
+
 // A device whose link takes half of playback, with the read far ahead of it, is asked for a lighter cast, at the rate its link carries.
 func TestADeviceTakingHalfOfPlaybackIsAskedForALighterCast(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -818,6 +834,25 @@ func (d *pausingDevice) hold(on bool) {
 		d.since = time.Now()
 	}
 	d.held.Set(on, time.Now())
+}
+
+func TestAPauseBeforeTheFirstByteDoesNotMovePlaybackBackwards(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dev := &pausingDevice{since: time.Now()}
+		o := Observe(Monitor{Phase: Playing, Audience: dev, Player: dev})
+		dev.hold(true)
+		time.Sleep(5 * time.Second)
+		dev.handed = 1
+		if h, err := o.read(t.Context()); err != nil || h.played != 0 {
+			t.Fatalf("at the first byte: played %v, err %v, want zero", h.played, err)
+		}
+		time.Sleep(3 * time.Second)
+		dev.hold(false)
+		time.Sleep(2 * time.Second)
+		if h, err := o.read(t.Context()); err != nil || h.played != 2*time.Second {
+			t.Errorf("after resuming: played %v, err %v, want 2s", h.played, err)
+		}
+	})
 }
 
 // A device its viewer pauses is neither judged by its stopped playhead nor counted as playing while held.

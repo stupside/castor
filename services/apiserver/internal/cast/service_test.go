@@ -168,6 +168,25 @@ func TestAPauseBeforeTheMediaServerKnowsTheCastIsAFailedPrecondition(t *testing.
 	}
 }
 
+func TestACancelledReplacementLeavesTheCurrentCastPlaying(t *testing.T) {
+	s := &Service{casts: registry.New[*cast](linger)}
+	defer s.casts.Drain(t.Context())
+	playing, stop := context.WithCancelCause(t.Context())
+	defer stop(nil)
+	done := make(chan struct{})
+	defer close(done)
+	if err := s.casts.Add("playing", &cast{id: "playing", order: 1, stop: stop}, done); err != nil {
+		t.Fatal(err)
+	}
+
+	// The replacement stopped while Connect was finding who owns the device.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if s.supersede(ctx, &cast{order: 2}, &device.Busy{Owner: "playing", Released: done}) || playing.Err() != nil {
+		t.Fatalf("cancelled replacement interrupted the current cast: %v", context.Cause(playing))
+	}
+}
+
 type busyDevice struct{ interruptedTarget }
 
 func (busyDevice) Connect(context.Context, device.Info) (device.Device, error) {
