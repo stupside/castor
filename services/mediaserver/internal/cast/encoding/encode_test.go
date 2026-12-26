@@ -394,3 +394,71 @@ func TestAMediaCodecEncodeIsAskedOnlyWhatItHonors(t *testing.T) {
 		}
 	}
 }
+
+func TestASpeakersSoundOnlyStreamIsWhatFFmpegWrites(t *testing.T) {
+	ffmpegPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not on PATH")
+	}
+	ffprobePath, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("ffprobe not on PATH")
+	}
+	src := filepath.Join(t.TempDir(), "spool.ts")
+	if out, err := exec.CommandContext(t.Context(), ffmpegPath, "-hide_banner",
+		"-f", "lavfi", "-i", "testsrc=d=1:s=160x120", "-f", "lavfi", "-i", "sine=d=1",
+		"-c:v", "mpeg2video", "-c:a", "aac", "-f", ffmpeg.FormatMPEGTS, src).CombinedOutput(); err != nil {
+		t.Fatalf("generating %q: %v\n%s", src, err, out)
+	}
+	for _, tt := range []struct {
+		into  string
+		audio codec.Track[codec.AudioEncode]
+		want  string
+	}{
+		{into: media.ADTS, audio: codec.CopyAudio(), want: "aac,audio"},
+		{into: media.WAV, audio: codec.Encode(codec.AudioEncode{Codec: media.CodecPCM, SampleRate: 48000, Channels: 2, Bitrate: 1_536_000}), want: "pcm_s16le,audio"},
+	} {
+		t.Run(tt.into, func(t *testing.T) {
+			cmd, err := EncodeArgs(EncodeOptions{Input: FromPipe(fetch.Pace{}), Format: testFormat(tt.into),
+				Video: codec.OmitVideo(), Audio: tt.audio, Probe: media.ProbeInfo{VideoCodec: "mpeg2video", AudioCodec: media.CodecAAC}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			in, err := os.Open(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = in.Close() }()
+			out := filepath.Join(t.TempDir(), "sound"+testFormat(tt.into).Extension)
+			written, err := os.Create(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := exec.CommandContext(t.Context(), ffmpegPath, cmd.Args...)
+			run.Stdin, run.Stdout = in, written
+			var stderr strings.Builder
+			run.Stderr = &stderr
+			for range cmd.ExtraPipes {
+				discard, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = discard.Close() }()
+				run.ExtraFiles = append(run.ExtraFiles, discard)
+			}
+			err = run.Run()
+			_ = written.Close()
+			if err != nil {
+				t.Fatalf("ffmpeg %v: %v\n%s", cmd.Args, err, stderr.String())
+			}
+			probed, err := exec.CommandContext(t.Context(), ffprobePath, "-v", "error",
+				"-show_entries", "stream=codec_type,codec_name", "-of", "csv=p=0", out).Output()
+			if err != nil {
+				t.Fatalf("ffprobe %s: %v", out, err)
+			}
+			if got := strings.Fields(string(probed)); !slices.Equal(got, []string{tt.want}) {
+				t.Fatalf("%s holds streams %q, want only %q", tt.into, got, tt.want)
+			}
+		})
+	}
+}

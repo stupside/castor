@@ -53,7 +53,7 @@ func newPreparation(l *lifetime, c Cast, a recovery.Attempt) *preparation {
 	if c.Device != nil {
 		p.capabilities = c.Device.Capabilities()
 	}
-	if c.Transcription != nil {
+	if c.Transcription != nil && p.capabilities.PlaysPicture() {
 		p.subtitles = c.Transcription(l.ctx, a.Rendition.AudioLanguage)
 	}
 	return p

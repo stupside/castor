@@ -96,6 +96,8 @@ flowchart LR
     class page,device outside
 ```
 
+A DLNA speaker that advertises ADTS or WAV and no video format receives only audio. Castor prefers AAC in ADTS and uses 16-bit PCM for WAV. It announces the speaker's MIME type in both the HTTP response and the audio item's metadata.
+
 ### Ranking
 
 Pages often offer several links, some of them decoys. Castor probes each one:

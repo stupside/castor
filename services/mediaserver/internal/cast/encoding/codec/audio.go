@@ -19,6 +19,9 @@ type audioTarget struct {
 // floorAudio is the stereo codec every device decodes.
 var floorAudio = audioTarget{codec: media.CodecAAC, bitrate: 256_000, maxChannels: 2}
 
+// pcmAudio is the uncompressed stereo a device that takes WAV alone is given.
+var pcmAudio = audioTarget{codec: media.CodecPCM, bitrate: 2 * 16 * media.PlaybackSampleRate, maxChannels: 2}
+
 // surroundTargets is every surround codec castor encodes to, in preference order.
 var surroundTargets = []audioTarget{
 	{codec: media.CodecEAC3, bitrate: 384_000, maxChannels: 6},
@@ -65,10 +68,13 @@ func decideAudio(in Inputs) (Track[AudioEncode], []Reason, error) {
 	}
 	channels := cmp.Or(in.Probe.AudioChannels, 2)
 	var targets []audioTarget
-	if channels > 2 {
+	switch {
+	case in.Into.Sound == media.CodecPCM:
+		targets = []audioTarget{pcmAudio}
+	case channels > 2:
 		// Surround first so its channels survive; stereo AAC before a surround codec for a stereo source.
 		targets = append(slices.Clone(surroundTargets), floorAudio)
-	} else {
+	default:
 		targets = append([]audioTarget{floorAudio}, surroundTargets...)
 	}
 	for _, t := range targets {

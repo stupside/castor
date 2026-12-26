@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/xml"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -17,15 +18,20 @@ var captionKinds = map[mediav1.CaptionFormat]string{
 	mediav1.CaptionFormat_CAPTION_FORMAT_VTT: "vtt",
 }
 
-// streamed has every progressive format served with DLNA's streaming transfer headers.
+// streamingHeaders are DLNA's streaming transfer headers.
+var streamingHeaders = map[string]string{
+	"Connection":            "close",
+	"Accept-Ranges":         "none",
+	"transferMode.dlna.org": "Streaming",
+}
+
+// streamed has every progressive format served with DLNA's streaming transfer headers beside its own.
 func streamed(caps *mediav1.Capabilities) {
 	for _, f := range caps.GetFormats() {
 		if progressive := f.GetProgressive(); progressive != nil {
-			progressive.ServedHeaders = map[string]string{
-				"Connection":            "close",
-				"Accept-Ranges":         "none",
-				"transferMode.dlna.org": "Streaming",
-			}
+			headers := maps.Clone(streamingHeaders)
+			maps.Copy(headers, progressive.ServedHeaders)
+			progressive.ServedHeaders = headers
 		}
 	}
 }
@@ -44,11 +50,8 @@ func stated(entry sinkEntry, play *mediav1.DeviceCommand_Play) string {
 		return "*"
 	}
 	var params []string
-	for param := range strings.SplitSeq(entry.features, ";") {
-		if strings.HasPrefix(param, "DLNA.ORG_PN=") {
-			params = append(params, param)
-			break
-		}
+	if profile, ok := entry.profile(); ok {
+		params = append(params, profileParam+"="+profile)
 	}
 	op := "DLNA.ORG_OP=00"
 	if play.GetProgressive().GetRuntime().GetSeek() == mediav1.DeviceCommand_Play_Runtime_SEEK_TIME {
@@ -104,7 +107,7 @@ func buildDIDLMetadata(entry sinkEntry, playback device.Playback, samsung bool) 
 			Description: playback.Info.GetSynopsis(),
 			Date:        playback.Info.GetReleaseDate(),
 			AlbumArtURI: playback.Info.GetImageUrl(),
-			Class:       "object.item.videoItem",
+			Class:       itemClass(playback.Container()),
 			Res: []didlRes{{
 				ProtocolInfo: fmt.Sprintf("http-get:*:%s:%s", entry.mime, stated(entry, playback.Play)),
 				Value:        playback.URL.String(),
@@ -130,6 +133,15 @@ func buildDIDLMetadata(entry sinkEntry, playback device.Playback, samsung bool) 
 		return "", fmt.Errorf("marshaling DIDL-Lite: %w", err)
 	}
 	return string(data), nil
+}
+
+// itemClass is the UPnP class of a stream in container, which a speaker may refuse as a video.
+func itemClass(container mediav1.Container) string {
+	switch container {
+	case mediav1.Container_CONTAINER_ADTS, mediav1.Container_CONTAINER_WAV:
+		return "object.item.audioItem.musicTrack"
+	}
+	return "object.item.videoItem"
 }
 
 // liveLength stands in for the length of a live stream: a renderer told none reports no position and may not start the next stream.

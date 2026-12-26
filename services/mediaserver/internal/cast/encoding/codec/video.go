@@ -56,7 +56,9 @@ var videoRefusals = slices.Concat([]refusalRule{{
 }})
 
 // hasPicture reports a picture the cast carries; an unmeasured source is not known to lack one.
-func hasPicture(in Inputs) bool { return !in.Measured || in.Probe.HasVideo() }
+func hasPicture(in Inputs) bool {
+	return in.Into.Sound == "" && (!in.Measured || in.Probe.HasVideo())
+}
 
 func encodesVideo(in Inputs) bool {
 	return hasPicture(in) && len(refuse(videoRefusals, in)) > 0

@@ -69,6 +69,9 @@ func Served(ctx context.Context, in Inputs) (Plan, error) {
 		found := false
 		var last error
 		for _, f := range in.Caps.Formats {
+			if in.Into.Sound != "" && f.Audio.Codec != in.Into.Sound {
+				continue
+			}
 			if f.Transport.ContentType() != in.Into.ContentType || (in.KeepAudio != "" && f.Audio.Codec != in.KeepAudio) {
 				continue
 			}

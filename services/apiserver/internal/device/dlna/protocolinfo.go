@@ -21,12 +21,6 @@ import (
 // capsTimeout bounds the ConnectionManager question a Connect asks.
 const capsTimeout = 3 * time.Second
 
-// sinkEntry is how the device itself names a container it accepts: the MIME and fourth field of its sink protocolInfo.
-type sinkEntry struct {
-	mime     string
-	features string
-}
-
 // negotiateCaps asks the device what it accepts over ConnectionManager GetProtocolInfo.
 // Renderers without usable answers retain the conservative MPEG-TS path from 1.9.x.
 func negotiateCaps(
@@ -109,7 +103,8 @@ func fallbackCaps() (*mediav1.Capabilities, map[mediav1.Container]sinkEntry) {
 
 // audioSupportFor builds the copy envelope for an audio codec.
 func audioSupportFor(codec mediav1.AudioCodec) *mediav1.AudioSupport {
-	if codec == mediav1.AudioCodec_AUDIO_CODEC_AAC {
+	switch codec {
+	case mediav1.AudioCodec_AUDIO_CODEC_AAC, mediav1.AudioCodec_AUDIO_CODEC_PCM_S16LE:
 		return &mediav1.AudioSupport{Codec: codec, MaxChannels: 2}
 	}
 	return &mediav1.AudioSupport{Codec: codec}
@@ -121,12 +116,21 @@ func parseSinkProtocolInfo(sink string) (*mediav1.Capabilities, map[mediav1.Cont
 	sinks := map[mediav1.Container]sinkEntry{}
 	var captions []mediav1.CaptionFormat
 	var unannounced []mediav1.Container
-	for entry := range strings.SplitSeq(sink, ",") {
-		fields := strings.SplitN(strings.TrimSpace(entry), ":", 4)
-		if len(fields) != 4 || !strings.EqualFold(fields[0], "http-get") {
+	sounds := map[mediav1.Container]sinkEntry{}
+	playsPicture := false
+	for row := range strings.SplitSeq(sink, ",") {
+		info, ok := parseProtocolInfo(row)
+		if !ok {
 			continue
 		}
-		mime, pn := strings.ToLower(fields[2]), strings.ToUpper(fields[3])
+		entry := info.entry
+		// Even a video castor cannot send says the device is a TV, not a speaker.
+		playsPicture = playsPicture || entry.kind() == "video"
+		if info.protocol != "http-get" {
+			continue
+		}
+		mime, pn := strings.ToLower(entry.mime), strings.ToUpper(entry.features)
+		profile, profiled := entry.profile()
 		switch mime {
 		case "application/x-subrip", "text/srt":
 			captions = append(captions, mediav1.CaptionFormat_CAPTION_FORMAT_SRT)
@@ -134,11 +138,17 @@ func parseSinkProtocolInfo(sink string) (*mediav1.Capabilities, map[mediav1.Cont
 			captions = append(captions, mediav1.CaptionFormat_CAPTION_FORMAT_VTT)
 		}
 		ct, cok := containerFromMIME(mime)
+		if entry.kind() == "audio" {
+			if cok {
+				sounds[ct] = entry.sharing(sounds[ct])
+			}
+			continue
+		}
 		// A 192-byte MPEG-TS row says what the device decodes, never how to announce castor's 188-byte packets.
-		timestamped := ct == mediav1.Container_CONTAINER_MPEGTS && timestampedProfile(pn)
+		timestamped := ct == mediav1.Container_CONTAINER_MPEGTS && profiled && timestampedProfile(profile)
 		video := videoFromProfile(mime, pn)
 		audios := audioFromProfile(mime, pn)
-		if video == nil && mime == device.MIME(ct) && !strings.Contains(pn, "DLNA.ORG_PN=") {
+		if video == nil && mime == device.MIME(ct) && !profiled {
 			// A container named by its contract MIME and no profile plays the family default.
 			video, audios = device.H264Support(), []mediav1.AudioCodec{mediav1.AudioCodec_AUDIO_CODEC_AAC}
 		}
@@ -179,8 +189,11 @@ func parseSinkProtocolInfo(sink string) (*mediav1.Capabilities, map[mediav1.Cont
 		case timestamped:
 			unannounced = append(unannounced, ct)
 		default:
-			sinks[ct] = sinkEntry{mime: fields[2], features: fields[3]}
+			sinks[ct] = entry
 		}
+	}
+	if !playsPicture {
+		return speakerCapabilities(sounds), sounds
 	}
 	// A container only 192-byte rows name is announced by its contract MIME alone.
 	for _, ct := range unannounced {
@@ -196,7 +209,6 @@ func parseSinkProtocolInfo(sink string) (*mediav1.Capabilities, map[mediav1.Cont
 		f.Captions = slices.Clone(captions)
 	}
 	return r, sinks
-
 }
 
 // videoFromProfile reads the DLNA.ORG_PN token (already upper-cased), failing that the MIME type.
@@ -229,20 +241,22 @@ func audioFromProfile(mime, pn string) []mediav1.AudioCodec {
 	return nil
 }
 
-// timestampedProfile is whether an MPEG-TS DLNA.ORG_PN token (already upper-cased) names 192-byte packets, as all but the _ISO profiles do.
-func timestampedProfile(pn string) bool {
-	_, after, found := strings.Cut(pn, "DLNA.ORG_PN=")
-	name, _, _ := strings.Cut(after, ";")
-	return found && !strings.HasSuffix(name, "_ISO")
+// timestampedProfile is whether an MPEG-TS profile names 192-byte packets, as all but the _ISO profiles do.
+func timestampedProfile(profile string) bool {
+	return !strings.HasSuffix(strings.ToUpper(profile), "_ISO")
 }
 
-// containerFromMIME reads the DLNA MIME spellings of the containers castor serves.
+// containerFromMIME reads the MIME spellings renderers give the containers castor serves.
 func containerFromMIME(mime string) (mediav1.Container, bool) {
 	switch mime {
 	case "video/mp2t", "video/vnd.dlna.mpeg-tts", "video/x-mpegts":
 		return mediav1.Container_CONTAINER_MPEGTS, true
 	case "video/mp4":
 		return mediav1.Container_CONTAINER_MP4, true
+	case "audio/aac", "audio/x-aac", "audio/aacp", "audio/adts", "audio/vnd.dlna.adts":
+		return mediav1.Container_CONTAINER_ADTS, true
+	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave":
+		return mediav1.Container_CONTAINER_WAV, true
 	}
 	return mediav1.Container_CONTAINER_UNSPECIFIED, false
 }
