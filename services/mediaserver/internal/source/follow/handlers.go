@@ -38,7 +38,7 @@ func (f *feed) segment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	body, err := f.fetched(ctx, sequence, s)
+	body, err := f.prefetch.fetched(ctx, sequence, s)
 	if err != nil {
 		failed(w, err)
 		return

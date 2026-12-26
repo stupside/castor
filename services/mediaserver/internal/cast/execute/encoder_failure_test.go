@@ -249,6 +249,10 @@ func (d *playheadDevice) Position(context.Context) (time.Duration, bool, bool) {
 	return d.at, false, true
 }
 
+func (d *playheadDevice) Playback() health.Playback {
+	return health.Playback{At: d.at, Asked: time.Now()}
+}
+
 func (d *playheadDevice) Capabilities() media.Capabilities { return d.caps }
 
 func (*playheadDevice) Pause(context.Context) error { return nil }

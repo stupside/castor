@@ -17,6 +17,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/lend"
+	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 	"golang.org/x/sync/semaphore"
 )
@@ -91,12 +92,11 @@ func (s *Service) hold(ctx context.Context, id string, held bool) error {
 	if c.ctx.Err() != nil {
 		return connect.NewError(connect.CodeFailedPrecondition, errEnded)
 	}
-	err = lend.ErrNotPlaying
-	if d := c.device.Load(); d != nil {
-		err = d.Hold(ctx, lend.Viewer, held)
-	}
+	err = c.hold(ctx, held)
 	switch {
-	case errors.Is(err, lend.ErrNotPlaying):
+	case err != nil && ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, errEnded), errors.Is(err, lend.ErrNotPlaying), errors.Is(err, media.ErrUnsupported):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case err != nil:
 		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the device did not take it: %w", err))
@@ -104,12 +104,12 @@ func (s *Service) hold(ctx context.Context, id string, held bool) error {
 	return nil
 }
 
-func (s *Service) Seek(_ context.Context, req *castorv1.SeekRequest) (*castorv1.SeekResponse, error) {
+func (s *Service) Seek(ctx context.Context, req *castorv1.SeekRequest) (*castorv1.SeekResponse, error) {
 	c, err := s.find(req.GetCastId())
 	if err != nil {
 		return nil, err
 	}
-	switch err := c.seek(req.GetPosition().AsDuration()); {
+	switch err := c.seek(ctx, req.GetPosition().AsDuration()); {
 	case errors.Is(err, recovery.ErrNoPosition):
 		return nil, connect.NewError(connect.CodeOutOfRange, err)
 	case errors.Is(err, errEnded), errors.Is(err, lend.ErrNotPlaying):

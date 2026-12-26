@@ -2,6 +2,7 @@ package cast
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -27,14 +28,12 @@ func ParseStart(s string) (time.Duration, error) {
 	}
 	var d time.Duration
 	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 || i > 0 && n > 59 {
+		unit := [...]time.Duration{time.Hour, time.Minute, time.Second}[i]
+		n, err := strconv.ParseUint(p, 10, 64)
+		if err != nil || i > 0 && n > 59 || n > uint64((math.MaxInt64-d)/unit) {
 			return 0, bad
 		}
-		d = d*60 + time.Duration(n)
+		d += time.Duration(n) * unit
 	}
-	if len(parts) == 2 {
-		return d * time.Minute, nil
-	}
-	return d * time.Second, nil
+	return d, nil
 }

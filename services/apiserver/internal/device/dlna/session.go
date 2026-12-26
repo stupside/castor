@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -52,7 +53,10 @@ func (s *session) name() string {
 	return cmp.Or(friendly, location, "DLNA device")
 }
 
-var _ device.Device = (*session)(nil)
+var (
+	_ device.Device = (*session)(nil)
+	_ device.Seeker = (*session)(nil)
+)
 
 const (
 	transportLockedAttempts = 5
@@ -142,8 +146,20 @@ func shownCaption(captions []*mediav1.DeviceCommand_Caption) *mediav1.DeviceComm
 }
 
 func (s *session) Pause(ctx context.Context) error {
-	if err := s.action(ctx, "Pause", &struct{ InstanceID string }{"0"}); err != nil {
+	err := s.action(ctx, "Pause", &struct{ InstanceID string }{"0"})
+	if upnpError(err, invalidAction, optionalActionNotImplemented) {
+		err = fmt.Errorf("%w: %w", device.ErrUnsupported, err)
+	}
+	if err != nil {
 		return fmt.Errorf("pausing playback: %w", err)
+	}
+	return nil
+}
+
+// Seek moves the renderer within the stream it plays, counted from that stream's own start.
+func (s *session) Seek(ctx context.Context, at time.Duration) error {
+	if err := s.action(ctx, "Seek", &struct{ InstanceID, Unit, Target string }{"0", "REL_TIME", clock(at.Truncate(time.Second))}); err != nil {
+		return fmt.Errorf("seeking playback: %w", err)
 	}
 	return nil
 }
@@ -176,19 +192,27 @@ func retryTransportLocked(ctx context.Context, do func() error) error {
 
 // AVTransport error codes.
 const (
-	transitionUnavailable = 701
-	transportLocked       = 705
+	invalidAction                = 401
+	optionalActionNotImplemented = 602
+	transitionUnavailable        = 701
+	transportLocked              = 705
 )
 
-func upnpError(err error, code int) bool {
+// upnpError is whether the device refused an action with one of codes.
+func upnpError(err error, codes ...int) bool {
 	fault, ok := errors.AsType[*soap.SOAPFaultError](err)
-	return ok && fault.Detail.UPnPError.Errorcode == code
+	return ok && slices.Contains(codes, fault.Detail.UPnPError.Errorcode)
 }
 
 // action performs a SOAP action namespaced to the service version the device published.
 func (s *session) action(ctx context.Context, name string, request any) error {
 	ctx, cancel := context.WithTimeout(ctx, actionTimeout)
 	defer cancel()
+	return s.perform(ctx, name, request)
+}
+
+// perform sends one action for as long as ctx allows.
+func (s *session) perform(ctx context.Context, name string, request any) error {
 	err := s.transport.SOAPClient.PerformActionCtx(
 		ctx, s.transport.Service.ServiceType, name, request, nil)
 	// goupnp formats HTTP errors with %v, so preserve the context cause structurally.
@@ -297,18 +321,16 @@ func (s *session) Stop(ctx context.Context) error {
 // stop ends whatever the renderer plays.
 func (s *session) stop(ctx context.Context) error {
 	err := s.action(ctx, "Stop", &struct{ InstanceID string }{"0"})
-	// A renderer may refuse Stop while it holds nothing, which is stopped already.
-	if upnpError(err, transitionUnavailable) {
-		ctx, cancel := context.WithTimeout(ctx, actionTimeout)
-		defer cancel()
-		if info, _ := s.transportInfo(ctx); info.CurrentTransportState.idle() {
-			return nil
-		}
+	if err == nil {
+		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("stopping playback: %w", err)
+	// A renderer may refuse Stop while it holds nothing, whichever error it gives, and may obey one it answers badly.
+	asking, cancel := context.WithTimeout(ctx, actionTimeout)
+	defer cancel()
+	if info, _ := s.transportInfo(asking); info.CurrentTransportState.idle() {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("stopping playback: %w", err)
 }
 
 func (s *session) Close() error {

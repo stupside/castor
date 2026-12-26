@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stupside/castor/internal/telemetry"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -32,9 +33,10 @@ func (s *Stream) handleStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A client is counted from its request, so a seek that takes a while does not leave the stream looking abandoned.
-	reachedEOF, gen := false, -1
+	var fetch health.Fetch
+	var reachedEOF bool
 	left := s.audience.joined()
-	defer func() { left(gen, reachedEOF) }()
+	defer func() { left(fetch, reachedEOF) }()
 
 	var sv served
 	if asked := r.Header.Get(timeSeekHeader); asked != "" {
@@ -49,7 +51,7 @@ func (s *Stream) handleStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	tail, err := s.tailAt(ctx, sv.start)
+	tail, err := s.tailFor(ctx, sv)
 	if err != nil {
 		if errors.Is(err, storage.ErrSpoolExpired) {
 			http.Error(w, err.Error(), http.StatusGone)
@@ -59,13 +61,15 @@ func (s *Stream) handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tail.Close()
-	gen = tail.run.gen
+	// What the device took is counted in bytes of the buffer, wherever in it the run begins.
+	fetch = tail.run.fetch
+	sv.start = tail.pos - int64(len(tail.prefix))
 
 	if err := s.respond(w, sv); err != nil {
 		disconnected(ctx, r, err, sv.start)
 		return
 	}
-	reachedEOF = s.send(ctx, w, r, sv, tail, gen)
+	reachedEOF = s.send(ctx, w, r, sv, tail, fetch)
 }
 
 func (s *Stream) writeHeaders(w http.ResponseWriter, r *http.Request) {
@@ -81,6 +85,9 @@ func (s *Stream) writeHeaders(w http.ResponseWriter, r *http.Request) {
 	}
 	for k, v := range s.o.Headers {
 		w.Header().Set(k, v)
+	}
+	if s.seek != nil {
+		s.describeSeeks(w, r)
 	}
 }
 
@@ -127,14 +134,14 @@ func (s *Stream) respond(w http.ResponseWriter, sv served) error {
 	return http.NewResponseController(w).Flush()
 }
 
-// send credits the audience only while gen is the current run.
+// send credits the audience only for the current fetch.
 func (s *Stream) send(
 	ctx context.Context,
 	w http.ResponseWriter,
 	r *http.Request,
 	sv served,
 	tail io.Reader,
-	gen int,
+	fetch health.Fetch,
 ) (reachedEOF bool) {
 	// remaining is how many bytes this response still owes, and -1 when it owes the rest of the stream.
 	remaining := int64(-1)
@@ -170,7 +177,7 @@ func (s *Stream) send(
 				remaining -= int64(n)
 			}
 			// A resumed connection is credited with the prefix it already had.
-			s.audience.record(gen, sv.start+sent, time.Now())
+			s.audience.record(fetch, sv.start+sent, time.Now())
 		}
 		if remaining == 0 {
 			// The stretch asked for is delivered.

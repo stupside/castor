@@ -24,7 +24,7 @@ func TestConfiguredToolPaths(t *testing.T) {
 	want := FFmpegConfig{Path: "/opt/castor/ffmpeg", ProbePath: "/opt/castor/ffprobe", SoftwarePreset: software.Veryfast}
 	t.Setenv("CASTOR_SERVERS__MEDIA__FFMPEG__PATH", want.Path)
 	t.Setenv("CASTOR_SERVERS__MEDIA__FFMPEG__PROBE_PATH", want.ProbePath)
-	cmd := &cli.Command{Flags: []cli.Flag{settings.Flag}}
+	cmd := &cli.Command{Flags: []cli.Flag{settings.Flag()}}
 	cmd.Action = func(_ context.Context, cmd *cli.Command) error {
 		got, err := settings.Load(cmd, defaults())
 		if err != nil {
@@ -52,7 +52,7 @@ func TestTheHostDeclaresItsHardwareEncodersByName(t *testing.T) {
 		{"h264_bogus", nil, true},
 	} {
 		t.Setenv("CASTOR_SERVERS__MEDIA__FFMPEG__HARDWARE_ENCODERS", tt.declared)
-		cmd := &cli.Command{Flags: []cli.Flag{settings.Flag}}
+		cmd := &cli.Command{Flags: []cli.Flag{settings.Flag()}}
 		cmd.Action = func(_ context.Context, cmd *cli.Command) error {
 			got, err := settings.Load(cmd, defaults())
 			if tt.refused {
@@ -92,7 +92,7 @@ func TestTheHostPicksItsSoftwarePresetFromAFixedList(t *testing.T) {
 		{"placebo", "", true},
 	} {
 		t.Setenv("CASTOR_SERVERS__MEDIA__FFMPEG__SOFTWARE_PRESET", tt.preset)
-		cmd := &cli.Command{Flags: []cli.Flag{settings.Flag}}
+		cmd := &cli.Command{Flags: []cli.Flag{settings.Flag()}}
 		cmd.Action = func(_ context.Context, cmd *cli.Command) error {
 			got, err := settings.Load(cmd, defaults())
 			if tt.refused {
@@ -121,7 +121,7 @@ func TestAConfigFileDeclaresHardwareEncodersAsAList(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := &cli.Command{
-		Name: "castor", Flags: []cli.Flag{settings.Flag},
+		Name: "castor", Flags: []cli.Flag{settings.Flag()},
 		Action: func(_ context.Context, cmd *cli.Command) error {
 			got, err := settings.Load(cmd, defaults())
 			if err != nil {
@@ -147,7 +147,7 @@ func TestWhisperConfigBelongsToMediaServer(t *testing.T) {
 		t.Helper()
 		var got *Config
 		command := &cli.Command{
-			Name: "castor", Flags: []cli.Flag{settings.Flag},
+			Name: "castor", Flags: []cli.Flag{settings.Flag()},
 			Action: func(_ context.Context, cmd *cli.Command) (err error) {
 				got, err = settings.Load(cmd, defaults())
 				return err

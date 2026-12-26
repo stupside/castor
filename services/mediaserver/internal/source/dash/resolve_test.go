@@ -218,3 +218,28 @@ func TestCalendarUnitsWrittenAsZerosStillReadAsADuration(t *testing.T) {
 		t.Errorf("P1M = %v, want nothing: a month has no fixed length", got)
 	}
 }
+
+func TestAPresentationOfWholeFilesIsReadFromTheFilesThemselves(t *testing.T) {
+	const body = `<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2H"><Period>
+  <AdaptationSet contentType="video" mimeType="video/mp4">
+    <Representation id="v" codecs="avc1.640028" bandwidth="4000000" height="1080"><BaseURL>film/1080.mp4</BaseURL></Representation>
+  </AdaptationSet>
+  <AdaptationSet contentType="audio" mimeType="audio/webm">
+    <Representation id="a" codecs="opus" bandwidth="128000"><BaseURL>https://sound.example/en.webm</BaseURL></Representation>
+  </AdaptationSet>
+</Period></MPD>`
+	resolved := resolveWith(t, body, source.Rendition{}, 1080)
+	want := map[media.InputID][2]string{
+		media.PrimaryInputID: {"https://origin.example/film/1080.mp4", media.MP4},
+		media.AudioInputID:   {"https://sound.example/en.webm", media.WebM},
+	}
+	for id, file := range want {
+		in := sourcetest.RequireInput(t, resolved.Program, id)
+		if got := [2]string{in.URL.String(), in.ContentType}; got != file || in.Representation != "" || in.Fetching().Segmented {
+			t.Errorf("%s input = %v representation %q segmented %v, want the file %v read whole", id, got, in.Representation, in.Fetching().Segmented, file)
+		}
+	}
+	if resolved.Rendition.Representation != "v" {
+		t.Errorf("chosen %q, want the rung still named for a later resolve", resolved.Rendition.Representation)
+	}
+}

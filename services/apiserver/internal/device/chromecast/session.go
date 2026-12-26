@@ -29,27 +29,32 @@ var _ device.Device = (*session)(nil)
 // Play returns the receiver's own verdict on the LOAD, so a refused URL fails the hand-off; a dropped connection is gone.
 func (s *session) Play(ctx context.Context, playback device.Playback) error {
 	if err := s.play(ctx, playback); err != nil {
-		select {
-		case <-s.ch.gone:
-			return &device.Gone{Device: s.name, Observed: "the Cast connection closed before the media loaded", Err: err}
-		default:
-			return err
-		}
+		return s.goneOr(err, "the Cast connection closed before the media loaded")
 	}
 	return nil
 }
 
+// goneOr is err, or the device gone as observed once the connection it came from is closed.
+func (s *session) goneOr(err error, observed string) error {
+	select {
+	case <-s.ch.gone:
+		return &device.Gone{Device: s.name, Observed: observed, Err: err}
+	default:
+		return err
+	}
+}
+
 func (s *session) play(ctx context.Context, playback device.Playback) error {
 	stream, info := playback.URL.String(), playback.Info
-	transport, err := s.mediaReceiver(ctx)
+	receiver, err := s.mediaReceiver(ctx)
 	if err != nil {
 		return fmt.Errorf("starting the chromecast's media receiver: %w", err)
 	}
-	if err := s.ch.send(ctx, transport, nsConnection, &castmedia.PayloadHeader{Type: msgConnect}); err != nil {
+	if err := s.ch.send(ctx, receiver.TransportId, nsConnection, &castmedia.PayloadHeader{Type: msgConnect}); err != nil {
 		return fmt.Errorf("starting chromecast playback: %w", err)
 	}
 	// Each Play is awaited to its own end, so a retry after a refused one starts clean on the same connection.
-	mine := newPlayback(ctx, stream, transport, playback.Play.GetPlaylist().GetEmbeddedCaptions() != nil)
+	mine := newPlayback(ctx, stream, receiver, playback.Play.GetPlaylist().GetEmbeddedCaptions() != nil)
 	s.follow(mine)
 	load := &loadCommand{
 		Type: msgLoad, Autoplay: true,
@@ -68,8 +73,9 @@ func (s *session) play(ctx context.Context, playback device.Playback) error {
 		// The receiver's HLS player takes segments for MPEG-TS unless told otherwise.
 		load.Media.HLSSegmentFormat, load.Media.HLSVideoSegmentFormat = "fmp4", "fmp4"
 	}
-	reply, err := s.ch.request(ctx, transport, nsMedia, load)
-	if err == nil {
+	reply, sent, err := s.ch.request(ctx, receiver.TransportId, nsMedia, load)
+	answered := err == nil
+	if answered {
 		err = loadVerdict(reply, stream)
 	}
 	if err != nil {
@@ -77,8 +83,11 @@ func (s *session) play(ctx context.Context, playback device.Playback) error {
 		// A Play begun since owns the watch now; this one's failure is not its to clear or name.
 		if s.watch == mine {
 			err = mine.named(err)
-			mine.abandon()
-			s.watch = nil
+			// Only a LOAD sent without an answer may still start playing.
+			if !sent || answered {
+				mine.abandon()
+				s.watch = nil
+			}
 		}
 		s.watchMu.Unlock()
 		return fmt.Errorf("starting chromecast playback: %w", err)
@@ -102,6 +111,12 @@ type mediaItem struct {
 
 // trackText is the type of a track that carries captions.
 const trackText = "TEXT"
+
+// stopReceiver closes the media receiver running as a session, with whatever it loads.
+type stopReceiver struct {
+	castmedia.PayloadHeader
+	SessionID string `json:"sessionId"`
+}
 
 // editTracksInfo changes which text track a receiver shows.
 type editTracksInfo struct {
@@ -162,8 +177,33 @@ func (s *session) Pause(ctx context.Context) error { return s.transportCommand(c
 
 func (s *session) Resume(ctx context.Context) error { return s.transportCommand(ctx, msgPlay) }
 
-// Stop ends the media session the last Play opened, if the receiver reported one.
-func (s *session) Stop(ctx context.Context) error { return s.transportCommand(ctx, msgStop) }
+// Stop ends what the last Play loaded: its media session, or the media receiver while it has reported none.
+func (s *session) Stop(ctx context.Context) error {
+	s.watchMu.Lock()
+	p := s.watch
+	if p == nil || p.life.Over() {
+		s.watchMu.Unlock()
+		return nil
+	}
+	mediaSession := p.mediaSession
+	s.watchMu.Unlock()
+	var err error
+	if mediaSession != 0 {
+		_, _, err = s.mediaRequest(ctx, msgStop)
+	} else {
+		_, err = s.receiverStatus(ctx, &stopReceiver{Type: msgStop, SessionID: p.receiver.SessionId})
+	}
+	if err == nil {
+		return nil
+	}
+	s.watchMu.Lock()
+	ended := p.life.Over()
+	s.watchMu.Unlock()
+	if ended {
+		return nil
+	}
+	return s.goneOr(fmt.Errorf("%s: %w", msgStop, err), "the Cast connection closed before the media stopped")
+}
 
 func (s *session) transportCommand(ctx context.Context, msg string) error {
 	if _, _, err := s.mediaRequest(ctx, msg); err != nil {
@@ -207,13 +247,13 @@ func (s *session) mediaRequest(ctx context.Context, msg string) (int, []byte, er
 	var mediaSession int
 	s.watchMu.Lock()
 	if s.watch != nil {
-		transport, mediaSession = s.watch.transport, s.watch.mediaSession
+		transport, mediaSession = s.watch.receiver.TransportId, s.watch.mediaSession
 	}
 	s.watchMu.Unlock()
 	if mediaSession == 0 {
 		return 0, nil, errNoMediaSession
 	}
-	reply, err := s.ch.request(ctx, transport, nsMedia, &castmedia.MediaHeader{Type: msg, MediaSessionId: mediaSession})
+	reply, _, err := s.ch.request(ctx, transport, nsMedia, &castmedia.MediaHeader{Type: msg, MediaSessionId: mediaSession})
 	if err != nil {
 		return 0, nil, err
 	}
@@ -224,7 +264,7 @@ func (s *session) mediaRequest(ctx context.Context, msg string) (int, []byte, er
 	return mediaSession, reply, nil
 }
 
-// loadVerdict accepts the requested stream only when the receiver's answer does not identify a different one.
+// loadVerdict accepts a LOAD only when the receiver's answer names the stream it asked for.
 func loadVerdict(reply []byte, contentID string) error {
 	var response castmedia.MediaStatusResponse
 	if err := json.Unmarshal(reply, &response); err != nil {
@@ -236,47 +276,40 @@ func loadVerdict(reply []byte, contentID string) error {
 	if len(response.Status) == 0 {
 		return errors.New("chromecast answered LOAD without a media status")
 	}
-	var matched bool
-	var other string
 	for _, status := range response.Status {
-		got := status.Media.ContentId
-		if got != "" && got != contentID {
-			other = got
+		if !isStatusOf(status, contentID) {
 			continue
 		}
-		matched = matched || got == contentID
 		if status.PlayerState == stateIdle && status.IdleReason == idleError {
 			return errors.New("chromecast refused the media: the receiver went idle with an error")
 		}
+		return nil
 	}
-	if !matched && other != "" {
-		return fmt.Errorf("chromecast answered LOAD with a different stream %q", other)
-	}
-	return nil
+	return fmt.Errorf("chromecast answered LOAD with a different stream %q", response.Status[0].Media.ContentId)
 }
 
-// mediaReceiver returns the Default Media Receiver's transport, launching it unless it already runs.
-func (s *session) mediaReceiver(ctx context.Context) (string, error) {
+// mediaReceiver returns the Default Media Receiver, launching it unless it already runs.
+func (s *session) mediaReceiver(ctx context.Context) (castmedia.Application, error) {
 	status, err := s.receiverStatus(ctx, &castmedia.PayloadHeader{Type: msgGetStatus})
 	if err != nil {
-		return "", err
+		return castmedia.Application{}, err
 	}
-	if transport, ok := defaultMediaTransport(status); ok {
-		return transport, nil
+	if app, ok := defaultMediaApplication(status); ok {
+		return app, nil
 	}
 	status, err = s.receiverStatus(ctx, &castmedia.LaunchRequest{Type: "LAUNCH", AppId: defaultMediaReceiver})
 	if err != nil {
-		return "", err
+		return castmedia.Application{}, err
 	}
-	if transport, ok := defaultMediaTransport(status); ok {
-		return transport, nil
+	if app, ok := defaultMediaApplication(status); ok {
+		return app, nil
 	}
-	return "", errors.New("the chromecast answered the launch without the Default Media Receiver running")
+	return castmedia.Application{}, errors.New("the chromecast answered the launch without the Default Media Receiver running")
 }
 
 func (s *session) receiverStatus(ctx context.Context, payload castmedia.Payload) (castmedia.ReceiverStatusResponse, error) {
 	var status castmedia.ReceiverStatusResponse
-	reply, err := s.ch.request(ctx, receiverID, nsReceiver, payload)
+	reply, _, err := s.ch.request(ctx, receiverID, nsReceiver, payload)
 	if err != nil {
 		return status, err
 	}
@@ -289,21 +322,22 @@ func (s *session) receiverStatus(ctx context.Context, payload castmedia.Payload)
 	return status, nil
 }
 
-func defaultMediaTransport(status castmedia.ReceiverStatusResponse) (string, bool) {
+func defaultMediaApplication(status castmedia.ReceiverStatusResponse) (castmedia.Application, bool) {
 	for _, app := range status.Status.Applications {
 		if app.AppId == defaultMediaReceiver && app.TransportId != "" {
-			return app.TransportId, true
+			return app, true
 		}
 	}
-	return "", false
+	return castmedia.Application{}, false
 }
 
 func (s *session) Close() error {
-	err := s.ch.Close()
+	// A socket whose close failed is closed all the same.
+	_ = s.ch.Close()
 	s.watchMu.Lock()
 	s.watch.abandon()
 	s.watchMu.Unlock()
-	return err
+	return nil
 }
 
 func (s *session) Capabilities() *mediav1.Capabilities {

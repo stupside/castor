@@ -86,12 +86,12 @@ func (r *joiner) drop(pkt []byte) bool {
 		case 0:
 			r.pmt = programMapPID(pkt)
 		case r.pmt:
-			if sound := streamPID(pkt, soundStreams); sound != r.sound {
+			if sound := streamPID(pkt, isSound); sound != r.sound {
 				r.sound, r.dropping = sound, false
 			}
 		case r.sound:
 			pts, ok := presentation(pkt)
-			r.dropping = ok && r.overlap.known && !after(pts, r.overlap.pts)
+			r.dropping = ok && r.overlap.known && nearest(pts, r.overlap.pts) <= r.overlap.pts
 			if ok && !r.dropping {
 				r.overlap.known = false
 				r.last = audioTime{pts: pts, known: true}
@@ -99,11 +99,4 @@ func (r *joiner) drop(pkt []byte) bool {
 		}
 	}
 	return pid == r.sound && r.dropping
-}
-
-// PTS wraps after 33 bits at 90 kHz. Compare adjacent timestamps across rollover.
-func after(pts, previous time.Duration) bool {
-	const wrap = (1 << 33) * time.Second / 90000
-	delta := pts - previous
-	return delta > 0 && delta < wrap/2 || delta < -wrap/2
 }

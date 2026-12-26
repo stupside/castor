@@ -3,12 +3,15 @@ package chromecast
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/grandcat/zeroconf"
@@ -24,22 +27,40 @@ const (
 	browseRound = 1500 * time.Millisecond
 )
 
+// discoverOnEach discovers on every interface together, so one that cannot ask loses only its own receivers.
+func discoverOnEach(ctx context.Context, interfaces []lan.Interface, discoverOn func(context.Context, lan.Interface) ([]device.Info, error)) ([]device.Info, error) {
+	found := make([][]device.Info, len(interfaces))
+	failures := make([]error, len(interfaces))
+	var wg sync.WaitGroup
+	for i, iface := range interfaces {
+		wg.Go(func() {
+			found[i], failures[i] = discoverOn(ctx, iface)
+			if failures[i] != nil {
+				slog.DebugContext(ctx, "chromecast discovery", "interface", iface.Name, "error", failures[i])
+			}
+		})
+	}
+	wg.Wait()
+	devices := slices.Concat(found...)
+	if len(devices) == 0 && len(interfaces) > 0 && !slices.Contains(failures, nil) {
+		return nil, fmt.Errorf("browsing on every interface failed: %w", errors.Join(failures...))
+	}
+	return devices, nil
+}
+
 // discoverOn finds the receivers announced on one interface, over the IP families it holds.
-func discoverOn(ctx context.Context, iface lan.Interface) []device.Info {
+func discoverOn(ctx context.Context, iface lan.Interface) ([]device.Info, error) {
 	traffic := trafficOf(iface.Addresses)
 	heard, err := browseInRounds(ctx, func(round context.Context) (<-chan *zeroconf.ServiceEntry, error) {
 		return browse(round, iface.Interface, traffic)
 	})
-	if err != nil {
-		slog.DebugContext(ctx, "chromecast discovery", "interface", iface.Name, "error", err)
-	}
 	var devices []device.Info
 	for _, entry := range heard {
 		if info, ok := infoOnInterface(entry, iface); ok {
 			devices = append(devices, info)
 		}
 	}
-	return devices
+	return devices, err
 }
 
 // trafficOf is the IP families a resolver listens on for an interface: those it has an address in, as joining one it lacks fails.

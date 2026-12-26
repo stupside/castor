@@ -29,6 +29,7 @@ func serve(feeds ...*feed) (*server, error) {
 	// FFmpeg fetches these inputs by URL; only its publication names the route.
 	prefix := "/" + rand.Text()
 	mux := http.NewServeMux()
+	ctx, cancel := context.WithCancel(feeds[0].life)
 	var live []*feed
 	for _, f := range feeds {
 		if !f.ledger.Closed() && f.current.body != nil {
@@ -36,7 +37,7 @@ func serve(feeds ...*feed) (*server, error) {
 		}
 	}
 	if len(live) > 1 {
-		group := &publicationGroup{tracks: live, pending: make(map[*feed]bool)}
+		group := &publicationGroup{life: ctx, tracks: live, pending: make(map[*feed]bool)}
 		for _, f := range live {
 			f.group = group
 		}
@@ -48,7 +49,6 @@ func serve(feeds ...*feed) (*server, error) {
 		mux.HandleFunc(base+"/init/{id}", feed.init)
 		mux.HandleFunc(base+"/key/{id}", feed.key)
 	}
-	ctx, cancel := context.WithCancel(feeds[0].life)
 	s := &server{
 		cancel: cancel,
 		base:   &url.URL{Scheme: "http", Host: ln.Addr().String(), Path: prefix},

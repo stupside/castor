@@ -18,7 +18,8 @@ type cast struct {
 	source    *castorv1.Source
 	mediaInfo *castorv1.MediaInfo
 	start     time.Duration
-	started   time.Time
+	// order rises with every cast accepted; the latest to want a device keeps it.
+	order int64
 	// stop ends the cast; its cause is why, errStopped when asked.
 	stop context.CancelCauseFunc
 	now  *latest.Value[view]
@@ -36,7 +37,7 @@ func newCast(id string, device *castorv1.Device, req *castorv1.CastRequest, stop
 	return &cast{
 		id: id, device: device,
 		source: proto.CloneOf(req.GetSource()), mediaInfo: proto.CloneOf(req.GetMediaInfo()), start: req.GetStart().AsDuration(),
-		started: time.Now(), stop: stop,
+		stop: stop,
 		now:  latest.New(view{status: &castorv1.CastStatus{State: &castorv1.CastStatus_Connecting{Connecting: &emptypb.Empty{}}}}),
 		done: make(chan struct{}),
 	}

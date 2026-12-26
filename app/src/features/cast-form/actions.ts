@@ -7,13 +7,11 @@ import { fromForm } from "@/lib/form";
 import { casts } from "@/lib/server";
 import { valid } from "@/lib/valid";
 
-// values refill the form after a refusal, which resets it.
-type FormState = { error?: string; values?: Record<string, string> };
-
+// It answers why the cast was refused; a cast that starts opens its page.
 export async function submitAction(
-  _: FormState,
+  _: string | undefined,
   f: FormData,
-): Promise<FormState> {
+): Promise<string | undefined> {
   let castId: string;
   try {
     ({ castId } = valid(
@@ -21,10 +19,7 @@ export async function submitAction(
       await casts.cast(fromForm(CastRequestSchema, f)),
     ));
   } catch (e) {
-    return {
-      error: describe(e),
-      values: Object.fromEntries([...f].map(([k, v]) => [k, String(v)])),
-    };
+    return describe(e);
   }
   redirect(`/casts/${encodeURIComponent(castId)}`);
 }

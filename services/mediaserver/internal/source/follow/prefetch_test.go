@@ -71,13 +71,11 @@ func played(t *testing.T, f *feed, segments int) time.Duration {
 	t.Helper()
 	began := time.Now()
 	for i := range segments {
-		f.mu.Lock()
-		s, ok := f.ledger.Entry(int64(i))
-		f.mu.Unlock()
+		s, ok := f.listed(int64(i))
 		if !ok {
 			t.Fatalf("segment %d is not listed", i)
 		}
-		b, err := f.fetched(t.Context(), int64(i), s)
+		b, err := f.prefetch.fetched(t.Context(), int64(i), s)
 		if err != nil || string(b) != s.URI {
 			t.Fatalf("segment %d = %q, %v; want its bytes", i, b, err)
 		}
@@ -136,6 +134,73 @@ func TestReadingAheadStopsAtTheWindow(t *testing.T) {
 	})
 }
 
+func TestReadingAheadIsBoundedWhereNoDurationIsDeclared(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := origin(400, 100*time.Millisecond)
+		for i := range o.window.Segments {
+			o.window.Segments[i].Duration = 0
+		}
+		f := testFeed(t.Context(), "primary", o, nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		played(t, f, 1)
+		f.prefetch.work.Wait()
+		if read := len(o.asked); read != 1+farthest {
+			t.Errorf("read %d of 400 segments for a reader at the first, want it and the %d after", read, farthest)
+		}
+	})
+}
+
+func TestAbandonedRequestsDoNotKeepPastSegments(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := testFeed(t.Context(), "primary", origin(40, time.Second), nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		for _, sequence := range []int64{0, 15, 30} {
+			s, _ := f.listed(sequence)
+			ctx, cancel := context.WithCancel(t.Context())
+			time.AfterFunc(time.Millisecond, cancel)
+			if _, err := f.prefetch.fetched(ctx, sequence, s); !errors.Is(err, context.Canceled) {
+				t.Fatalf("fetch %d = %v, want cancellation", sequence, err)
+			}
+			f.prefetch.work.Wait()
+		}
+		for held := range f.prefetch.slots {
+			if held < 29 {
+				t.Fatalf("still holding segment %d after the reader moved to 30", held)
+			}
+		}
+	})
+}
+
+func TestReadingAheadStopsOnceEnoughBytesAreHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		o := origin(8, time.Second)
+		f := testFeed(t.Context(), "primary", o, nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		f.prefetch.read = func(ctx context.Context, s timeline.Segment) ([]byte, error) {
+			body, err := o.Read(ctx, s.URI, s.Range)
+			if err == nil {
+				err = body.Close()
+			}
+			return make([]byte, heldLimit/parallel), err
+		}
+		first, _ := f.listed(0)
+		if _, err := f.prefetch.fetched(t.Context(), 0, first); err != nil {
+			t.Fatal(err)
+		}
+		f.prefetch.work.Wait()
+		// Reads already under way when the limit is reached still finish.
+		if read := len(o.asked); read >= 8 {
+			t.Errorf("read all %d segments, want reading ahead to stop at %d bytes held", read, heldLimit)
+		}
+	})
+}
+
 // flaky fails the first read of each uri it is told to, then serves it.
 type flaky struct {
 	*throttled
@@ -161,11 +226,11 @@ func TestASegmentThatFailedAheadOfTheReaderIsReadAgainWhenAskedFor(t *testing.T)
 			t.Fatal(err)
 		}
 		s, _ := f.ledger.Entry(1)
-		f.mu.Lock()
-		f.slots[1] = &slot{done: make(chan struct{}), err: errors.New("stale failure")}
-		close(f.slots[1].done)
-		f.mu.Unlock()
-		b, err := f.fetched(t.Context(), 1, s)
+		f.prefetch.mu.Lock()
+		f.prefetch.slots[1] = &slot{done: make(chan struct{}), err: errors.New("stale failure")}
+		close(f.prefetch.slots[1].done)
+		f.prefetch.mu.Unlock()
+		b, err := f.prefetch.fetched(t.Context(), 1, s)
 		if err != nil || string(b) != uri {
 			t.Errorf("segment 1 = %q, %v; want it read again, not the earlier failure replayed", b, err)
 		}
@@ -200,6 +265,29 @@ func TestAnOriginThatGoesQuietMidReadIsGivenUpOn(t *testing.T) {
 	})
 }
 
+func TestASegmentTooLargeToRelayIsAskedForOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := testFeed(t.Context(), "primary", origin(1, 0), nil)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		asked := 0
+		f.prefetch.read = func(context.Context, timeline.Segment) ([]byte, error) {
+			asked++
+			return nil, fmt.Errorf("%w: a film", errTooLarge)
+		}
+		s, _ := f.listed(0)
+		for range 2 {
+			if _, err := f.prefetch.fetched(t.Context(), 0, s); !errors.Is(err, errTooLarge) {
+				t.Errorf("fetched = %v, want the size refused", err)
+			}
+		}
+		if asked != 1 {
+			t.Errorf("asked the origin %d times for a segment too large to relay, want once", asked)
+		}
+	})
+}
+
 func TestAResourceLargerThanItsLimitIsRefused(t *testing.T) {
 	body := strings.Repeat("x", 100)
 	f := testFeed(t.Context(), "primary", readerSource{strings.NewReader(body)}, nil)
@@ -228,7 +316,7 @@ func TestWinningHedgeJoinsTheCancelledOriginRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := origin(1, time.Second, "https://origin.example/0.ts")
 		f := testFeed(t.Context(), "primary", o, nil)
-		if _, err := f.hedged(t.Context(), o.window.Segments[0]); err != nil {
+		if _, err := f.prefetch.hedged(t.Context(), o.window.Segments[0]); err != nil {
 			t.Fatal(err)
 		}
 		o.mu.Lock()

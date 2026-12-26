@@ -1,49 +1,35 @@
 package health
 
 import (
-	"context"
 	"testing"
 	"time"
 )
 
-type scriptedHead struct {
-	at      time.Duration
-	playing bool
-	held    bool
-}
-
-func (s *scriptedHead) Position(context.Context) (time.Duration, bool, bool) {
-	return s.at, s.held, s.playing
-}
-
 func TestPlayTrailMeasuresPaceFromThePlayhead(t *testing.T) {
-	head := &scriptedHead{playing: true}
-	trail := newPlayTrail(head)
-	now := time.Now()
-	var pace float64
-	var known bool
-	for i := 0; i <= 6; i++ {
-		head.at = time.Duration(i) * HeadEvery / 2
-		pace, known = trail.measure(t.Context(), now.Add(time.Duration(i)*HeadEvery), false)
+	const every = 5 * time.Second
+	trail := newPlayTrail()
+	start := time.Now()
+	for i := range time.Duration(7) {
+		trail.add(i*every/2, start.Add(i*every))
 	}
-	if !known || pace < 0.49 || pace > 0.51 {
+	if pace, known := trail.rate(start.Add(6 * every)); !known || pace < 0.49 || pace > 0.51 {
 		t.Fatalf("pace = %v, %v; want a device playing half real time", pace, known)
 	}
-}
-
-func TestPlayTrailForgetsWhenHeldOrSilent(t *testing.T) {
-	head := &scriptedHead{playing: true}
-	trail := newPlayTrail(head)
-	now := time.Now()
-	for i := 0; i <= 6; i++ {
-		head.at = time.Duration(i) * HeadEvery
-		trail.measure(t.Context(), now.Add(time.Duration(i)*HeadEvery), false)
-	}
-	head.playing = false
-	if _, known := trail.measure(t.Context(), now.Add(6*HeadEvery+paceSpan), false); known {
+	if _, known := trail.rate(start.Add(6*every + paceSpan)); known {
 		t.Error("a pace older than the span still stands")
 	}
-	if _, known := trail.measure(t.Context(), now.Add(7*HeadEvery), true); known {
-		t.Error("a held device has a pace")
+}
+
+func TestAHoldCountsEveryTimeItWasOn(t *testing.T) {
+	var h Hold
+	start := time.Now()
+	h.Set(false, start)
+	h.Set(true, start)
+	// Set again as it is, it goes on.
+	h.Set(true, start.Add(time.Second))
+	h.Set(false, start.Add(3*time.Second))
+	h.Set(true, start.Add(10*time.Second))
+	if got := h.For(start.Add(12 * time.Second)); !h.On() || got != 5*time.Second {
+		t.Errorf("held %v (on %t), want 3s then 2s so far", got, h.On())
 	}
 }

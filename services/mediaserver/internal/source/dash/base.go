@@ -20,12 +20,16 @@ func (a addressed) segmentBase() *mpd.SegmentBaseType {
 	}, a.rep.SegmentBase, a.set.SegmentBase, a.period.SegmentBase)
 }
 
+func (a addressed) webm() bool {
+	return strings.Contains(strings.ToLower(cmp.Or(a.rep.MimeType, a.set.MimeType)), "webm")
+}
+
 func (a addressed) indexed(b *mpd.SegmentBaseType, fetch indexer) ([]timeline.Segment, error) {
 	at := byteRange(b.IndexRange)
 	if at.Length == 0 {
 		return nil, fmt.Errorf("representation %q states no index range", a.rep.Id)
 	}
-	webm := strings.Contains(strings.ToLower(cmp.Or(a.rep.MimeType, a.set.MimeType)), "webm")
+	webm := a.webm()
 	init, err := a.initialization(b.Initialization)
 	switch {
 	case err != nil:

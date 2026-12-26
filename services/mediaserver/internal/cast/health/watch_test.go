@@ -167,11 +167,16 @@ type heldDevice struct {
 	refuse   error
 	// refuseResume fails every Resume.
 	refuseResume error
+	held         Hold
 }
 
-func (*heldDevice) Began() time.Duration { return 0 }
+func (d *heldDevice) Playback() Playback {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return Playback{Stopped: d.held, Castor: d.held}
+}
 
-func (d *heldDevice) Handed() (int64, time.Time) { return 1 << 20, time.Now() }
+func (d *heldDevice) Transfer() Transfer { return Transfer{Bytes: 1 << 20, Last: time.Now()} }
 
 func (d *heldDevice) Pause(context.Context) error {
 	d.mu.Lock()
@@ -180,6 +185,7 @@ func (d *heldDevice) Pause(context.Context) error {
 		return d.refuse
 	}
 	d.holds = append(d.holds, time.Now())
+	d.held.Set(true, time.Now())
 	return nil
 }
 
@@ -190,6 +196,7 @@ func (d *heldDevice) Resume(context.Context) error {
 		return d.refuseResume
 	}
 	d.releases = append(d.releases, time.Now())
+	d.held.Set(false, time.Now())
 	return nil
 }
 
@@ -197,14 +204,15 @@ func (d *heldDevice) Resume(context.Context) error {
 type askingDevice struct {
 	*heldDevice
 	seekAt time.Time
-	to     time.Duration
+	fetch  Fetch
 }
 
-func (d *askingDevice) Began() time.Duration {
-	if time.Now().Before(d.seekAt) {
-		return 0
+func (d *askingDevice) Transfer() Transfer {
+	x := d.heldDevice.Transfer()
+	if !time.Now().Before(d.seekAt) {
+		x.Fetch = d.fetch
 	}
-	return d.to
+	return x
 }
 
 // The reading that finds the device asked for the stream from elsewhere sees a read that has made nothing yet, which is no reason to hold the device.
@@ -212,7 +220,7 @@ func TestADeviceThatSoughtIsNotHeldOnTheReadingThatFindsItsNewReadEmpty(t *testi
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		to := 29 * time.Minute
-		seek := &askingDevice{heldDevice: &heldDevice{}, seekAt: start.Add(30*time.Second + 50*time.Millisecond), to: to}
+		seek := &askingDevice{heldDevice: &heldDevice{}, seekAt: start.Add(30*time.Second + 50*time.Millisecond), fetch: Fetch{}.Restart(to)}
 		// The new read has made a second when the watch first sees it, and the rest of the minute 100ms later.
 		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
 			switch since := d - 30*time.Second - 50*time.Millisecond; {
@@ -394,24 +402,19 @@ func TestARefusedResumeIsWarnedOnce(t *testing.T) {
 
 	dev := &heldDevice{refuseResume: errors.New("UPnP 701")}
 	tr := Observe(Monitor{Subject: "the playing cast", Holdable: true})
-	if err := tr.Applied(t.Context(), Pause, nil); err != nil {
-		t.Fatal(err)
-	}
 	for range 3 {
-		if err := tr.Applied(t.Context(), Resume, dev.Resume(t.Context())); err != nil {
-			t.Fatal(err)
-		}
+		tr.Applied(t.Context(), Resume, dev.Resume(t.Context()))
 	}
 	if got := strings.Count(logs.String(), "would not resume"); got != 1 {
 		t.Errorf("warned %d times over 3 refused resumes, want once", got)
-	}
-	if tr.pausedAt.IsZero() {
-		t.Error("a refused resume released the hold anyway")
 	}
 }
 
 // watchFixture applies decisions to a fake device; production orchestration lives in execute.
 func watchFixture(ctx context.Context, m Monitor, devices ...*heldDevice) error {
+	if len(devices) > 0 {
+		m.Player = devices[0]
+	}
 	observer := Observe(m)
 	for {
 		decision, err := observer.Next(ctx)
@@ -424,69 +427,16 @@ func watchFixture(ctx context.Context, m Monitor, devices ...*heldDevice) error 
 		case Resume:
 			err = devices[0].Resume(ctx)
 		}
-		if err := observer.Applied(ctx, decision, err); err != nil {
-			return err
-		}
+		observer.Applied(ctx, decision, err)
 	}
-}
-
-func TestPlaybackControlRejectsOutOfOrderResults(t *testing.T) {
-	o := Observe(Monitor{Phase: Playing, Holdable: true})
-	if err := o.Applied(t.Context(), Resume, nil); err == nil {
-		t.Fatal("accepted a resume before a pause")
-	}
-	if err := o.Applied(t.Context(), Pause, nil); err != nil {
-		t.Fatal(err)
-	}
-	pausedAt := o.pausedAt
-	if err := o.Applied(t.Context(), Pause, nil); err == nil {
-		t.Fatal("accepted a second pause and reset its timing")
-	}
-	if o.pausedAt != pausedAt {
-		t.Fatal("invalid result changed the pause clock")
-	}
-}
-
-func TestResumeRetriesPreserveTheWholePause(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		o := Observe(Monitor{Phase: Playing, Holdable: true})
-		if err := o.Applied(t.Context(), Pause, nil); err != nil {
-			t.Fatal(err)
-		}
-		for range 3 {
-			time.Sleep(time.Second)
-			if err := o.Applied(t.Context(), Resume, errors.New("device busy")); err != nil {
-				t.Fatal(err)
-			}
-			h, err := o.read(t.Context())
-			if err != nil || !h.paused {
-				t.Fatalf("refused resume released playback: %+v, %v", h, err)
-			}
-		}
-		// A command outcome is still recorded if cancellation arrives before it is collected.
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		if err := o.Applied(ctx, Resume, nil); err != nil {
-			t.Fatal(err)
-		}
-		h, err := o.read(t.Context())
-		if err != nil || h.paused || h.held != 3*time.Second || h.played != 0 {
-			t.Fatalf("pause accounting after retries: %+v, %v", h, err)
-		}
-	})
 }
 
 func TestRefusedPauseDisablesFurtherHolds(t *testing.T) {
 	o := Observe(Monitor{Phase: Playing, Holdable: true})
-	if err := o.Applied(t.Context(), Pause, errors.New("unsupported")); err != nil {
-		t.Fatal(err)
-	}
+	o.Applied(t.Context(), Pause, errors.New("unsupported"))
 	h, err := o.read(t.Context())
 	if err != nil || h.paused || h.holdable {
 		t.Fatalf("refused pause: %+v, %v", h, err)
-	}
-	if err := o.Applied(t.Context(), Pause, nil); err == nil {
-		t.Fatal("accepted another pause after refusal")
 	}
 }
 
@@ -496,10 +446,8 @@ type takingDevice struct {
 	rate  float64
 }
 
-func (*takingDevice) Began() time.Duration { return 0 }
-
-func (d *takingDevice) Handed() (int64, time.Time) {
-	return int64(time.Since(d.start).Seconds() * d.rate), time.Now()
+func (d *takingDevice) Transfer() Transfer {
+	return Transfer{Bytes: int64(time.Since(d.start).Seconds() * d.rate), Last: time.Now()}
 }
 
 // burstingDevice fills its buffer in a burst, then takes what its link carries.
@@ -508,21 +456,19 @@ type burstingDevice struct {
 	burst, rate float64
 }
 
-func (*burstingDevice) Began() time.Duration { return 0 }
-
-func (d *burstingDevice) Handed() (int64, time.Time) {
+func (d *burstingDevice) Transfer() Transfer {
 	t := time.Since(d.start).Seconds()
 	const burstFor = 5.0
 	if t <= burstFor {
-		return int64(t * d.burst), time.Now()
+		return Transfer{Bytes: int64(t * d.burst), Last: time.Now()}
 	}
-	return int64(burstFor*d.burst + (t-burstFor)*d.rate), time.Now()
+	return Transfer{Bytes: int64(burstFor*d.burst + (t-burstFor)*d.rate), Last: time.Now()}
 }
 
 // weighing is a delivery whose media weighs a rate that a switch changes, made a lead ahead of what its device took, as a paced delivery is.
 type weighing struct {
 	pacedProducer
-	dev     interface{ Handed() (int64, time.Time) }
+	dev     Audience
 	mu      sync.Mutex
 	perSec  float64
 	atBytes int64
@@ -532,20 +478,20 @@ type weighing struct {
 
 const deliveryLead = 10 * time.Second
 
-func newWeighing(start time.Time, dev interface{ Handed() (int64, time.Time) }, bytesPerSecond float64) *weighing {
+func newWeighing(start time.Time, dev Audience, bytesPerSecond float64) *weighing {
 	return &weighing{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + 90*time.Second }, dev: dev, perSec: bytesPerSecond}
 }
 
 // took is the media the device has taken, at the rates it was made at.
 func (w *weighing) took() time.Duration {
-	handed, _ := w.dev.Handed()
+	handed := w.dev.Transfer().Bytes
 	return w.atMedia + time.Duration(float64(handed-w.atBytes)/w.perSec*float64(time.Second))
 }
 
 func (w *weighing) Progress() media.Progress {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	handed, _ := w.dev.Handed()
+	handed := w.dev.Transfer().Bytes
 	w.high = max(w.high, handed+int64(deliveryLead.Seconds()*w.perSec))
 	return media.Progress{Position: w.took() + deliveryLead, Bytes: w.high, Speed: 1}
 }
@@ -554,7 +500,7 @@ func (w *weighing) Progress() media.Progress {
 func (w *weighing) switchTo(bytesPerSecond float64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	handed, _ := w.dev.Handed()
+	handed := w.dev.Transfer().Bytes
 	w.atMedia, w.atBytes, w.perSec = w.took(), handed, bytesPerSecond
 }
 
@@ -576,7 +522,7 @@ func rateFixture(ctx context.Context, m Monitor, w *weighing, refuse error) []ra
 			return asked
 		}
 		if decision != ChangeRate {
-			_ = observer.Applied(ctx, decision, nil)
+			observer.Applied(ctx, decision, nil)
 			continue
 		}
 		asked = append(asked, rated{observer.pending.move, observer.Target(), time.Since(start)})
@@ -588,6 +534,23 @@ func rateFixture(ctx context.Context, m Monitor, w *weighing, refuse error) []ra
 }
 
 const weight = 800_000
+
+func TestWeightAfterSeekCountsOnlyTheMediaServed(t *testing.T) {
+	const began = 20 * time.Minute
+	now := time.Now()
+	meter := newUptakeMeter(now)
+	meter.restart(Fetch{}.Restart(began))
+	// The encoder finished the last minute before the device started taking it.
+	made := media.Progress{Position: began + time.Minute, Bytes: 60 * weight}
+	for _, at := range []time.Time{now, now.Add(intakeSpan), now.Add(2 * intakeSpan)} {
+		if got := meter.weigh(at, made); got != weight {
+			t.Errorf("weight = %v bytes/s, want %d", got, weight)
+		}
+	}
+	if got := meter.mediaAt(made.Bytes / 2); got < began {
+		t.Errorf("media taken ends at %v, before the fetch began at %v", got, began)
+	}
+}
 
 // A device whose link takes half of playback, with the read far ahead of it, is asked for a lighter cast, at the rate its link carries.
 func TestADeviceTakingHalfOfPlaybackIsAskedForALighterCast(t *testing.T) {
@@ -650,8 +613,8 @@ type startingDevice struct {
 	after time.Duration
 }
 
-func (d *startingDevice) Position(context.Context) (time.Duration, bool, bool) {
-	return max(0, time.Since(d.start)-d.after), false, true
+func (d *startingDevice) Playback() Playback {
+	return Playback{At: max(0, time.Since(d.start)-d.after), Asked: time.Now()}
 }
 
 // The seconds a device takes to start playing say nothing of its link.
@@ -662,7 +625,7 @@ func TestADeviceSlowToStartPlayingIsLeftAlone(t *testing.T) {
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 		defer cancel()
-		if asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Playhead: dev, Switchable: true}, w, nil); len(asked) != 0 {
+		if asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Player: dev, Switchable: true}, w, nil); len(asked) != 0 {
 			t.Fatalf("asked %+v of a device keeping pace once it started", asked)
 		}
 	})
@@ -760,33 +723,27 @@ func TestAHeavierRateTheLinkCannotCarryIsGivenBackAtOnce(t *testing.T) {
 // seekingDevice takes bytes at a fixed rate of a fetch that began at began, which a seek moves.
 type seekingDevice struct {
 	mu    sync.Mutex
-	began time.Duration
+	fetch Fetch
 	since time.Time
 	rate  float64
 }
 
-func (d *seekingDevice) Began() time.Duration {
+func (d *seekingDevice) Transfer() Transfer {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.began
+	return Transfer{Bytes: int64(time.Since(d.since).Seconds() * d.rate), Last: time.Now(), Fetch: d.fetch}
 }
 
-func (d *seekingDevice) Handed() (int64, time.Time) {
+func (d *seekingDevice) Playback() Playback {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return int64(time.Since(d.since).Seconds() * d.rate), time.Now()
-}
-
-func (d *seekingDevice) Position(context.Context) (time.Duration, bool, bool) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.began + time.Since(d.since), false, true
+	return Playback{At: d.fetch.Began + time.Since(d.since), Asked: time.Now()}
 }
 
 func (d *seekingDevice) seek(to time.Duration) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.began, d.since = to, time.Now()
+	d.fetch, d.since = d.fetch.Restart(to), time.Now()
 }
 
 // A device that asks for the stream from elsewhere is measured from there: what it took and played before says nothing of it now.
@@ -795,7 +752,7 @@ func TestADeviceThatSeeksIsMeasuredFromWhereItAsked(t *testing.T) {
 		start := time.Now()
 		dev := &seekingDevice{since: start, rate: weight}
 		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + time.Minute }}
-		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Playhead: dev})
+		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Player: dev})
 		for range 40 {
 			time.Sleep(time.Second)
 			if _, err := o.read(t.Context()); err != nil {
@@ -836,25 +793,24 @@ type pausingDevice struct {
 	mu     sync.Mutex
 	at     time.Duration
 	since  time.Time
-	held   bool
+	held   Hold
 	handed int64
 }
 
-func (d *pausingDevice) Began() time.Duration { return 0 }
-
-func (d *pausingDevice) Handed() (int64, time.Time) {
+func (d *pausingDevice) Transfer() Transfer {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.handed, time.Now()
+	return Transfer{Bytes: d.handed, Last: time.Now()}
 }
 
-func (d *pausingDevice) Position(context.Context) (time.Duration, bool, bool) {
+func (d *pausingDevice) Playback() Playback {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.held {
-		return d.at, true, true
+	p := Playback{At: d.at, Asked: time.Now(), Stopped: d.held, Viewer: d.held.On()}
+	if !p.Viewer {
+		p.At += time.Since(d.since)
 	}
-	return d.at + time.Since(d.since), false, true
+	return p
 }
 
 func (d *pausingDevice) hold(on bool) {
@@ -865,7 +821,26 @@ func (d *pausingDevice) hold(on bool) {
 	} else {
 		d.since = time.Now()
 	}
-	d.held = on
+	d.held.Set(on, time.Now())
+}
+
+func TestAPauseBeforeTheFirstByteDoesNotMovePlaybackBackwards(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dev := &pausingDevice{since: time.Now()}
+		o := Observe(Monitor{Phase: Playing, Audience: dev, Player: dev})
+		dev.hold(true)
+		time.Sleep(5 * time.Second)
+		dev.handed = 1
+		if h, err := o.read(t.Context()); err != nil || h.played != 0 {
+			t.Fatalf("at the first byte: played %v, err %v, want zero", h.played, err)
+		}
+		time.Sleep(3 * time.Second)
+		dev.hold(false)
+		time.Sleep(2 * time.Second)
+		if h, err := o.read(t.Context()); err != nil || h.played != 2*time.Second {
+			t.Errorf("after resuming: played %v, err %v, want 2s", h.played, err)
+		}
+	})
 }
 
 // A device its viewer pauses is neither judged by its stopped playhead nor counted as playing while held.
@@ -874,7 +849,7 @@ func TestADevicesOwnPauseIsAHoldNotAStall(t *testing.T) {
 		start := time.Now()
 		dev := &pausingDevice{since: start, handed: 1 << 20}
 		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + time.Minute }}
-		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Playhead: dev})
+		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Player: dev})
 		read := func() Vitals {
 			h, err := o.read(t.Context())
 			if err != nil {
@@ -895,7 +870,7 @@ func TestADevicesOwnPauseIsAHoldNotAStall(t *testing.T) {
 			}
 		}
 		held := read()
-		if !held.viewerHeld || held.played-before.played > 6*time.Second {
+		if !held.viewerHeld || held.played != before.played {
 			t.Errorf("after a minute's hold by its viewer: held %t, played %v more; want held, the hold not counted as playing", held.viewerHeld, held.played-before.played)
 		}
 		if held.held != 0 {
@@ -913,7 +888,7 @@ func TestADeviceThatSeeksBackToWhereItBeganIsMeasuredAfresh(t *testing.T) {
 		start := time.Now()
 		dev := &seekingDevice{since: start, rate: weight}
 		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + time.Minute }}
-		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Playhead: dev})
+		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Player: dev})
 		for range 40 {
 			time.Sleep(time.Second)
 			if _, err := o.read(t.Context()); err != nil {
@@ -981,3 +956,144 @@ type makingFor struct {
 func (m makingFor) Progress() media.Progress { return m.making(time.Since(m.start)) }
 
 func (makingFor) Err() error { return nil }
+
+// aheadDevice takes a buffer more than it has played, and nothing while its viewer holds it.
+type aheadDevice struct {
+	pausingDevice
+	rate float64
+}
+
+func (d *aheadDevice) Transfer() Transfer {
+	return Transfer{Bytes: int64((d.Playback().At + 10*time.Second).Seconds() * d.rate), Last: time.Now()}
+}
+
+// A heavier rate is tried on a device that plays, so the time its viewer holds it proves nothing either way.
+func TestATrialNeitherHoldsNorFailsWhileTheViewerHoldsTheDevice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		dev := &aheadDevice{since: start, rate: 500_000}
+		w := newWeighing(start, dev, dev.rate)
+		o := Observe(Monitor{
+			Subject: "the playing cast", Phase: Playing,
+			Producer: w, Telemetry: w, Served: w, Audience: dev, Player: dev,
+			Switchable: true, Asked: 4_000_000,
+		})
+		if d, err := o.Next(t.Context()); d != ChangeRate || err != nil {
+			t.Fatalf("decision = %v, %v, want a heavier rate asked", d, err)
+		}
+		if err := o.Rated(t.Context(), 0, nil); err != nil {
+			t.Fatal(err)
+		}
+		watch := func(d time.Duration) {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(t.Context(), d)
+			defer cancel()
+			if decision, err := o.Next(ctx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("the watch asked for %v to %s, %v, want the trial left to run", decision, o.Target(), err)
+			}
+		}
+		watch(settle + 5*time.Second)
+		dev.hold(true)
+		watch(5 * time.Minute)
+		if !o.asked.onTrial() {
+			t.Fatalf("the rate is %s after five minutes held by the viewer, want it still on trial", o.asked.machine.State())
+		}
+		dev.hold(false)
+		watch(probeFor)
+		if !o.asked.machine.Is(rateProven) {
+			t.Errorf("the rate is %s once the device played the trial out, want it proven", o.asked.machine.State())
+		}
+	})
+}
+
+// A viewer who presses Play has a Samsung ask for the stream again: its new read takes seconds to get ahead, which is no reason to hold what they just resumed.
+func TestADeviceThatSoughtIsHeldOnlyOnceItsNewReadHadTimeToGetAhead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pace  float64
+		holds bool
+	}{
+		"a read that gets ahead in three seconds":  {pace: 3},
+		"a read that never gets ahead of playback": {pace: 1, holds: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				const sought = 30 * time.Second
+				to := 29 * time.Minute
+				seek := &askingDevice{heldDevice: &heldDevice{}, seekAt: start.Add(sought), fetch: Fetch{}.Restart(to)}
+				producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
+					if d < sought {
+						return d + readCushion
+					}
+					return to + time.Second + time.Duration(tc.pace*float64(d-sought))
+				}}
+				ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+				defer cancel()
+				go func() {
+					<-ctx.Done()
+					close(producer.done)
+				}()
+				_ = watchFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: seek, Holdable: true}, seek.heldDevice)
+				seek.mu.Lock()
+				defer seek.mu.Unlock()
+				if held := len(seek.holds) > 0; held != tc.holds {
+					t.Errorf("held %t, want %t", held, tc.holds)
+				}
+			})
+		})
+	}
+}
+
+type replayAudience struct{ snapshot Transfer }
+
+func (r *replayAudience) Transfer() Transfer { return r.snapshot }
+
+func TestReplayKeepsMeasurementsOnlyForTheSameBuffer(t *testing.T) {
+	now := time.Now()
+	meter := newUptakeMeter(now)
+	for i := 1; i <= 60; i++ {
+		meter.weigh(now.Add(time.Duration(i)*time.Second), media.Progress{Bytes: int64(i) * weight, Position: time.Duration(i) * time.Second})
+	}
+	audience := &replayAudience{}
+	audience.snapshot.Fetch = audience.snapshot.Fetch.Replay(40 * time.Second)
+	m := Monitor{Audience: audience}
+	if !meter.read(m, now.Add(time.Minute)).restarted || meter.mediaAt(45*weight) != 45*time.Second {
+		t.Fatal("lost the position of bytes in the original buffer")
+	}
+	audience.snapshot.Fetch = audience.snapshot.Fetch.Restart(40 * time.Second)
+	if !meter.read(m, now.Add(2*time.Minute)).restarted || len(meter.curve) != 0 || len(meter.weights) != 0 {
+		t.Fatal("kept measurements from a replaced buffer")
+	}
+}
+
+// A replay goes back behind what the device took, and a watch begun after the read ended saw only its last byte.
+func TestWhatADeviceTookIsKnownAnywhereInTheBuffer(t *testing.T) {
+	const minute = 60
+	for name, seen := range map[string][]int{
+		"the watch saw the buffer made": {1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
+		"the watch saw it only full":    {10},
+	} {
+		now := time.Now()
+		meter := newUptakeMeter(now)
+		audience := &replayAudience{}
+		served := &servedSoFar{}
+		m := Monitor{Audience: audience, Served: served}
+		for i, minutes := range seen {
+			served.progress = media.Progress{Bytes: int64(minutes) * minute * weight, Position: time.Duration(minutes) * time.Minute}
+			audience.snapshot.Bytes = served.progress.Bytes
+			meter.read(m, now.Add(time.Duration(i)*time.Second))
+		}
+		audience.snapshot.Fetch = audience.snapshot.Fetch.Replay(5 * time.Minute)
+		audience.snapshot.Bytes = 5*minute*weight + 30*weight
+		if took := meter.read(m, now.Add(time.Minute)).took; took != 5*time.Minute+30*time.Second {
+			t.Errorf("%s: a device served 30s from 5m on took up to %v, want 5m30s", name, took)
+		}
+	}
+}
+
+type servedSoFar struct {
+	Telemetry
+	progress media.Progress
+}
+
+func (s *servedSoFar) Progress() media.Progress { return s.progress }

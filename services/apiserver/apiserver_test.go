@@ -36,10 +36,11 @@ import (
 
 // family is the one device on the network: each connection to it plays what it is handed until its cast lets it go.
 type family struct {
-	closeErr error
-	played   chan string
-	closed   chan int
-	devices  []device.Info
+	// stopErr is a device that refuses to stop.
+	stopErr error
+	played  chan string
+	closed  chan int
+	devices []device.Info
 	// stops counts the stops the device was sent.
 	stops  atomic.Int32
 	silent atomic.Bool
@@ -58,14 +59,14 @@ var bedroom = device.Info{ID: "uuid-1", Name: "Bedroom", Type: "dlna", Address: 
 
 func (*family) Type() device.Type { return bedroom.Type }
 
-func (f *family) Discover(context.Context) []device.Info {
+func (f *family) Discover(context.Context) ([]device.Info, error) {
 	if f.silent.Load() {
-		return nil
+		return nil, nil
 	}
 	if len(f.devices) > 0 {
-		return f.devices
+		return f.devices, nil
 	}
-	return []device.Info{bedroom}
+	return []device.Info{bedroom}, nil
 }
 
 func (*family) Locate(_ context.Context, address string) (string, error) { return address, nil }
@@ -116,7 +117,7 @@ func (*connection) Capabilities() *mediav1.Capabilities {
 
 func (c *connection) Close() error {
 	c.f.closed <- c.n
-	return c.f.closeErr
+	return nil
 }
 
 // media is the media server at its contract: a cast plays its best stream on the lent device, then ends unless held, until it is stopped.
@@ -968,6 +969,34 @@ func TestAnEndedCastIsNeitherPausedNorMoved(t *testing.T) {
 	}
 }
 
+func TestAShutdownEndsEveryDeviceWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := serve(t, setup{media: newMedia(true), family: newFamily()})
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		stream, err := c.devices.WatchDevices(ctx, &castorv1.WatchDevicesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stream.Close()
+		if !stream.Receive() {
+			t.Fatal(stream.Err())
+		}
+		c.server.Shutdown(ctx)
+		if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeUnavailable {
+			t.Errorf("after the shutdown the watch sent %v (%v), want it ended unavailable", stream.Msg(), stream.Err())
+		}
+		late, err := c.devices.WatchDevices(ctx, &castorv1.WatchDevicesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer late.Close()
+		if late.Receive() || connect.CodeOf(late.Err()) != connect.CodeUnavailable {
+			t.Errorf("a watch begun after the shutdown sent %v (%v), want it refused", late.Msg(), late.Err())
+		}
+	})
+}
+
 func TestWatchingDevicesSendsTheListAgainOnceADeviceStopsAnswering(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFamily()
@@ -1217,7 +1246,7 @@ func TestAStopLostOnTheWayToTheMediaServerIsSentAgain(t *testing.T) {
 
 func (c *connection) Stop(context.Context) error {
 	c.f.stops.Add(1)
-	return nil
+	return c.f.stopErr
 }
 
 func (*connection) Pause(context.Context) error  { return nil }
@@ -1299,7 +1328,7 @@ func TestDeviceCleanupFailureReachesTheCastWatcher(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f := newFamily()
-			f.closeErr = errors.New("receiver final STOP failed")
+			f.stopErr = errors.New("receiver final STOP failed")
 			c := serve(t, setup{media: newMedia(stopped), family: f})
 			id := cast(t, c, streamOf("https://cdn.example/direct"))
 			<-f.played
@@ -1309,7 +1338,7 @@ func TestDeviceCleanupFailureReachesTheCastWatcher(t *testing.T) {
 				}
 			}
 			result := watch(t, c, id).ended
-			if failure := result.GetFailed(); failure == nil || !strings.Contains(failure.Message, f.closeErr.Error()) {
+			if failure := result.GetFailed(); failure == nil || !strings.Contains(failure.Message, f.stopErr.Error()) {
 				t.Fatalf("cleanup failure hidden by %s outcome: %v", name, result)
 			}
 			select {
@@ -1396,6 +1425,30 @@ func TestLostWatchStopsRemoteCastBeforeReleasingDevice(t *testing.T) {
 	case <-f.closed:
 	default:
 		t.Fatal("outcome published before device release")
+	}
+}
+
+func TestTheNewestOfTwoReplacementsKeepsTheDevice(t *testing.T) {
+	// Which replacement reaches the device first is the scheduler's choice.
+	for range 20 {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFamily()
+			c := serve(t, setup{media: newMedia(true), family: f})
+			first := cast(t, c, streamOf("https://cdn.example/first"))
+			<-f.played
+			older := cast(t, c, streamOf("https://cdn.example/older"))
+			newest := cast(t, c, streamOf("https://cdn.example/newest"))
+			for _, id := range []string{first, older} {
+				if w := watch(t, c, id); w.ended.GetStopped() == nil {
+					t.Errorf("a replaced cast ended %v, want stopped", w.ended)
+				}
+			}
+			synctest.Wait()
+			listed, err := c.casts.ListCasts(t.Context(), &castorv1.ListCastsRequest{})
+			if err != nil || len(listed.GetCasts()) != 1 || listed.GetCasts()[0].GetId() != newest {
+				t.Errorf("casting %v (%v), want only the newest cast %s", listed.GetCasts(), err, newest)
+			}
+		})
 	}
 }
 

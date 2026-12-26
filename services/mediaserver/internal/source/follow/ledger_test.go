@@ -2,6 +2,7 @@ package follow
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -251,6 +252,72 @@ func TestSegmentsReSignedOnEveryReloadAreNotRepublished(t *testing.T) {
 	// Five distinct segments came by, so the sequence stands at 5 and the window holds the last 4.
 	if l.next != 5 || count(playlist(&l), "https://origin.example/") != 4 {
 		t.Errorf("after re-signed reloads the ledger appended %d segments, want 5:\n%s", l.next, l.Render(asListed))
+	}
+}
+
+func TestSegmentsOfARedirectedPlaylistAreNotRepublished(t *testing.T) {
+	// served is a window as the playlist arrived from one edge, its segments listed beside it.
+	served := func(base string, first, last int64) timeline.Window {
+		from, err := url.Parse(base + "/live/index.m3u8")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := listed("a", first, last)
+		w.From = from
+		for i := range w.Segments {
+			w.Segments[i].URI = strings.Replace(w.Segments[i].URI, "https://origin.example", base+"/live/seg", 1)
+		}
+		return w
+	}
+	for name, edges := range map[string][2]string{
+		"another host":              {"https://edge1.example", "https://edge2.example"},
+		"another token in the path": {"https://edge.example/token-one", "https://edge.example/token-two"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var l ledger
+			for n := range int64(6) {
+				if broke := l.Merge(served(edges[n%2], n, n+3)); broke != (breaks{}) {
+					t.Errorf("reload %d broke the timeline: %+v", n, broke)
+				}
+			}
+			if l.next != 9 {
+				t.Errorf("published %d segments, want the 9 the origin made:\n%s", l.next, l.Render(asListed))
+			}
+		})
+	}
+}
+
+func TestANameReusedUnderALaterSequenceIsANewSegment(t *testing.T) {
+	from, _ := url.Parse("https://origin.example/index.m3u8")
+	// ring is a window whose origin writes three files over and over while its sequence moves on.
+	ring := func(first, last int64) timeline.Window {
+		w := listed("a", first, last)
+		w.From = from
+		for i := range w.Segments {
+			w.Segments[i].URI = fmt.Sprintf("https://origin.example/%d.ts", (first+int64(i))%3)
+		}
+		return w
+	}
+	var l ledger
+	for n := range int64(6) {
+		l.Merge(ring(n, n+2))
+	}
+	if l.next != 8 {
+		t.Errorf("published %d segments, want the 8 the origin made:\n%s", l.next, l.Render(asListed))
+	}
+}
+
+func TestAnEncoderRestartedInAnotherDirectoryIsNotTheOneBefore(t *testing.T) {
+	from, _ := url.Parse("https://origin.example/index.m3u8")
+	run := func(directory string, last int64) timeline.Window {
+		w := listed(directory+"/", 0, last)
+		w.From = from
+		return w
+	}
+	var l ledger
+	l.Merge(run("run1", 3))
+	if broke := l.Merge(run("run2", 1)); broke.Restarts != 1 || l.next != 6 {
+		t.Errorf("restart = %+v with %d segments published, want one restart and 6:\n%s", broke, l.next, l.Render(asListed))
 	}
 }
 

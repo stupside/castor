@@ -93,6 +93,24 @@ func TestCancellationDoesNotAdmitAProbeFailureAsAFallback(t *testing.T) {
 	}
 }
 
+func TestCancellingRankingLeavesTheQueuedLinksAlone(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	probed := 0
+	r := New(Config{ProbeMaxConcurrency: 1}, 1080, nil, func(ctx context.Context, _ *source.Stream) (source.Inspection, error) {
+		probed++
+		cancel()
+		return source.Inspection{}, ctx.Err()
+	})
+	_, err := r.Rank(ctx, []*source.Stream{
+		candidateAt(t, media.HLS, "https://origin.example/first.m3u8"),
+		candidateAt(t, media.HLS, "https://origin.example/queued.m3u8"),
+	})
+	if !errors.Is(err, context.Canceled) || probed != 1 {
+		t.Errorf("probed %d links, err = %v; want cancellation after the first", probed, err)
+	}
+}
+
 func TestFailedProbeKeepsTheInspectedFormat(t *testing.T) {
 	r := New(testConfig, 1080, nil, func(context.Context, *source.Stream) (source.Inspection, error) {
 		return source.Inspection{ContentType: media.HLS}, errors.New("probe timed out")

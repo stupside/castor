@@ -41,10 +41,12 @@ type Intent struct {
 
 // Seek asks the cast to play from At in its media; Accepted hears whether its media has that position.
 type Seek struct {
-	At       time.Duration
+	At time.Duration
+	// Hold has the cast wait at At, with no attempt running, until a seek that does not hold.
+	Hold     bool
 	Accepted chan<- error
-	// Leaving is called once the seek is taken, before the attempt from At starts.
-	Leaving func()
+	// Leaving is called once At is known to be in the media, before the attempt playing is cut; its error refuses the seek.
+	Leaving func() error
 }
 
 // ErrNoPosition refuses a seek outside the media, or into a live one.

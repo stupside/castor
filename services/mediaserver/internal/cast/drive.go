@@ -20,7 +20,7 @@ func (s *Service) Drive(ctx context.Context, req *mediav1.DriveRequest, out *con
 	if err := c.lend(wire.FromCapabilities(req.GetCapabilities())); err != nil {
 		return err
 	}
-	defer c.line.Leave()
+	defer c.leave()
 	slog.InfoContext(c.ctx, "playback consumer connected")
 	for {
 		select {

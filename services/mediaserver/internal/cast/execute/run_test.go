@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,9 +14,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/stupside/castor/internal/machine"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/compose"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/attempt"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
@@ -97,27 +95,6 @@ func TestADeviceThatRefusesPlayIsBlamed(t *testing.T) {
 	}
 }
 
-func TestPresentationWithoutReadinessNeverReachesTheDevice(t *testing.T) {
-	var started atomic.Bool
-	dev := &coordinatorDevice{
-		start: func(context.Context) error { started.Store(true); return nil },
-		wait:  blocking,
-	}
-	c := newCoordinator(t.Context(), Cast{Device: dev}, recovery.Attempt{})
-	reachAttemptState(t, c, attempt.Producing)
-	c.preparation = c.launch(attempt.PresentationReady, func() error {
-		c.job.pending.presentation = presentation{
-			target: &url.URL{Scheme: "https", Host: "example.test"},
-		}
-		return nil
-	})
-	c.loop()
-	_, err := c.finish()
-	if err == nil || started.Load() || c.ready != nil || !c.machine.Is(attempt.Finished) {
-		t.Fatalf("unproved presentation: started=%v ready=%v state=%s error=%v", started.Load(), c.ready, c.machine.State(), err)
-	}
-}
-
 // TestEveryAttemptOwnsAFreshWorkDirectoryAndLeavesNoneBehind is what makes a revised cast safe to offer.
 func TestEveryAttemptOwnsAFreshWorkDirectoryAndLeavesNoneBehind(t *testing.T) {
 	var dirs []string
@@ -159,26 +136,25 @@ func TestABufferCopiedWholeIsServedAsItIs(t *testing.T) {
 	defer cancel()
 	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
-	if err == nil {
-		err = hand(s.ctx, dev, playback.Request{URL: p.target, Captions: p.captions, Stream: p.stream()})
-	}
-	if err == nil {
-		err = superviseFixture(s.ctx, dev, *p.local(), p.feed)
-	}
+	p, err := s.present()
 	r := p.reached
+	if err == nil {
+		r, err = newPlayer(s.ctx, c, s.attempt, p).play()
+	}
 	if err != nil {
 		t.Fatalf("casting a program the device takes as it is: %v", err)
 	}
 
 	// An encoder would have written its delivery beside the buffer.
-	spool := r.reader.spool.Path()
-	entries, err := os.ReadDir(filepath.Dir(spool))
+	spool := r.reader.first.spool.Path()
+	err = filepath.WalkDir(filepath.Dir(spool), func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && path != spool {
+			t.Errorf("the work directory also holds %s, want the read's buffer alone", path)
+		}
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Name() != filepath.Base(spool) {
-		t.Errorf("the work directory holds %v, want the read's buffer alone", entries)
 	}
 	spooled, err := os.ReadFile(spool)
 	if err != nil {
@@ -216,183 +192,32 @@ func TestEachAttemptSelectsItsOwnTranscription(t *testing.T) {
 	}
 }
 
-func reachAttemptState(t *testing.T, c *coordinator, state attempt.State) {
-	t.Helper()
-	m := c.machine
-	// Follow the local delivery path and stop at the requested state.
-	path := []attempt.Event{
-		attempt.InspectionStarted, attempt.InspectionFinished,
-		attempt.ProductionStarted, attempt.PresentationReady,
-		attempt.PlaybackRequested, attempt.PlaybackStarted,
-		attempt.DeliverySettled, attempt.Cancelled, attempt.CleanupFinished,
-	}
-	for _, event := range path {
-		if m.Is(state) {
-			return
-		}
-		if event == attempt.PresentationReady && c.ready == nil {
-			c.ready = &readyPresentation{route: handoff{ContentType: media.MP4}}
-		}
-		if err := m.Fire(t.Context(), event); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if !m.Is(state) {
-		t.Fatalf("reached %s, want %s", m.State(), state)
-	}
-}
-
-type testPreparer struct {
-	inspect func() (inspectedPresentation, error)
-	plan    func(inspectedPresentation) (plannedPresentation, error)
-	produce func(plannedPresentation) (presentation, error)
-}
-
-func (p testPreparer) inspectPresentation() (inspectedPresentation, error) {
-	return p.inspect()
-}
-
-func (p testPreparer) planPresentation(i inspectedPresentation) (plannedPresentation, error) {
-	return p.plan(i)
-}
-
-func (p testPreparer) producePresentation(plan plannedPresentation) (presentation, error) {
-	return p.produce(plan)
-}
-
-func TestPreparationStopsAtTheFailedStage(t *testing.T) {
-	for _, failed := range []string{"inspect", "plan", "produce"} {
-		t.Run(failed, func(t *testing.T) {
-			failure := errors.New(failed + " failed")
-			var stages []string
-			c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-			var stub testPreparer
-			input := inspectedPresentation{
-				kind:    compose.Remux,
-				reached: ran{began: time.Minute},
-			}
-
-			c.job.newPreparer = func() preparer { return stub }
-
-			stub.inspect = func() (inspectedPresentation, error) {
-				stages = append(stages, "inspect")
-				if failed == "inspect" {
-					return input, failure
-				}
-				return input, nil
-			}
-			stub.plan = func(p inspectedPresentation) (plannedPresentation, error) {
-				stages = append(stages, "plan")
-				if failed == "plan" {
-					return plannedPresentation{inspectedPresentation: p}, failure
-				}
-				return plannedPresentation{inspectedPresentation: p}, nil
-			}
-			stub.produce = func(p plannedPresentation) (presentation, error) {
-				stages = append(stages, "produce")
-				return p.presentation, failure
-			}
-
-			evidence, err := c.run()
-			if evidence.began != time.Minute || c.ready != nil {
-				t.Fatalf("partial result lost or published after %s failed", failed)
-			}
-			if !errors.Is(err, failure) || stages[len(stages)-1] != failed || !c.machine.Is(attempt.Finished) {
-				t.Fatalf("stages=%v state=%s error=%v", stages, c.machine.State(), err)
-			}
-		})
-	}
-}
-
-func TestCancellationDuringPlanningJoinsLateAcquisitions(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-		entered := make(chan struct{})
-		lateFailure := errors.New("planner release failed")
-		var cleaned, produced bool
-		var stub testPreparer
-		c.job.newPreparer = func() preparer { return stub }
-
-		stub.inspect = func() (inspectedPresentation, error) {
-			return inspectedPresentation{kind: compose.Remux}, nil
-		}
-		stub.plan = func(p inspectedPresentation) (plannedPresentation, error) {
-			close(entered)
-			<-c.ctx.Done()
-			c.scope.Push(func() error { cleaned = true; return lateFailure })
-			return plannedPresentation{inspectedPresentation: p}, c.ctx.Err()
-		}
-		stub.produce = func(p plannedPresentation) (presentation, error) {
-			produced = true
-			return p.presentation, nil
-		}
-		done := make(chan error, 1)
-		go func() { _, err := c.run(); done <- err }()
-		<-entered
-		c.stop(context.Canceled)
-		err := <-done
-		if !cleaned || produced || !errors.Is(err, context.Canceled) || !errors.Is(err, lateFailure) || !c.machine.Is(attempt.Finished) {
-			t.Fatalf("cleaned=%v produced=%v state=%s error=%v", cleaned, produced, c.machine.State(), err)
-		}
-	})
-}
-
-func TestCancelledPreparationReleasesLateAcquisitions(t *testing.T) {
-	c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-
-	entered := make(chan struct{})
-	lateFailure := errors.New("preparation failed during cancellation")
-	cleaned := false
-	c.preparation = c.launch(attempt.PresentationReady, func() error {
-		close(entered)
-		<-c.ctx.Done()
-		c.scope.Push(func() error { cleaned = true; return nil })
-		return lateFailure
-	})
-	<-entered
-	c.stop(context.Canceled)
-	c.loop()
-	_, err := c.finish()
-	interrupted, ok := errors.AsType[*recovery.Interrupted](err)
-	if !ok || !errors.Is(interrupted.Cause, context.Canceled) || !errors.Is(interrupted.Failure, lateFailure) {
-		t.Fatalf("interruption lost its separate failure: %v", err)
-	}
-	if !cleaned || !c.machine.Is(attempt.Finished) || !errors.Is(err, lateFailure) {
-		t.Fatalf("cleaned=%v state=%v error=%v", cleaned, c.machine.State(), err)
-	}
-}
-
-type coordinatorDevice struct {
+type startedDevice struct {
 	fakeDevice
 	start func(context.Context) error
 	wait  func(context.Context) error
 }
 
-func (d *coordinatorDevice) Play(ctx context.Context, _ playback.Request) error {
+func (d *startedDevice) Play(ctx context.Context, _ playback.Request) error {
 	return d.start(ctx)
 }
-func (d *coordinatorDevice) AwaitEnd(ctx context.Context) error { return d.wait(ctx) }
+func (d *startedDevice) AwaitEnd(ctx context.Context) error { return d.wait(ctx) }
 
 func TestCancellationDuringPlayJoinsCommandWithoutStartingPlayback(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		entered := make(chan struct{})
 		returned := make(chan struct{})
 		var awaited atomic.Bool
-		d := &coordinatorDevice{
+		d := &startedDevice{
 			start: func(ctx context.Context) error { close(entered); <-ctx.Done(); close(returned); return nil },
 			wait:  func(context.Context) error { awaited.Store(true); return nil },
 		}
-		c := newCoordinator(t.Context(), Cast{Device: d}, recovery.Attempt{})
-		reachAttemptState(t, c, attempt.Producing)
-
-		c.preparation = c.launch(attempt.PresentationReady, func() error {
-			c.job.pending.presentation = presentation{target: &url.URL{Scheme: "https", Host: "example.test"}, route: handoff{ContentType: media.MP4}}
-			return nil
-		})
+		ctx, cancel := context.WithCancel(t.Context())
+		p := took(t, blocking)
 		done := make(chan error, 1)
-		go func() { c.loop(); _, err := c.finish(); done <- err }()
+		go func() { done <- superviseFixture(ctx, d, p.delivery(), feed{buffered: p.buf}) }()
 		<-entered
-		c.stop(context.Canceled)
+		cancel()
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("result=%v", err)
 		}
@@ -404,27 +229,17 @@ func TestCancellationDuringPlayJoinsCommandWithoutStartingPlayback(t *testing.T)
 		if awaited.Load() {
 			t.Fatal("late Play result started playback observation")
 		}
-		if !c.machine.Is(attempt.Finished) {
-			t.Fatalf("state=%v", c.machine.State())
-		}
 	})
 }
 
 func TestProductionCompletionDoesNotEndPlayingAttempt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := took(t, blocking)
-		close(p.buf.reader.done)
+		close(p.buf.reader.first.done)
 		playback := make(chan struct{})
 		p.dev = observedDevice{wait: func(context.Context) error { <-playback; return nil }}
-		c := newCoordinator(t.Context(), Cast{Device: p.dev}, recovery.Attempt{})
-
-		d := p.delivery()
-		c.ready = &readyPresentation{route: &d, feed: feed{buffered: p.buf}}
-		reachAttemptState(t, c, attempt.PlayingBack)
-		c.watchProduction()
-		c.observePlayback()
 		done := make(chan error, 1)
-		go func() { c.loop(); _, err := c.finish(); done <- err }()
+		go func() { done <- superviseFixture(t.Context(), p.dev, p.delivery(), feed{buffered: p.buf}) }()
 		synctest.Wait()
 		select {
 		case err := <-done:
@@ -439,89 +254,99 @@ func TestProductionCompletionDoesNotEndPlayingAttempt(t *testing.T) {
 }
 
 func TestLateWorkerFailureSurvivesSuccessfulDelivery(t *testing.T) {
-	c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-
-	reachAttemptState(t, c, attempt.Draining)
-	failure := errors.New("device failed while stopping")
-	c.launch(attempt.PlaybackEnded, func() error { <-c.ctx.Done(); return failure })
-	c.launch(attempt.DrainElapsed, func() error { return nil })
-	c.loop()
-	_, err := c.finish()
-	if !errors.Is(err, failure) {
-		t.Fatalf("late failure lost: %v", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		failure := errors.New("device failed while stopping")
+		p := took(t, over)
+		// The drain ends the playback, and only then does the device fail.
+		p.dev = observedDevice{wait: func(ctx context.Context) error { <-ctx.Done(); return failure }}
+		if err := superviseFixture(t.Context(), p.dev, p.delivery(), feed{buffered: p.buf}); !errors.Is(err, failure) {
+			t.Fatalf("late failure lost: %v", err)
+		}
+	})
 }
 
 func TestStoppingSignalsAllPublicationsBeforeJoining(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-
-		reachAttemptState(t, c, attempt.Stopping)
+		l := newLifetime(t.Context())
 		second := make(chan struct{})
 		firstJoined := false
 		cleanupFailure := errors.New("storage close failed")
-		c.scope.Push(func() error {
+		l.scope.Push(func() error {
 			if !firstJoined {
 				t.Error("storage released before requests joined")
 			}
 			return cleanupFailure
 		})
-		c.scope.Publication(func() error { <-second; firstJoined = true; return nil })
-		c.scope.Publication(func() error { close(second); return nil })
-		_, err := c.finish()
-		if !c.machine.Is(attempt.Finished) || !errors.Is(err, cleanupFailure) {
-			t.Fatalf("state=%v err=%v", c.machine.State(), err)
+		l.scope.Publication(func() error { <-second; firstJoined = true; return nil })
+		l.scope.Publication(func() error { close(second); return nil })
+		if err := l.end(nil); !errors.Is(err, cleanupFailure) {
+			t.Fatalf("err=%v", err)
 		}
 	})
 }
 
 func TestFailedProductionCannotStartPlayback(t *testing.T) {
 	p := took(t, blocking)
-	failure := errors.New("encoder failed after readiness")
-	p.buf.reader.err = failure
-	close(p.buf.reader.done)
-	var started atomic.Bool
-	dev := &coordinatorDevice{
-		start: func(context.Context) error { started.Store(true); return nil },
-		wait:  blocking,
-	}
-	c := newCoordinator(t.Context(), Cast{Device: dev}, recovery.Attempt{})
-	reachAttemptState(t, c, attempt.Producing)
-
-	d := p.delivery()
-	d.validated = playback.Served{ContentType: media.MP4}
-	c.preparation = c.launch(attempt.PresentationReady, func() error {
-		c.job.pending.presentation = presentation{target: &url.URL{Scheme: "http", Host: "localhost"}, route: &d, feed: feed{buffered: p.buf}}
-		return nil
-	})
-	c.loop()
-	_, err := c.finish()
-	if started.Load() {
-		t.Fatal("started playback with a known producer failure")
-	}
-	if !errors.Is(err, failure) {
-		t.Fatalf("lost producer failure: %v", err)
+	failure := errors.New("read failed after readiness")
+	p.buf.reader.first.err = failure
+	close(p.buf.reader.first.done)
+	for name, d := range map[string]delivery{
+		"served as it is":            p.delivery(),
+		"encoded, the encoder going": {sink: p.mech, output: gateFixture(t).reader},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var started atomic.Bool
+			dev := &startedDevice{
+				start: func(context.Context) error { started.Store(true); return nil },
+				wait:  blocking,
+			}
+			// Only the start is asked, since the watch on the read would end the cast just as well.
+			player := newPlayer(t.Context(), Cast{Device: dev}, recovery.Attempt{}, shownFixture(d, feed{buffered: p.buf}))
+			if err := player.start(t.Context()); !errors.Is(err, failure) || started.Load() {
+				t.Fatalf("started playback %v with a known failure, reported as %v", started.Load(), err)
+			}
+		})
 	}
 }
 
-func TestStorageFailureCancelsPreparationAndJoinsLateAcquisitions(t *testing.T) {
-	c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-	failure := errors.New("storage exhausted during preparation")
-	cleaned := false
-	var stub testPreparer
-	c.job.newPreparer = func() preparer { return stub }
+func TestAStorageFailureEndsTheAttemptWithItself(t *testing.T) {
+	failure := errors.New("storage exhausted")
+	synctest.Test(t, func(t *testing.T) {
+		l := newLifetime(t.Context())
+		s := newPreparation(l, Cast{}, recovery.Attempt{})
+		cleaned := false
+		s.watchStorage(func(context.Context) error { return failure })
+		<-l.ctx.Done()
+		// An acquisition already in progress can finish after the failure.
+		l.scope.Push(func() error { cleaned = true; return nil })
+		p := took(t, blocking)
+		_, err := newPlayer(l.ctx, Cast{Device: p.dev}, recovery.Attempt{}, shownFixture(p.delivery(), feed{buffered: p.buf})).play()
+		err = l.end(err)
+		if _, interrupted := errors.AsType[*recovery.Interrupted](err); interrupted || !errors.Is(err, failure) || !cleaned {
+			t.Fatalf("failure=%v cleaned=%v", err, cleaned)
+		}
+	})
+}
 
-	stub.inspect = func() (inspectedPresentation, error) {
-		p := newPreparation(c.ctx, Cast{}, recovery.Attempt{}, c.scope, c.failures)
-		p.watchStorage(func(context.Context) error { return failure })
-		<-c.ctx.Done()
-		// An acquisition already in progress can finish after cancellation.
-		c.scope.Push(func() error { cleaned = true; return nil })
-		return inspectedPresentation{}, c.ctx.Err()
+func TestAStorageFailureOfAStreamPlayedToItsEndStillFailsTheAttempt(t *testing.T) {
+	failure := errors.New("storage exhausted")
+	l := newLifetime(t.Context())
+	newPreparation(l, Cast{}, recovery.Attempt{}).watchStorage(func(context.Context) error { return failure })
+	<-l.ctx.Done()
+	if err := l.end(nil); !errors.Is(err, failure) {
+		t.Fatalf("storage failure lost: %v", err)
 	}
-	_, err := c.run()
-	if !errors.Is(err, failure) || !cleaned || !c.machine.Is(attempt.Finished) {
-		t.Fatalf("failure=%v cleaned=%v state=%s", err, cleaned, c.machine.State())
+}
+
+func TestAnInterruptionKeepsWhatFailedApartFromItsCause(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	l := newLifetime(ctx)
+	failure := errors.New("preparation failed during cancellation")
+	cancel()
+	err := l.end(failure)
+	interrupted, ok := errors.AsType[*recovery.Interrupted](err)
+	if !ok || !errors.Is(interrupted.Cause, context.Canceled) || !errors.Is(interrupted.Failure, failure) {
+		t.Fatalf("interruption lost its separate failure: %v", err)
 	}
 }
 
@@ -529,11 +354,10 @@ func TestCancelledAttemptDoesNotSelectPreparationServices(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	selected := false
-	c := newCoordinator(ctx, Cast{Transcription: func(context.Context, string) Subtitles {
+	err := Cast{Transcription: func(context.Context, string) Subtitles {
 		selected = true
 		return nil
-	}}, recovery.Attempt{})
-	_, err := c.run()
+	}}.Run(ctx, recovery.Attempt{Program: programFromStream(t, handoffStream())}).Err
 	interrupted, ok := errors.AsType[*recovery.Interrupted](err)
 	if !ok || interrupted.Failure != nil {
 		t.Fatalf("clean cancellation became a failure: %v", err)
@@ -543,46 +367,47 @@ func TestCancelledAttemptDoesNotSelectPreparationServices(t *testing.T) {
 	}
 }
 
-func TestAnEventTheAttemptRefusesStopsItTheWayAFailureDoes(t *testing.T) {
-	c := &coordinator{ctx: t.Context()}
-	c.machine = c.attemptMachine()
-	c.move(attempt.CleanupFinished)
-	if !errors.Is(c.cause, machine.ErrRefused) || !c.machine.Is(attempt.Stopping) {
-		t.Errorf("attempt in %s with cause %v, want it stopping on the refusal", c.machine.State(), c.cause)
-	}
+func TestASeekLeavesBehindWhatTheDeliveryItReplacedReports(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stale := errors.New("previous delivery failed")
+		sought := make(chan struct{})
+		var waits atomic.Int64
+		p := took(t, func(ctx context.Context) error {
+			<-ctx.Done()
+			if waits.Add(1) == 1 {
+				return stale
+			}
+			return ctx.Err()
+		})
+		ended := make(chan struct{})
+		p.dev = observedDevice{wait: func(context.Context) error { <-ended; return nil }}
+		d := p.delivery()
+		d.sought = sought
+		done := make(chan error, 1)
+		go func() { done <- superviseFixture(t.Context(), p.dev, d, feed{buffered: p.buf}) }()
+		sought <- struct{}{}
+		synctest.Wait()
+		close(ended)
+		if err := <-done; errors.Is(err, stale) {
+			t.Fatalf("the delivery the seek replaced failed the cast: %v", err)
+		}
+	})
 }
 
-func TestSupersededWatchCannotFailTheCurrentDelivery(t *testing.T) {
-	c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-	reachAttemptState(t, c, attempt.PlayingBack)
-
-	old, retire := context.WithCancelCause(c.ctx)
-	stale := errors.New("previous delivery failed")
-	current := errors.New("current delivery failed")
-
-	// Both results are ready before the seek, but the coordinator has not
-	// received either event when the old delivery is retired.
-	c.events = make(chan *operation, 2)
-	previous := c.launchUntil(old, attempt.Failed, func() error { return stale })
-	active, stop := context.WithCancelCause(c.ctx)
-	defer stop(nil)
-	latest := c.launchUntil(active, attempt.Failed, func() error { return current })
-	<-previous.done
-	<-latest.done
-
-	retire(errSuperseded)
-	c.move(attempt.Cancelled)
-	_, err := c.finish()
-	if errors.Is(err, stale) || !errors.Is(err, current) {
-		t.Fatalf("shutdown must retain only the current failure, got %v", err)
-	}
-}
-
-func TestReadinessRequiresAConcreteStream(t *testing.T) {
-	for _, r := range []route{handoff{}, &delivery{}, &delivery{validated: playback.Served{}}, &delivery{validated: playback.Playlist{}}} {
-		p := presentation{target: &url.URL{Scheme: "https", Host: "example.test"}, route: r}
-		if ready, err := certifyPresentation(p); err == nil || ready != nil {
-			t.Errorf("certified incomplete route %#v", r)
+func TestADeviceIsOnlyHandedACheckedStream(t *testing.T) {
+	somewhere := &url.URL{Scheme: "https", Host: "example.test"}
+	for _, p := range []presentation{
+		{target: somewhere},
+		{route: handoff{ContentType: media.MP4}},
+		{target: somewhere, route: handoff{}},
+		{target: somewhere, route: &delivery{}},
+		{target: somewhere, route: &delivery{validated: playback.Served{}}},
+		{target: somewhere, route: &delivery{validated: playback.Playlist{}}},
+	} {
+		var handed atomic.Bool
+		dev := &startedDevice{start: func(context.Context) error { handed.Store(true); return nil }}
+		if err := p.hand(t.Context(), dev); err == nil || handed.Load() {
+			t.Errorf("the device was handed %#v", p.route)
 		}
 	}
 }

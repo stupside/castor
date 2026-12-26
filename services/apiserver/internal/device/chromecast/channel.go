@@ -197,12 +197,14 @@ func (ch *channel) answer(requestID int, payload []byte) {
 }
 
 // request sends payload under a fresh request id and returns the receiver's answer to it.
-func (ch *channel) request(ctx context.Context, destination, namespace string, payload castmedia.Payload) ([]byte, error) {
+// sent distinguishes a command still awaiting its answer from one that never went out.
+func (ch *channel) request(ctx context.Context, destination, namespace string, payload castmedia.Payload) (replyBody []byte, sent bool, err error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, answerWithin, fmt.Errorf("the chromecast did not answer within %s: %w", answerWithin, context.DeadlineExceeded))
 	defer cancel()
 	reply := make(chan []byte, 1)
 	ch.mu.Lock()
-	id := ch.nextRequestID()
+	ch.next++
+	id := ch.next
 	ch.waiting[id] = reply
 	ch.mu.Unlock()
 	defer func() {
@@ -213,31 +215,16 @@ func (ch *channel) request(ctx context.Context, destination, namespace string, p
 
 	payload.SetRequestId(id)
 	if err := ch.send(ctx, destination, namespace, payload); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	select {
 	case body := <-reply:
-		return body, nil
+		return body, true, nil
 	case <-ch.gone:
-		return nil, fmt.Errorf("the chromecast closed the connection before answering: %w", ch.why())
+		return nil, true, fmt.Errorf("the chromecast closed the connection before answering: %w", ch.why())
 	case <-ctx.Done():
-		return nil, context.Cause(ctx)
+		return nil, true, context.Cause(ctx)
 	}
-}
-
-// nextRequestID is a request id no other request of this connection has; the caller holds mu.
-func (ch *channel) nextRequestID() int {
-	ch.next++
-	return ch.next
-}
-
-// post sends payload under a fresh request id and leaves the receiver's answer to its next status.
-func (ch *channel) post(ctx context.Context, destination, namespace string, payload castmedia.Payload) error {
-	ch.mu.Lock()
-	id := ch.nextRequestID()
-	ch.mu.Unlock()
-	payload.SetRequestId(id)
-	return ch.send(ctx, destination, namespace, payload)
 }
 
 func (ch *channel) send(ctx context.Context, destination, namespace string, payload any) error {
@@ -285,14 +272,13 @@ func (ch *channel) send(ctx context.Context, destination, namespace string, payl
 		_ = ch.conn.SetWriteDeadline(time.Time{})
 	}()
 	packet := append(binary.BigEndian.AppendUint32(nil, uint32(len(frame))), frame...)
-	n, err := ch.conn.Write(packet)
-	if n > 0 && n < len(packet) {
-		// A partial frame cannot be retried on this connection.
-		ch.end(fmt.Errorf("a frame went out in part: %w", err))
+	if _, err = ch.conn.Write(packet); err != nil {
+		if ctx.Err() != nil {
+			err = context.Cause(ctx)
+		}
+		// A TLS connection takes no write after one that failed, and part of the frame may be out.
+		ch.end(fmt.Errorf("writing to the receiver: %w", err))
 		_ = ch.closeConn()
-	}
-	if ctx.Err() != nil {
-		return context.Cause(ctx)
 	}
 	return err
 }

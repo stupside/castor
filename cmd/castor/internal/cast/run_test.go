@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -16,8 +17,10 @@ import (
 
 type lostWatch struct {
 	castorv1connect.UnimplementedCastServiceHandler
-	running      bool
-	malformedEnd bool
+	running        bool
+	malformedEnd   bool
+	cleanupFailure string
+	interrupt      context.CancelFunc
 }
 
 func (s *lostWatch) Cast(context.Context, *castorv1.CastRequest) (*castorv1.CastResponse, error) {
@@ -27,12 +30,40 @@ func (s *lostWatch) Cast(context.Context, *castorv1.CastRequest) (*castorv1.Cast
 
 func (s *lostWatch) Watch(_ context.Context, _ *castorv1.WatchRequest, stream *connect.ServerStream[castorv1.WatchResponse]) error {
 	if s.running {
+		if s.interrupt != nil {
+			s.interrupt()
+		}
 		if s.malformedEnd {
 			return stream.Send(&castorv1.WatchResponse{Update: &castorv1.WatchResponse_Ended{Ended: &castorv1.Ended{}}})
 		}
 		return connect.NewError(connect.CodeUnavailable, errors.New("watch lost"))
 	}
-	return stream.Send(&castorv1.WatchResponse{Update: &castorv1.WatchResponse_Ended{Ended: &castorv1.Ended{Result: &castorv1.Ended_Stopped{Stopped: &emptypb.Empty{}}}}})
+	ended := &castorv1.Ended{Result: &castorv1.Ended_Stopped{Stopped: &emptypb.Empty{}}}
+	if s.cleanupFailure != "" {
+		ended.Result = &castorv1.Ended_Failed{Failed: &castorv1.Failure{Message: s.cleanupFailure}}
+	}
+	return stream.Send(&castorv1.WatchResponse{Update: &castorv1.WatchResponse_Ended{Ended: ended}})
+}
+
+func TestAnInterruptedWatchReportsTheDeviceFailureFoundWhileStopping(t *testing.T) {
+	for _, interrupted := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		service := &lostWatch{cleanupFailure: "receiver refused STOP"}
+		if interrupted {
+			service.interrupt = cancel
+		}
+		_, handler := castorv1connect.NewCastServiceHandler(service)
+		srv := httptest.NewTestServer(t, handler)
+		casts := castorv1connect.NewCastServiceClient(srv.Client(), srv.URL)
+		err := Run(ctx, casts, nil, nil, nil, 0)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), service.cleanupFailure) {
+			t.Fatalf("interrupted=%t: Run = %v, want the cleanup failure", interrupted, err)
+		}
+		if interrupted && !errors.Is(err, context.Canceled) || !interrupted && connect.CodeOf(err) != connect.CodeUnavailable {
+			t.Fatalf("interrupted=%t: Run lost the watch failure: %v", interrupted, err)
+		}
+	}
 }
 
 func TestMalformedTerminalWatchResponseStillStopsTheCast(t *testing.T) {

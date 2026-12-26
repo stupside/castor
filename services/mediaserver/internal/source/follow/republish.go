@@ -71,13 +71,8 @@ func (r Republisher) republish(parent context.Context, program media.Program) (r
 		feed := newFeed(ctx, string(in.ID), formatReading, repackage)
 		owned = append(owned, feed)
 		if err := feed.start(); err != nil {
-			if !formatReading.DirectFallback {
-				stop()
-				return reading{}, fmt.Errorf("reading the %s input's presentation: %w", in.ID, err)
-			}
-			slog.WarnContext(ctx, "castor could not read this input's timeline, so ffmpeg reads the origin directly",
-				"input", in.ID, "error", err)
-			continue
+			stop()
+			return reading{}, fmt.Errorf("reading the %s input's presentation: %w", in.ID, err)
 		}
 		feeds, followed[in.ID] = append(feeds, feed), true
 	}

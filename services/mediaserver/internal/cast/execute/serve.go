@@ -37,6 +37,9 @@ type delivery struct {
 	rate switchable
 	// sought hears each time the device asked for the stream from elsewhere, nil for a stream served from its start only.
 	sought <-chan struct{}
+	seeks  *playback.SeekConfirmation
+	// unserved is why the device was refused the position it last asked for, nil for a delivery that cannot change.
+	unserved func() error
 }
 
 // switchable is a delivery whose rate can change while the device plays it.
@@ -68,7 +71,7 @@ func (s *preparation) validateOutput(d delivery, opts encodePlan, f feed) error 
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
 	defer cancel()
-	expected := opts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks())
+	expected := playableTracks(opts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks()), s.capabilities)
 	if f.buffered != nil {
 		expected = expected.Or(f.buffered.expected)
 	}
@@ -80,17 +83,25 @@ func (s *preparation) validateOutput(d delivery, opts encodePlan, f feed) error 
 	return production.Validation(err, opts.EncodeOptions)
 }
 
+// playableTracks is required without the picture, for a device that plays none.
+func playableTracks(required media.TrackRequirements, device media.Capabilities) media.TrackRequirements {
+	required.Video = required.Video && device.PlaysPicture()
+	return required
+}
+
 // live is a feed that arrives at playback pace, which no pause gets ahead of.
 func (f feed) live() bool {
 	return f.buffered != nil && f.buffered.live || f.program.Live()
 }
 
 func (opts encodePlan) opening(f feed) output.Opening {
+	format, _ := opts.delivery.Capabilities.Format(opts.Format.ContentType)
 	return output.Opening{
 		Live:          f.live(),
 		Sidecars:      opts.sidecars,
 		Format:        opts.Format,
-		Headers:       opts.delivery.Capabilities.Served(opts.Format.ContentType),
+		Headers:       format.ServedHeaders,
+		TimeSeek:      format.TimeSeek,
 		IdleGrace:     idleGrace,
 		WriteDeadline: writeDeadline,
 	}
@@ -98,6 +109,9 @@ func (opts encodePlan) opening(f feed) output.Opening {
 
 func (s *preparation) produce(work string, f feed, opts encodePlan, burn burnRenderer) (delivery, error) {
 	dir := filepath.Join(work, "delivery")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return delivery{}, fmt.Errorf("creating the delivery directory: %w", err)
+	}
 	opening := opts.opening(f)
 	encoderOpts := opts.EncodeOptions
 	encoderOpts.Format = opts.delivery.Plan.EncoderFormat()
@@ -106,12 +120,12 @@ func (s *preparation) produce(work string, f feed, opts encodePlan, burn burnRen
 	// A burn-in follows one encoder's progress for the whole delivery.
 	if f.buffered != nil && burn == nil {
 		reader := f.buffered.reader
-		if reader.index != nil && opts.Format.Cuts != nil && encoderOpts.Format.Cuts != nil {
-			stages = s.stageSpec(opts, dir, work, reader)
+		if reader.first.index != nil && opts.Format.Cuts != nil && encoderOpts.Format.Cuts != nil {
+			stages = s.stageSpec(opts, dir, reader.first)
 		}
 
 		if relay, ok := opts.delivery.Plan.(output.Relayer); ok && opts.Verbatim() {
-			d, err := s.relay(relay.ServeSpool(opening, reader.spool), reader, dir, stages)
+			d, err := s.relay(relay.ServeSpool(opening, reader.first.spool), reader, dir, stages)
 			if err == nil {
 				slog.InfoContext(s.ctx, "serving the read's buffer without another encoder")
 			}
@@ -142,10 +156,6 @@ func (s *preparation) produce(work string, f feed, opts encodePlan, burn burnRen
 
 // prepareOutput acquires storage in the order the attempt must release it in reverse.
 func (s *preparation) prepareOutput(plan output.Plan, o output.Opening, dir string) (output.Prepared, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return output.Prepared{}, fmt.Errorf("creating the delivery directory: %w", err)
-	}
-
 	reservation, err := plan.Reserve(dir)
 	if err != nil {
 		return output.Prepared{}, err
@@ -181,7 +191,7 @@ func (s *preparation) produceOnce(
 	}
 	var in *splice.Cursor
 	if f.buffered != nil {
-		if in, err = splice.Open(s.ctx, f.buffered.reader.spool, 0, nil, nil); err != nil {
+		if in, err = splice.Open(s.ctx, f.buffered.reader.first.spool, 0, nil, nil); err != nil {
 			return delivery{}, err
 		}
 	}
@@ -209,10 +219,10 @@ func (s *preparation) publish(sink output.Output) (output.Publication, error) {
 }
 
 // relay serves the read's spool until a change of rate or position calls for an encoder.
-func (s *preparation) relay(sink output.Output, reader *pull, dir string, stages *stageSpec) (delivery, error) {
+func (s *preparation) relay(sink output.Output, reader *programRead, dir string, stages *stageSpec) (delivery, error) {
 	s.scope.Push(sink.Close)
 	if stream, ok := sink.(served); ok && stages != nil {
-		a := newAdjustable(s, *stages, dir, stream, sink.Audience(), reader, nil)
+		a := newAdjustable(s, *stages, dir, stream, sink.Audience(), reader)
 		return s.publishAdjustable(sink, a)
 	}
 	pub, err := s.publish(sink)
@@ -225,15 +235,17 @@ func (s *preparation) relay(sink output.Output, reader *pull, dir string, stages
 // publishAdjustable wires seeks before the first request can reach the stream.
 func (s *preparation) publishAdjustable(sink output.Output, a *adjustable) (delivery, error) {
 	var sought <-chan struct{}
-	if runtime := s.attempt.Timeline().Length(); runtime != 0 && a.reader.timeline {
-		a.stream.SeekWith(runtime, a.Seek)
+	if runtime := s.attempt.Timeline().Length(); runtime != 0 && a.read.first.timeline {
 		sought = a.sought
+		if a.stream.SeekWith(runtime, a.Seek) {
+			a.seeks = new(playback.SeekConfirmation)
+		}
 	}
 	pub, err := s.publish(sink)
 	if err != nil {
 		return delivery{}, err
 	}
-	return delivery{sink: sink, output: a, pub: pub, rate: a, sought: sought}, nil
+	return delivery{sink: sink, output: a, pub: pub, rate: a, sought: sought, seeks: a.seeks, unserved: a.Unserved}, nil
 }
 
 func (d delivery) URL() *url.URL { return d.pub.URL(d.sink.Path()) }
@@ -245,12 +257,8 @@ func (s *preparation) watchStorage(watch func(context.Context) error) {
 	var result error
 	go func() {
 		defer close(done)
-		result = watch(s.ctx)
-		if result != nil {
-			select {
-			case s.failures <- result:
-			case <-s.ctx.Done():
-			}
+		if result = watch(s.ctx); result != nil {
+			s.stop(result)
 		}
 	}()
 	s.scope.Worker(nil, func() error { <-done; return result })
@@ -274,7 +282,7 @@ func starved(f feed, d delivery) (made media.Progress, sent int64, ok bool) {
 	if d.rate != nil && d.rate.Withheld() {
 		return made, 0, false
 	}
-	sent, _ = audience.Handed()
+	sent = audience.Transfer().Bytes
 	made = d.output.Progress()
 	return made, sent, made.Bytes > 0 && sent >= made.Bytes
 }
@@ -287,11 +295,11 @@ const (
 	writeDeadline = health.StallWindow + idleGrace
 )
 
-func (s *preparation) stageSpec(opts encodePlan, dir, work string, reader *pull) *stageSpec {
+func (s *preparation) stageSpec(opts encodePlan, dir string, reader *pull) *stageSpec {
 	// A change of rung requires a shared source clock.
 	var rungs *ladder
 	if reader.timeline {
-		rungs = s.ladder(work)
+		rungs = s.ladder()
 	}
 	return &stageSpec{
 		plan:    s.stagePlan(opts),
@@ -325,7 +333,7 @@ func (s *preparation) stagePlan(opts encodePlan) func(*pull, media.Bitrate) (enc
 
 // produceChain makes a delivery by encoders in turn over the read's buffer, each cut in where the last stopped.
 func (s *preparation) produceChain(
-	reader *pull,
+	reader *programRead,
 	encoderOpts encoding.EncodeOptions,
 	prepared output.Prepared,
 	dir string,
@@ -337,7 +345,7 @@ func (s *preparation) produceChain(
 	}
 
 	encoderOpts.KeepTimeline = true
-	in, err := splice.Open(s.ctx, reader.spool, 0, nil, nil)
+	in, err := splice.Open(s.ctx, reader.first.spool, 0, nil, nil)
 	if err != nil {
 		return delivery{}, err
 	}
@@ -347,14 +355,8 @@ func (s *preparation) produceChain(
 		return delivery{}, err
 	}
 
-	audience := prepared.Output.Audience()
-	handed := func() int64 { n, _ := audience.Handed(); return n }
-	chain := startStages(s.ctx, reader, newStage(proc, in, reader, encoderOpts), 0, handed, spec, prepared.Write)
-	s.scope.Worker(chain.stop, func() error {
-		<-chain.Done()
-		return chain.Err()
-	})
-	a := newAdjustable(s, spec, dir, stream, audience, reader, chain)
+	a := newAdjustable(s, spec, dir, stream, prepared.Output.Audience(), reader)
+	a.current.chain = startStages(s.ctx, a.current.run, reader, newStage(proc, in, reader.first, encoderOpts), 0, 0, a.handed, a.spec, a.Ceiling, prepared.Write)
 	return s.publishAdjustable(prepared.Output, a)
 }
 

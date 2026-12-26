@@ -101,7 +101,7 @@ type VideoEncode struct {
 	// FrameRate is the rate frames reach the encoder at: the source's, under MaxFrameRate.
 	FrameRate float64
 
-	// From is the source time the picture begins at, on a kept timeline: earlier frames are decoded only to reach it.
+	// From is the time the picture begins at on the kept clock of an MPEG-TS source, whole turns of it aside: earlier frames are decoded only to reach it.
 	From time.Duration
 }
 

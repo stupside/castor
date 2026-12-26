@@ -3,6 +3,7 @@ package codec
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -10,6 +11,9 @@ import (
 
 // Floor plans read-once encoding: which halves produce vs. pass through.
 func Floor(ctx context.Context, in Inputs) (Plan, error) {
+	if !in.Caps.PlaysPicture() && in.Measured && !in.Probe.HasAudio() {
+		return Plan{}, errors.New("the source has no sound for a device that plays nothing else")
+	}
 	video, videoRefusals, err := floorVideoTrack(ctx, in)
 	if err != nil {
 		return Plan{}, fmt.Errorf("planning the buffer's video: %w", err)
@@ -20,7 +24,7 @@ func Floor(ctx context.Context, in Inputs) (Plan, error) {
 
 // Video half: stream copy or floor codec under VBV cap, scaled to ceiling.
 func floorVideoTrack(ctx context.Context, in Inputs) (Track[VideoEncode], []Reason, error) {
-	if in.Measured && !in.Probe.HasVideo() {
+	if !hasPicture(in) || !in.Caps.PlaysPicture() {
 		return OmitVideo(), nil, nil
 	}
 	refused := refuse(videoCarriageRefusals, in)

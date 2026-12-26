@@ -12,7 +12,7 @@ import {
   text,
 } from "./tokens.stylex";
 
-// onChange follows every move; onCommit gets the value once, when a drag or a key press ends.
+// onChange follows every move; onCommit gets the value once, when a drag or a key press ends, or onCancel when it is interrupted.
 export function Slider({
   label,
   value,
@@ -23,6 +23,7 @@ export function Slider({
   format,
   onChange,
   onCommit,
+  onCancel,
 }: {
   label: string;
   value: number;
@@ -33,14 +34,18 @@ export function Slider({
   format: (value: number) => string;
   onChange: (value: number) => void;
   onCommit: (value: number) => void;
+  onCancel: () => void;
 }) {
   const thumb = useRef<HTMLDivElement>(null);
-  const [dragging, setDragging] = useState(false);
+  const [movedBy, setMovedBy] = useState<number | "key">();
   const [hover, setHover] = useState<number>();
 
+  const dragging = typeof movedBy === "number";
   const percent = (v: number) => (max > 0 ? (v / max) * 100 : 0);
-  const clamp = (v: number) =>
-    Math.min(max, Math.max(0, Math.round(v / step) * step));
+  const clamp = (v: number) => {
+    if (v >= max) return max;
+    return Math.min(max, Math.max(0, Math.round(v / step) * step));
+  };
   // The track spans the whole slider, so the slider's box is the track's.
   const at = (e: React.PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -57,10 +62,19 @@ export function Slider({
     End: max,
   };
 
-  const release = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    setDragging(false);
-    onCommit(at(e));
+  const commit = (v: number) => {
+    setMovedBy(undefined);
+    onCommit(v);
+  };
+  const cancel = () => {
+    setMovedBy(undefined);
+    onCancel();
+  };
+  const cancelKey = () => {
+    if (movedBy === "key") cancel();
+  };
+  const cancelPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (movedBy === e.pointerId) cancel();
   };
 
   const bubble = dragging ? value : hover;
@@ -69,19 +83,33 @@ export function Slider({
     <div
       sx={[styles.root, stylex.defaultMarker()]}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || dragging) return;
+        // Keep the browser's subsequent mousedown from moving focus off the thumb.
+        e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
-        setDragging(true);
+        setMovedBy(e.pointerId);
         setHover(undefined);
         onChange(at(e));
         thumb.current?.focus({ preventScroll: true });
       }}
       onPointerMove={(e) => {
-        if (dragging) onChange(at(e));
-        else if (e.pointerType === "mouse") setHover(at(e));
+        // A final move can follow lostpointercapture before React re-renders.
+        if (
+          movedBy === e.pointerId &&
+          e.currentTarget.hasPointerCapture(e.pointerId)
+        ) {
+          onChange(at(e));
+        } else if (!dragging && e.pointerType === "mouse") {
+          setHover(at(e));
+        }
       }}
-      onPointerUp={release}
-      onPointerCancel={release}
+      onPointerUp={(e) => {
+        if (movedBy !== e.pointerId) return;
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) commit(at(e));
+        else cancel();
+      }}
+      onPointerCancel={cancelPointer}
+      onLostPointerCapture={cancelPointer}
       onPointerLeave={() => setHover(undefined)}
     >
       <div sx={styles.track}>
@@ -106,14 +134,21 @@ export function Slider({
         aria-valuenow={value}
         aria-valuetext={format(value)}
         onKeyDown={(e) => {
+          // macOS sends no key up while Command is held.
+          if (e.metaKey || e.ctrlKey || e.altKey) {
+            cancelKey();
+            return;
+          }
           const delta = keys[e.key];
           if (delta === undefined) return;
           e.preventDefault();
+          setMovedBy("key");
           onChange(clamp(value + delta));
         }}
         onKeyUp={(e) => {
-          if (Object.hasOwn(keys, e.key)) onCommit(value);
+          if (movedBy === "key" && Object.hasOwn(keys, e.key)) commit(value);
         }}
+        onBlur={cancelKey}
         sx={[
           styles.thumb,
           styles.left(percent(value)),

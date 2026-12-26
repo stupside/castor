@@ -14,7 +14,7 @@ import (
 // Resolve reads the presentation, chooses the representation the ceiling admits and the sound to play with it.
 func (Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (source.Resolution, error) {
 	stream, origin := s.Stream, s.Origin
-	body, _, status, err := env.Client.Fetch(ctx, stream.URL, stream.Headers)
+	body, from, status, err := env.Client.Fetch(ctx, stream.URL, stream.Headers)
 	if err != nil {
 		return source.Resolution{Origin: origin}, fmt.Errorf("reading the DASH presentation (status %d): %w", status, err)
 	}
@@ -61,6 +61,14 @@ func (Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (so
 	fetch := media.Fetch{Segmented: true, Framing: media.FramingOutOfBand, Live: origin.Live, Spliced: origin.Spliced}
 	headers := env.Client.Replay(stream.URL, stream.Headers)
 	input := func(id media.InputID, o *offered) media.Input {
+		// ffmpeg reads a film that is one file by ranges, which a relayed segment held whole cannot offer.
+		if a := m.addressed(from, film, *o); !origin.Live && !origin.Spliced && a.wholeFile() {
+			contentType := media.MP4
+			if a.webm() {
+				contentType = media.WebM
+			}
+			return media.Input{ID: id, URL: a.base, Headers: env.Client.Replay(a.base, source.HeadersFor(stream.URL, a.base, stream.Headers)), ContentType: contentType}
+		}
 		return media.Input{ID: id, URL: stream.URL, Representation: o.rep.Id, Headers: headers, ContentType: media.DASH, Fetch: fetch}
 	}
 	var inputs []media.Input

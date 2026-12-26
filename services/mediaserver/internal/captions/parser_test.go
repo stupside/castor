@@ -12,7 +12,7 @@ func TestNonCueBlocksCannotSuppressFallback(t *testing.T) {
 	for _, block := range []string{"NOTE a comment", "NOTE\tcomment", "STYLE", "REGION"} {
 		t.Run(block, func(t *testing.T) {
 			client := pages{"/track.vtt": "WEBVTT\n\n" + block + "\n00:00:01.000 --> 00:00:02.000\nnot a cue\n"}
-			_, err := FetchAt(t.Context(), client, source.Caption{URL: &url.URL{Scheme: "http", Host: "source.test", Path: "/track.vtt"}}, nil, nil)
+			_, err := fetch(t.Context(), client, source.Caption{URL: &url.URL{Scheme: "http", Host: "source.test", Path: "/track.vtt"}}, nil)
 			if err == nil {
 				t.Fatal("non-cue content accepted as captions")
 			}
@@ -22,7 +22,7 @@ func TestNonCueBlocksCannotSuppressFallback(t *testing.T) {
 func TestHeaderMustBeCompleteSignature(t *testing.T) {
 	for _, header := range []string{"WEBVTTgarbage", "#EXTM3Ugarbage"} {
 		client := pages{"/track": header + "\n\n00:00:01.000 --> 00:00:02.000\nhello\n"}
-		if _, err := FetchAt(t.Context(), client, source.Caption{URL: &url.URL{Path: "/track"}}, nil, nil); err == nil {
+		if _, err := fetch(t.Context(), client, source.Caption{URL: &url.URL{Path: "/track"}}, nil); err == nil {
 			t.Fatalf("accepted header %q", header)
 		}
 	}
@@ -62,14 +62,14 @@ func TestCueTextCannotChangeTimestampMap(t *testing.T) {
 
 func TestLiteralTimestampMapInCueTextIsNotInvalidHeader(t *testing.T) {
 	client := pages{"/track": "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nX-TIMESTAMP-MAP is a header field\n"}
-	if _, err := FetchAt(t.Context(), client, source.Caption{URL: &url.URL{Path: "/track"}}, nil, nil); err != nil {
+	if _, err := fetch(t.Context(), client, source.Caption{URL: &url.URL{Path: "/track"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestCaptionDocumentAcceptsCRLineEndings(t *testing.T) {
 	client := pages{"/track": "WEBVTT\r\r00:00:01.000 --> 00:00:02.000\rhello\r"}
-	if _, err := FetchAt(t.Context(), client, source.Caption{URL: &url.URL{Path: "/track"}}, nil, nil); err != nil {
+	if _, err := fetch(t.Context(), client, source.Caption{URL: &url.URL{Path: "/track"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -22,7 +22,7 @@ func TestAPIServiceSettingsLoadFromNestedSections(t *testing.T) {
 		t.Helper()
 		var got *Config
 		command := &cli.Command{
-			Name: "castor", Flags: []cli.Flag{settings.Flag},
+			Name: "castor", Flags: []cli.Flag{settings.Flag()},
 			Action: func(_ context.Context, cmd *cli.Command) (err error) {
 				got, err = settings.Load(cmd, defaults())
 				return err
@@ -58,7 +58,7 @@ func TestSubtitleConfigSupportsSourceSelectionAndOptionalFallback(t *testing.T) 
 				t.Fatal(err)
 			}
 			command := &cli.Command{
-				Name: "castor", Flags: []cli.Flag{settings.Flag},
+				Name: "castor", Flags: []cli.Flag{settings.Flag()},
 				Action: func(_ context.Context, cmd *cli.Command) error {
 					got, err := settings.Load(cmd, defaults())
 					if err != nil {
@@ -90,7 +90,7 @@ func TestAudioConfigAcceptsOneOrSeveralPreferredLanguages(t *testing.T) {
 			t.Fatal(err)
 		}
 		command := &cli.Command{
-			Name: "castor", Flags: []cli.Flag{settings.Flag},
+			Name: "castor", Flags: []cli.Flag{settings.Flag()},
 			Action: func(_ context.Context, cmd *cli.Command) error {
 				got, err := settings.Load(cmd, defaults())
 				if err != nil {
@@ -118,7 +118,7 @@ func TestSubtitleConfigurationRejectsConflictingOrIncompleteSelection(t *testing
 			t.Fatal(err)
 		}
 		command := &cli.Command{
-			Name: "castor", Flags: []cli.Flag{settings.Flag},
+			Name: "castor", Flags: []cli.Flag{settings.Flag()},
 			Action: func(_ context.Context, cmd *cli.Command) error {
 				cfg, err := settings.Load(cmd, defaults())
 				if err != nil {

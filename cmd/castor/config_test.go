@@ -25,7 +25,7 @@ func TestCLIConfigChecksItsOwnSections(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.document), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			cmd := &cli.Command{Name: "castor", Flags: []cli.Flag{settings.Flag}, Action: func(_ context.Context, cmd *cli.Command) error {
+			cmd := &cli.Command{Name: "castor", Flags: []cli.Flag{settings.Flag()}, Action: func(_ context.Context, cmd *cli.Command) error {
 				_, err := settings.Load(cmd, Config{})
 				return err
 			}}

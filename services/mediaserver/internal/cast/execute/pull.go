@@ -8,18 +8,16 @@ import (
 	"io"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/codec"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/ffmpeg"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
+	"github.com/stupside/castor/services/mediaserver/internal/source"
 )
 
 type pull struct {
@@ -37,23 +35,17 @@ type pull struct {
 	index *splice.Index
 	proc  *ffmpeg.Process
 
-	stop func()
+	stop context.CancelCauseFunc
+	// own releases this read alone, once no encoder is left on it; nil for one whose buffer may be served as it is, released with the delivery.
+	own *teardown.Scope
 	// begins is where in the program the read started.
 	begins time.Duration
-	// continuedBy is the read that took this one's place, which is then what is said of the read.
-	continuedBy atomic.Pointer[continuation]
+	// rung is the version of the program it reads, zero where the source has one.
+	rung source.Rendition
 
-	// done is closed once this read has ended, publishing err with it; Done follows the reads that carried it on.
+	// done is closed once this read has ended, publishing err with it.
 	done chan struct{}
 	err  error
-}
-
-var _ health.Producer = (*pull)(nil)
-
-// continuation is a read taking another's place: where it got to, for another rung of the source, or where the device asked, for a seek.
-type continuation struct {
-	next *pull
-	seek bool
 }
 
 // pullSpec is everything one upstream read starts with.
@@ -69,17 +61,20 @@ type pullSpec struct {
 	// keepTimeline keeps the source's clock, so the read can be carried on from another rung of the same program.
 	keepTimeline bool
 	begins       time.Duration
+	rung         source.Rendition
+	// index is to list the keyframes of what is read, nil for a live read, which keeps no past.
+	index *splice.Index
 }
 
 func startPull(parent context.Context, spec pullSpec) (*pull, error) {
-	ctx, stop := context.WithCancel(parent)
+	ctx, stop := context.WithCancelCause(parent)
 	openSpool := storage.NewSpool
 	if spec.live {
 		openSpool = storage.NewLiveSpool
 	}
 	sp, err := openSpool(spec.spoolPath)
 	if err != nil {
-		stop()
+		stop(nil)
 		return nil, err
 	}
 	var (
@@ -92,7 +87,7 @@ func startPull(parent context.Context, spec pullSpec) (*pull, error) {
 	}
 	proc, err := startPuller(ctx, spec, pcmOut)
 	if err != nil {
-		stop()
+		stop(nil)
 		sp.CloseWrite(err)
 		_ = sp.Close()
 		if pcmOut != nil {
@@ -110,16 +105,18 @@ func startPull(parent context.Context, spec pullSpec) (*pull, error) {
 		proc:     proc,
 		stop:     stop,
 		begins:   spec.begins,
-		timeline: spec.keepTimeline && !spec.live,
+		rung:     spec.rung,
+		index:    spec.index,
+		timeline: spec.keepTimeline,
 		done:     make(chan struct{}),
-	}
-	if cuts := encoding.SpoolFormat.Cuts; !spec.live && cuts != nil {
-		p.index = splice.NewIndex(cuts.Scanner())
 	}
 
 	go p.run(ctx)
 	return p, nil
 }
+
+// errReplaced stops a read whose place another has taken.
+var errReplaced = errors.New("another read took its place")
 
 // startPuller runs the read's ffmpeg, teeing PCM into pcmOut where there is one.
 func startPuller(ctx context.Context, spec pullSpec, pcmOut *io.PipeWriter) (*ffmpeg.Process, error) {
@@ -182,8 +179,8 @@ func (p *pull) run(ctx context.Context) {
 	if p.proc.Evidence().ExitStatus < 0 {
 		processErr = nil
 	}
-	if p.continuedBy.Load() != nil {
-		// Stopped on purpose, its place taken: what carried it on speaks for the read from now on.
+	if context.Cause(ctx) == errReplaced {
+		// Stopped on purpose, so what it made is whole as far as it goes.
 		p.spool.CloseWrite(nil)
 		return
 	}
@@ -200,86 +197,36 @@ func (p *pull) run(ctx context.Context) {
 	}
 }
 
-// Progress is the process's -progress sample, counted from where this read began, whichever read carried it on.
-func (p *pull) Progress() media.Progress {
-	made, _ := p.progress()
+// progress is what this read has made, counted from where it began.
+func (p *pull) progress() media.Progress {
+	made := p.proc.Progress()
+	if p.timeline {
+		made.Position = p.index.Extent()
+	}
 	return made
 }
 
-// progress is Progress, and whether a seek lies among the reads that carried this one on.
-func (p *pull) progress() (media.Progress, bool) {
-	made := p.proc.Progress()
-	if p.timeline && p.index != nil {
-		made.Position = p.index.Extent()
-	}
-	c := p.continuedBy.Load()
-	if c == nil {
-		return made, false
-	}
-	later, sought := c.next.progress()
-	later.Position += c.next.begins - p.begins
-	sought = sought || c.seek
-	if !sought && later.Position < made.Position {
-		// Another rung starts a little behind where this one got to, and what is said of the read does not go back for it.
-		later.Position = made.Position
-	}
-	return later, sought
+// clockAt is the time its clock says where the program is at, once its picture began.
+func (p *pull) clockAt(at time.Duration) time.Duration {
+	origin, _ := p.index.First()
+	return origin + at - p.begins
 }
 
-// continueWith ends this read for next, another rung carrying on where it got to.
-func (p *pull) continueWith(next *pull) { p.carryOn(&continuation{next: next}) }
-
-// A seek resets progress, so no previous high-water mark applies. Keep
-// readers already observing the old tail in sync, then bypass the old chain.
-func (p *pull) seekWith(previous, next *pull) {
-	c := &continuation{next: next, seek: true}
-	previous.carryOn(c)
-	if p != previous {
-		p.continuedBy.Store(c)
-	}
+// programAt is where the program is when its clock says pts.
+func (p *pull) programAt(pts time.Duration) time.Duration {
+	origin, _ := p.index.First()
+	return p.begins + pts - origin
 }
 
-func (p *pull) carryOn(c *continuation) {
-	p.continuedBy.Store(c)
-	p.stop()
-}
-
-// tail is the read that carries on from this one, or this one.
-func (p *pull) tail() *pull {
-	for c := p.continuedBy.Load(); c != nil; c = p.continuedBy.Load() {
-		p = c.next
-	}
-	return p
-}
-
-// Done is closed once the read that speaks for this one has finished, cleanly or not, and its spool's write side with it.
-func (p *pull) Done() <-chan struct{} { return p.tail().done }
-
-// Fed is never a read's: castor holds none of its input.
-func (p *pull) Fed() bool { return false }
-
-func (p *pull) HardwareEncoder() string { return production.HardwareEncoder(p.floor.Video) }
-
-func (p *pull) Err() error {
-	t := p.tail()
-	select {
-	case <-t.done:
-		return t.err
-	default:
-		return nil
-	}
-}
-
-// joined waits for this read alone to end, whoever carried it on, and is how its owner releases it.
+// joined waits for the read to end, and is how its owner releases it.
 func (p *pull) joined() error {
 	<-p.done
 	return p.err
 }
 
-func (p *pull) Evidence() []string { return p.tail().proc.Evidence().Lines }
-
-// lostMedia reports a read that ended short of what its source declared.
-func (p *pull) lostMedia() bool { return p.tail().proc.LostMedia() }
-
-// copying is the halves this read passed through untouched, which is what a recovery must stop asking for.
-func (p *pull) copying() media.Axes { return p.floor.Copied() }
+// retire releases a read of its own scope, once nothing reads what it made; another is released with the delivery.
+func (p *pull) retire() {
+	if p.own != nil {
+		p.own.Retire()
+	}
+}

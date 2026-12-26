@@ -57,6 +57,12 @@ func (r *Resolver) Resolve(ctx context.Context, stream *Stream, chosen Rendition
 	}
 	// Captions given with the link come before those the source publishes.
 	resolved.Rendition.Captions = slices.Concat(stream.Captions, resolved.Rendition.Captions)
+	for i := range resolved.Rendition.Captions {
+		c := &resolved.Rendition.Captions[i]
+		if c.URL != nil {
+			c.Headers = HeadersFor(stream.URL, c.URL, stream.Headers)
+		}
+	}
 	if selected := resolved.Rendition.AudioLanguage; selected != "" && len(r.env.AudioLanguages) > 0 {
 		matched := false
 		for _, preferred := range r.env.AudioLanguages {

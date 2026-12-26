@@ -13,7 +13,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file castor/media/v1/device.proto.
  */
 export const file_castor_media_v1_device: GenFile = /*@__PURE__*/
-  fileDesc("ChxjYXN0b3IvbWVkaWEvdjEvZGV2aWNlLnByb3RvEg9jYXN0b3IubWVkaWEudjEiZQoMRHJpdmVSZXF1ZXN0EhgKB2Nhc3RfaWQYASABKAlCB7pIBHICEAESOwoMY2FwYWJpbGl0aWVzGAIgASgLMh0uY2FzdG9yLm1lZGlhLnYxLkNhcGFiaWxpdGllc0IGukgDyAEBIkgKDURyaXZlUmVzcG9uc2USNwoHY29tbWFuZBgBIAEoCzIeLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kQga6SAPIAQEi0AIKDUFuc3dlclJlcXVlc3QSGAoHY2FzdF9pZBgBIAEoCUIHukgEcgIQARIbCgpjb21tYW5kX2lkGAIgASgJQge6SARyAhABEjMKBGRvbmUYAyABKAsyIy5jYXN0b3IubWVkaWEudjEuQW5zd2VyUmVxdWVzdC5Eb25lSAASLQoFZXJyb3IYBCABKAsyHC5jYXN0b3IubWVkaWEudjEuRGV2aWNlRXJyb3JIABI7Cghwb3NpdGlvbhgFIAEoCzInLmNhc3Rvci5tZWRpYS52MS5BbnN3ZXJSZXF1ZXN0LlBvc2l0aW9uSAAaBgoERG9uZRpOCghQb3NpdGlvbhIyCgJhdBgBIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbkILukgIyAEBqgECMgASDgoGcGF1c2VkGAIgASgIQg8KBmFuc3dlchIFukgCCAEiEAoOQW5zd2VyUmVzcG9uc2UioAEKDENhcGFiaWxpdGllcxI8Cgdmb3JtYXRzGAEgAygLMh4uY2FzdG9yLm1lZGlhLnYxLkZvcm1hdFN1cHBvcnRCC7pICJIBBQgBEIABEhIKCnByb3ZlbmFuY2UYAiABKAkSFAoMZGVpbnRlcmxhY2VzGAMgASgIEhIKCnNlbGZfZmV0Y2gYBSABKAhKBAgEEAVSDnNlcnZlZF9oZWFkZXJzIv8CCg1Gb3JtYXRTdXBwb3J0EjoKC3Byb2dyZXNzaXZlGAEgASgLMiMuY2FzdG9yLm1lZGlhLnYxLlByb2dyZXNzaXZlU3VwcG9ydEgAEioKA2hscxgCIAEoCzIbLmNhc3Rvci5tZWRpYS52MS5ITFNTdXBwb3J0SAASLgoFdmlkZW8YAyABKAsyHS5jYXN0b3IubWVkaWEudjEuVmlkZW9TdXBwb3J0SAESLgoFYXVkaW8YBCABKAsyHS5jYXN0b3IubWVkaWEudjEuQXVkaW9TdXBwb3J0SAESKAoCYXYYBSABKAsyGi5jYXN0b3IubWVkaWEudjEuQVZTdXBwb3J0SAESQQoIY2FwdGlvbnMYBiADKA4yHi5jYXN0b3IubWVkaWEudjEuQ2FwdGlvbkZvcm1hdEIPukgMkgEJIgeCAQQQASAAQhIKCXRyYW5zcG9ydBIFukgCCAFCDwoGdHJhY2tzEgW6SAIIAUoECAcQCFIOc2VydmVkX2hlYWRlcnMidwoJQVZTdXBwb3J0EjQKBXZpZGVvGAEgASgLMh0uY2FzdG9yLm1lZGlhLnYxLlZpZGVvU3VwcG9ydEIGukgDyAEBEjQKBWF1ZGlvGAIgASgLMh0uY2FzdG9yLm1lZGlhLnYxLkF1ZGlvU3VwcG9ydEIGukgDyAEBIvkCChJQcm9ncmVzc2l2ZVN1cHBvcnQSTAoJY29udGFpbmVyGAEgASgOMi0uY2FzdG9yLm1lZGlhLnYxLlByb2dyZXNzaXZlU3VwcG9ydC5Db250YWluZXJCCrpIB4IBBBABIAASZwoOc2VydmVkX2hlYWRlcnMYAiADKAsyNi5jYXN0b3IubWVkaWEudjEuUHJvZ3Jlc3NpdmVTdXBwb3J0LlNlcnZlZEhlYWRlcnNFbnRyeUIXukgUmgERIgVyA8ABASoIcgbIAQDAAQIaNAoSU2VydmVkSGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEidgoJQ29udGFpbmVyEhkKFUNPTlRBSU5FUl9VTlNQRUNJRklFRBAAEhEKDUNPTlRBSU5FUl9NUDQQARIUChBDT05UQUlORVJfTVBFR1RTEAISEQoNQ09OVEFJTkVSX01LVhADEhIKDkNPTlRBSU5FUl9XRUJNEAQizwIKCkhMU1N1cHBvcnQSQgoJc3VidGl0bGVzGAEgASgOMiUuY2FzdG9yLm1lZGlhLnYxLkhMU1N1cHBvcnQuU3VidGl0bGVzQgi6SAWCAQIQARJgChVleHRyYV9zZWdtZW50X2Zvcm1hdHMYAiADKA4yLi5jYXN0b3IubWVkaWEudjEuSExTU3VwcG9ydC5FeHRyYVNlZ21lbnRGb3JtYXRCEbpIDpIBCxAQGAEiBYIBAiAAIjwKCVN1YnRpdGxlcxIZChVTVUJUSVRMRVNfVU5TUEVDSUZJRUQQABIUChBTVUJUSVRMRVNfV0VCVlRUEAEiXQoSRXh0cmFTZWdtZW50Rm9ybWF0EiQKIEVYVFJBX1NFR01FTlRfRk9STUFUX1VOU1BFQ0lGSUVEEAASIQodRVhUUkFfU0VHTUVOVF9GT1JNQVRfVElLVElLUFgQASKmAQoMVmlkZW9TdXBwb3J0EiwKBGgyNjQYASABKAsyHC5jYXN0b3IubWVkaWEudjEuSDI2NFN1cHBvcnRIABIsCgRoZXZjGAIgASgLMhwuY2FzdG9yLm1lZGlhLnYxLkhFVkNTdXBwb3J0SAASKgoDdnA4GAMgASgLMhsuY2FzdG9yLm1lZGlhLnYxLlZQOFN1cHBvcnRIAEIOCgVjb2RlYxIFukgCCAEi7QEKC0gyNjRTdXBwb3J0EksKCHByb2ZpbGVzGAEgAygOMiQuY2FzdG9yLm1lZGlhLnYxLkgyNjRTdXBwb3J0LlByb2ZpbGVCE7pIEJIBDRAEGAEiB4IBBBABIAASEQoJbWF4X2xldmVsGAIgASgNIn4KB1Byb2ZpbGUSFwoTUFJPRklMRV9VTlNQRUNJRklFRBAAEiAKHFBST0ZJTEVfQ09OU1RSQUlORURfQkFTRUxJTkUQARIUChBQUk9GSUxFX0JBU0VMSU5FEAISEAoMUFJPRklMRV9NQUlOEAMSEAoMUFJPRklMRV9ISUdIEAQi4gEKC0hFVkNTdXBwb3J0EksKCHByb2ZpbGVzGAEgAygOMiQuY2FzdG9yLm1lZGlhLnYxLkhFVkNTdXBwb3J0LlByb2ZpbGVCE7pIEJIBDRACGAEiB4IBBBABIAASKAoKYml0X2RlcHRocxgCIAMoDUIUukgRkgEOEAMYASIIKgYwCDAKMAwSEQoJbWF4X2xldmVsGAMgASgNIkkKB1Byb2ZpbGUSFwoTUFJPRklMRV9VTlNQRUNJRklFRBAAEhAKDFBST0ZJTEVfTUFJThABEhMKD1BST0ZJTEVfTUFJTl8xMBACIgwKClZQOFN1cHBvcnQiXAoMQXVkaW9TdXBwb3J0EjYKBWNvZGVjGAEgASgOMhsuY2FzdG9yLm1lZGlhLnYxLkF1ZGlvQ29kZWNCCrpIB4IBBBABIAASFAoMbWF4X2NoYW5uZWxzGAIgASgNIt8RCg1EZXZpY2VDb21tYW5kEjMKBGNhbGwYASABKAsyIy5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5DYWxsSAASNwoGY2FuY2VsGAIgASgLMiUuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuQ2FuY2VsSAAazwIKBENhbGwSEwoCaWQYASABKAlCB7pIBHICEAESMwoEcGxheRgCIAEoCzIjLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBsYXlIABI8Cglhd2FpdF9lbmQYAyABKAsyJy5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5Bd2FpdEVuZEgAEjUKBXBhdXNlGAQgASgLMiQuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGF1c2VIABI3CgZyZXN1bWUYBSABKAsyJS5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5SZXN1bWVIABI7Cghwb3NpdGlvbhgGIAEoCzInLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBvc2l0aW9uSABCEgoJb3BlcmF0aW9uEgW6SAIIARqKDAoEUGxheRIkCgN1cmwYASABKAlCF7pIFHISKIBAMgpeaHR0cHM/Oi8viAEBEjgKCGNhcHRpb25zGAMgAygLMiYuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuQ2FwdGlvbhI8CgZzb3VyY2UYBiABKAsyKi5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5QbGF5LlNvdXJjZUgAEkYKC3Byb2dyZXNzaXZlGAcgASgLMi8uY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGxheS5Qcm9ncmVzc2l2ZUgAEkAKCHBsYXlsaXN0GAggASgLMiwuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGxheS5QbGF5bGlzdEgAGsABCgZTb3VyY2USOQoJY29udGFpbmVyGAEgASgOMhouY2FzdG9yLm1lZGlhLnYxLkNvbnRhaW5lckIKukgHggEEEAEgABI3CghkdXJhdGlvbhgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbkIIukgFqgECKgBIABI4CgRsaXZlGAMgASgLMiguY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGxheS5MaXZlSABCCAoGbGVuZ3RoGusCCgtQcm9ncmVzc2l2ZRJYCgljb250YWluZXIYASABKA4yOS5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5QbGF5LlByb2dyZXNzaXZlLkNvbnRhaW5lckIKukgHggEEEAEgABI+CgdydW50aW1lGAIgASgLMisuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGxheS5SdW50aW1lSAASOAoEbGl2ZRgDIAEoCzIoLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBsYXkuTGl2ZUgAInwKCUNvbnRhaW5lchIZChVDT05UQUlORVJfVU5TUEVDSUZJRUQQABIRCg1DT05UQUlORVJfTVA0EAESFAoQQ09OVEFJTkVSX01QRUdUUxACEhEKDUNPTlRBSU5FUl9NS1YQBBISCg5DT05UQUlORVJfV0VCTRAFIgQIAxADQgoKCHRpbWVsaW5lGswBCgdSdW50aW1lEjgKCGR1cmF0aW9uGAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uQgu6SAjIAQGqAQIqABJKCgRzZWVrGAIgASgOMjAuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGxheS5SdW50aW1lLlNlZWtCCrpIB4IBBBABIAAiOwoEU2VlaxIUChBTRUVLX1VOU1BFQ0lGSUVEEAASDgoKU0VFS19TVEFSVBABEg0KCVNFRUtfVElNRRACGv8CCghQbGF5bGlzdBI3CghkdXJhdGlvbhgBIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbkIIukgFqgECKgBIABI4CgRsaXZlGAMgASgLMiguY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGxheS5MaXZlSAASVAoIc2VnbWVudHMYAiABKA4yNi5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5QbGF5LlBsYXlsaXN0LkNvbnRhaW5lckIKukgHggEEEAEgABJPChFlbWJlZGRlZF9jYXB0aW9ucxgEIAEoCzI0LmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBsYXkuRW1iZWRkZWRDYXB0aW9ucyJPCglDb250YWluZXISGQoVQ09OVEFJTkVSX1VOU1BFQ0lGSUVEEAASEQoNQ09OVEFJTkVSX01QNBABEhQKEENPTlRBSU5FUl9NUEVHVFMQAkIICgZsZW5ndGgaEgoQRW1iZWRkZWRDYXB0aW9ucxoGCgRMaXZlQg8KBnN0cmVhbRIFukgCCAFKBAgCEANKBAgEEAVKBAgFEAZSCWNvbnRhaW5lclIIZHVyYXRpb25SBHNlZWsanAEKB0NhcHRpb24SJAoDdXJsGAEgASgJQhe6SBRyEiiAQDIKXmh0dHBzPzovL4gBARI6CgZmb3JtYXQYAiABKA4yHi5jYXN0b3IubWVkaWEudjEuQ2FwdGlvbkZvcm1hdEIKukgHggEEEAEgABIQCghsYW5ndWFnZRgDIAEoCRIMCgRuYW1lGAQgASgJEg8KB2RlZmF1bHQYBSABKAgaCgoIQXdhaXRFbmQaBwoFUGF1c2UaCAoGUmVzdW1lGgoKCFBvc2l0aW9uGiUKBkNhbmNlbBIbCgpjb21tYW5kX2lkGAEgASgJQge6SARyAhABQhAKB2NvbW1hbmQSBbpIAggBIqUBCgtEZXZpY2VFcnJvchIaCgdtZXNzYWdlGAEgASgJQge6SARyAhABSAASMQoEZ29uZRgCIAEoCzIhLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VFcnJvci5Hb25lSAAaNwoER29uZRIOCgZkZXZpY2UYASABKAkSEAoIb2JzZXJ2ZWQYAiABKAkSDQoFY2F1c2UYAyABKAlCDgoFZXJyb3ISBbpIAggBKl8KDUNhcHRpb25Gb3JtYXQSHgoaQ0FQVElPTl9GT1JNQVRfVU5TUEVDSUZJRUQQABIWChJDQVBUSU9OX0ZPUk1BVF9WVFQQARIWChJDQVBUSU9OX0ZPUk1BVF9TUlQQAirpAQoJQ29udGFpbmVyEhkKFUNPTlRBSU5FUl9VTlNQRUNJRklFRBAAEiAKDUNPTlRBSU5FUl9NUDQQARoNwvMYCXZpZGVvL21wNBIkChBDT05UQUlORVJfTVBFR1RTEAIaDsLzGAp2aWRlby9tcDJ0EiwKDUNPTlRBSU5FUl9ITFMQAxoZwvMYFWFwcGxpY2F0aW9uL3gtbXBlZ1VSTBInCg1DT05UQUlORVJfTUtWEAQaFMLzGBB2aWRlby94LW1hdHJvc2thEiIKDkNPTlRBSU5FUl9XRUJNEAUaDsLzGAp2aWRlby93ZWJtKpYBCgpBdWRpb0NvZGVjEhsKF0FVRElPX0NPREVDX1VOU1BFQ0lGSUVEEAASEwoPQVVESU9fQ09ERUNfQUFDEAESEwoPQVVESU9fQ09ERUNfQUMzEAISFAoQQVVESU9fQ09ERUNfRUFDMxADEhMKD0FVRElPX0NPREVDX01QMxAEEhYKEkFVRElPX0NPREVDX1ZPUkJJUxAFMqQBCg1EZXZpY2VTZXJ2aWNlEkgKBURyaXZlEh0uY2FzdG9yLm1lZGlhLnYxLkRyaXZlUmVxdWVzdBoeLmNhc3Rvci5tZWRpYS52MS5Ecml2ZVJlc3BvbnNlMAESSQoGQW5zd2VyEh4uY2FzdG9yLm1lZGlhLnYxLkFuc3dlclJlcXVlc3QaHy5jYXN0b3IubWVkaWEudjEuQW5zd2VyUmVzcG9uc2U6NwoEbWltZRIhLmdvb2dsZS5wcm90b2J1Zi5FbnVtVmFsdWVPcHRpb25zGLiOAyABKAlSBG1pbWViBnByb3RvMw", [file_buf_validate_validate, file_google_protobuf_descriptor, file_google_protobuf_duration]);
+  fileDesc("ChxjYXN0b3IvbWVkaWEvdjEvZGV2aWNlLnByb3RvEg9jYXN0b3IubWVkaWEudjEiZQoMRHJpdmVSZXF1ZXN0EhgKB2Nhc3RfaWQYASABKAlCB7pIBHICEAESOwoMY2FwYWJpbGl0aWVzGAIgASgLMh0uY2FzdG9yLm1lZGlhLnYxLkNhcGFiaWxpdGllc0IGukgDyAEBIkgKDURyaXZlUmVzcG9uc2USNwoHY29tbWFuZBgBIAEoCzIeLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kQga6SAPIAQEi0AIKDUFuc3dlclJlcXVlc3QSGAoHY2FzdF9pZBgBIAEoCUIHukgEcgIQARIbCgpjb21tYW5kX2lkGAIgASgJQge6SARyAhABEjMKBGRvbmUYAyABKAsyIy5jYXN0b3IubWVkaWEudjEuQW5zd2VyUmVxdWVzdC5Eb25lSAASLQoFZXJyb3IYBCABKAsyHC5jYXN0b3IubWVkaWEudjEuRGV2aWNlRXJyb3JIABI7Cghwb3NpdGlvbhgFIAEoCzInLmNhc3Rvci5tZWRpYS52MS5BbnN3ZXJSZXF1ZXN0LlBvc2l0aW9uSAAaBgoERG9uZRpOCghQb3NpdGlvbhIyCgJhdBgBIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbkILukgIyAEBqgECMgASDgoGcGF1c2VkGAIgASgIQg8KBmFuc3dlchIFukgCCAEiEAoOQW5zd2VyUmVzcG9uc2UioAEKDENhcGFiaWxpdGllcxI8Cgdmb3JtYXRzGAEgAygLMh4uY2FzdG9yLm1lZGlhLnYxLkZvcm1hdFN1cHBvcnRCC7pICJIBBQgBEIABEhIKCnByb3ZlbmFuY2UYAiABKAkSFAoMZGVpbnRlcmxhY2VzGAMgASgIEhIKCnNlbGZfZmV0Y2gYBSABKAhKBAgEEAVSDnNlcnZlZF9oZWFkZXJzIv8CCg1Gb3JtYXRTdXBwb3J0EjoKC3Byb2dyZXNzaXZlGAEgASgLMiMuY2FzdG9yLm1lZGlhLnYxLlByb2dyZXNzaXZlU3VwcG9ydEgAEioKA2hscxgCIAEoCzIbLmNhc3Rvci5tZWRpYS52MS5ITFNTdXBwb3J0SAASLgoFdmlkZW8YAyABKAsyHS5jYXN0b3IubWVkaWEudjEuVmlkZW9TdXBwb3J0SAESLgoFYXVkaW8YBCABKAsyHS5jYXN0b3IubWVkaWEudjEuQXVkaW9TdXBwb3J0SAESKAoCYXYYBSABKAsyGi5jYXN0b3IubWVkaWEudjEuQVZTdXBwb3J0SAESQQoIY2FwdGlvbnMYBiADKA4yHi5jYXN0b3IubWVkaWEudjEuQ2FwdGlvbkZvcm1hdEIPukgMkgEJIgeCAQQQASAAQhIKCXRyYW5zcG9ydBIFukgCCAFCDwoGdHJhY2tzEgW6SAIIAUoECAcQCFIOc2VydmVkX2hlYWRlcnMidwoJQVZTdXBwb3J0EjQKBXZpZGVvGAEgASgLMh0uY2FzdG9yLm1lZGlhLnYxLlZpZGVvU3VwcG9ydEIGukgDyAEBEjQKBWF1ZGlvGAIgASgLMh0uY2FzdG9yLm1lZGlhLnYxLkF1ZGlvU3VwcG9ydEIGukgDyAEBIoQFChJQcm9ncmVzc2l2ZVN1cHBvcnQSTAoJY29udGFpbmVyGAEgASgOMi0uY2FzdG9yLm1lZGlhLnYxLlByb2dyZXNzaXZlU3VwcG9ydC5Db250YWluZXJCCrpIB4IBBBABIAASZwoOc2VydmVkX2hlYWRlcnMYAiADKAsyNi5jYXN0b3IubWVkaWEudjEuUHJvZ3Jlc3NpdmVTdXBwb3J0LlNlcnZlZEhlYWRlcnNFbnRyeUIXukgUmgERIgVyA8ABASoIcgbIAQDAAQISPwoJdGltZV9zZWVrGAMgASgLMiwuY2FzdG9yLm1lZGlhLnYxLlByb2dyZXNzaXZlU3VwcG9ydC5UaW1lU2Vlaxo0ChJTZXJ2ZWRIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARqfAQoIVGltZVNlZWsSYwoHaGVhZGVycxgBIAMoCzI5LmNhc3Rvci5tZWRpYS52MS5Qcm9ncmVzc2l2ZVN1cHBvcnQuVGltZVNlZWsuSGVhZGVyc0VudHJ5Qhe6SBSaAREiBXIDwAEBKghyBsgBAMABAhouCgxIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKdAQoJQ29udGFpbmVyEhkKFUNPTlRBSU5FUl9VTlNQRUNJRklFRBAAEhEKDUNPTlRBSU5FUl9NUDQQARIUChBDT05UQUlORVJfTVBFR1RTEAISEQoNQ09OVEFJTkVSX01LVhADEhIKDkNPTlRBSU5FUl9XRUJNEAQSEgoOQ09OVEFJTkVSX0FEVFMQBRIRCg1DT05UQUlORVJfV0FWEAYizwIKCkhMU1N1cHBvcnQSQgoJc3VidGl0bGVzGAEgASgOMiUuY2FzdG9yLm1lZGlhLnYxLkhMU1N1cHBvcnQuU3VidGl0bGVzQgi6SAWCAQIQARJgChVleHRyYV9zZWdtZW50X2Zvcm1hdHMYAiADKA4yLi5jYXN0b3IubWVkaWEudjEuSExTU3VwcG9ydC5FeHRyYVNlZ21lbnRGb3JtYXRCEbpIDpIBCxAQGAEiBYIBAiAAIjwKCVN1YnRpdGxlcxIZChVTVUJUSVRMRVNfVU5TUEVDSUZJRUQQABIUChBTVUJUSVRMRVNfV0VCVlRUEAEiXQoSRXh0cmFTZWdtZW50Rm9ybWF0EiQKIEVYVFJBX1NFR01FTlRfRk9STUFUX1VOU1BFQ0lGSUVEEAASIQodRVhUUkFfU0VHTUVOVF9GT1JNQVRfVElLVElLUFgQASKmAQoMVmlkZW9TdXBwb3J0EiwKBGgyNjQYASABKAsyHC5jYXN0b3IubWVkaWEudjEuSDI2NFN1cHBvcnRIABIsCgRoZXZjGAIgASgLMhwuY2FzdG9yLm1lZGlhLnYxLkhFVkNTdXBwb3J0SAASKgoDdnA4GAMgASgLMhsuY2FzdG9yLm1lZGlhLnYxLlZQOFN1cHBvcnRIAEIOCgVjb2RlYxIFukgCCAEi7QEKC0gyNjRTdXBwb3J0EksKCHByb2ZpbGVzGAEgAygOMiQuY2FzdG9yLm1lZGlhLnYxLkgyNjRTdXBwb3J0LlByb2ZpbGVCE7pIEJIBDRAEGAEiB4IBBBABIAASEQoJbWF4X2xldmVsGAIgASgNIn4KB1Byb2ZpbGUSFwoTUFJPRklMRV9VTlNQRUNJRklFRBAAEiAKHFBST0ZJTEVfQ09OU1RSQUlORURfQkFTRUxJTkUQARIUChBQUk9GSUxFX0JBU0VMSU5FEAISEAoMUFJPRklMRV9NQUlOEAMSEAoMUFJPRklMRV9ISUdIEAQi4gEKC0hFVkNTdXBwb3J0EksKCHByb2ZpbGVzGAEgAygOMiQuY2FzdG9yLm1lZGlhLnYxLkhFVkNTdXBwb3J0LlByb2ZpbGVCE7pIEJIBDRACGAEiB4IBBBABIAASKAoKYml0X2RlcHRocxgCIAMoDUIUukgRkgEOEAMYASIIKgYwCDAKMAwSEQoJbWF4X2xldmVsGAMgASgNIkkKB1Byb2ZpbGUSFwoTUFJPRklMRV9VTlNQRUNJRklFRBAAEhAKDFBST0ZJTEVfTUFJThABEhMKD1BST0ZJTEVfTUFJTl8xMBACIgwKClZQOFN1cHBvcnQiXAoMQXVkaW9TdXBwb3J0EjYKBWNvZGVjGAEgASgOMhsuY2FzdG9yLm1lZGlhLnYxLkF1ZGlvQ29kZWNCCrpIB4IBBBABIAASFAoMbWF4X2NoYW5uZWxzGAIgASgNIrsTCg1EZXZpY2VDb21tYW5kEjMKBGNhbGwYASABKAsyIy5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5DYWxsSAASNwoGY2FuY2VsGAIgASgLMiUuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuQ2FuY2VsSAAauQMKBENhbGwSEwoCaWQYASABKAlCB7pIBHICEAESMwoEcGxheRgCIAEoCzIjLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBsYXlIABI8Cglhd2FpdF9lbmQYAyABKAsyJy5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5Bd2FpdEVuZEgAEjUKBXBhdXNlGAQgASgLMiQuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGF1c2VIABI3CgZyZXN1bWUYBSABKAsyJS5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5SZXN1bWVIABI7Cghwb3NpdGlvbhgGIAEoCzInLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBvc2l0aW9uSAASMwoEc3RvcBgHIAEoCzIjLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlN0b3BIABIzCgRzZWVrGAggASgLMiMuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuU2Vla0gAQhIKCW9wZXJhdGlvbhIFukgCCAEasgwKBFBsYXkSJAoDdXJsGAEgASgJQhe6SBRyEiiAQDIKXmh0dHBzPzovL4gBARI4CghjYXB0aW9ucxgDIAMoCzImLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLkNhcHRpb24SPAoGc291cmNlGAYgASgLMiouY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGxheS5Tb3VyY2VIABJGCgtwcm9ncmVzc2l2ZRgHIAEoCzIvLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBsYXkuUHJvZ3Jlc3NpdmVIABJACghwbGF5bGlzdBgIIAEoCzIsLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBsYXkuUGxheWxpc3RIABrAAQoGU291cmNlEjkKCWNvbnRhaW5lchgBIAEoDjIaLmNhc3Rvci5tZWRpYS52MS5Db250YWluZXJCCrpIB4IBBBABIAASNwoIZHVyYXRpb24YAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb25CCLpIBaoBAioASAASOAoEbGl2ZRgDIAEoCzIoLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBsYXkuTGl2ZUgAQggKBmxlbmd0aBqTAwoLUHJvZ3Jlc3NpdmUSWAoJY29udGFpbmVyGAEgASgOMjkuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGxheS5Qcm9ncmVzc2l2ZS5Db250YWluZXJCCrpIB4IBBBABIAASPgoHcnVudGltZRgCIAEoCzIrLmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBsYXkuUnVudGltZUgAEjgKBGxpdmUYAyABKAsyKC5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5QbGF5LkxpdmVIACKjAQoJQ29udGFpbmVyEhkKFUNPTlRBSU5FUl9VTlNQRUNJRklFRBAAEhEKDUNPTlRBSU5FUl9NUDQQARIUChBDT05UQUlORVJfTVBFR1RTEAISEQoNQ09OVEFJTkVSX01LVhAEEhIKDkNPTlRBSU5FUl9XRUJNEAUSEgoOQ09OVEFJTkVSX0FEVFMQBhIRCg1DT05UQUlORVJfV0FWEAciBAgDEANCCgoIdGltZWxpbmUazAEKB1J1bnRpbWUSOAoIZHVyYXRpb24YASABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb25CC7pICMgBAaoBAioAEkoKBHNlZWsYAiABKA4yMC5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5QbGF5LlJ1bnRpbWUuU2Vla0IKukgHggEEEAEgACI7CgRTZWVrEhQKEFNFRUtfVU5TUEVDSUZJRUQQABIOCgpTRUVLX1NUQVJUEAESDQoJU0VFS19USU1FEAIa/wIKCFBsYXlsaXN0EjcKCGR1cmF0aW9uGAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uQgi6SAWqAQIqAEgAEjgKBGxpdmUYAyABKAsyKC5jYXN0b3IubWVkaWEudjEuRGV2aWNlQ29tbWFuZC5QbGF5LkxpdmVIABJUCghzZWdtZW50cxgCIAEoDjI2LmNhc3Rvci5tZWRpYS52MS5EZXZpY2VDb21tYW5kLlBsYXkuUGxheWxpc3QuQ29udGFpbmVyQgq6SAeCAQQQASAAEk8KEWVtYmVkZGVkX2NhcHRpb25zGAQgASgLMjQuY2FzdG9yLm1lZGlhLnYxLkRldmljZUNvbW1hbmQuUGxheS5FbWJlZGRlZENhcHRpb25zIk8KCUNvbnRhaW5lchIZChVDT05UQUlORVJfVU5TUEVDSUZJRUQQABIRCg1DT05UQUlORVJfTVA0EAESFAoQQ09OVEFJTkVSX01QRUdUUxACQggKBmxlbmd0aBoSChBFbWJlZGRlZENhcHRpb25zGgYKBExpdmVCDwoGc3RyZWFtEgW6SAIIAUoECAIQA0oECAQQBUoECAUQBlIJY29udGFpbmVyUghkdXJhdGlvblIEc2VlaxqcAQoHQ2FwdGlvbhIkCgN1cmwYASABKAlCF7pIFHISKIBAMgpeaHR0cHM/Oi8viAEBEjoKBmZvcm1hdBgCIAEoDjIeLmNhc3Rvci5tZWRpYS52MS5DYXB0aW9uRm9ybWF0Qgq6SAeCAQQQASAAEhAKCGxhbmd1YWdlGAMgASgJEgwKBG5hbWUYBCABKAkSDwoHZGVmYXVsdBgFIAEoCBoKCghBd2FpdEVuZBoHCgVQYXVzZRoICgZSZXN1bWUaCgoIUG9zaXRpb24aBgoEU3RvcBpACgRTZWVrEjgKCHBvc2l0aW9uGAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uQgu6SAjIAQGqAQIyABolCgZDYW5jZWwSGwoKY29tbWFuZF9pZBgBIAEoCUIHukgEcgIQAUIQCgdjb21tYW5kEgW6SAIIASKEAgoLRGV2aWNlRXJyb3ISGgoHbWVzc2FnZRgBIAEoCUIHukgEcgIQAUgAEjEKBGdvbmUYAiABKAsyIS5jYXN0b3IubWVkaWEudjEuRGV2aWNlRXJyb3IuR29uZUgAEj8KC3Vuc3VwcG9ydGVkGAMgASgLMiguY2FzdG9yLm1lZGlhLnYxLkRldmljZUVycm9yLlVuc3VwcG9ydGVkSAAaHAoLVW5zdXBwb3J0ZWQSDQoFY2F1c2UYASABKAkaNwoER29uZRIOCgZkZXZpY2UYASABKAkSEAoIb2JzZXJ2ZWQYAiABKAkSDQoFY2F1c2UYAyABKAlCDgoFZXJyb3ISBbpIAggBKl8KDUNhcHRpb25Gb3JtYXQSHgoaQ0FQVElPTl9GT1JNQVRfVU5TUEVDSUZJRUQQABIWChJDQVBUSU9OX0ZPUk1BVF9WVFQQARIWChJDQVBUSU9OX0ZPUk1BVF9TUlQQAiquAgoJQ29udGFpbmVyEhkKFUNPTlRBSU5FUl9VTlNQRUNJRklFRBAAEiAKDUNPTlRBSU5FUl9NUDQQARoNwvMYCXZpZGVvL21wNBIkChBDT05UQUlORVJfTVBFR1RTEAIaDsLzGAp2aWRlby9tcDJ0EiwKDUNPTlRBSU5FUl9ITFMQAxoZwvMYFWFwcGxpY2F0aW9uL3gtbXBlZ1VSTBInCg1DT05UQUlORVJfTUtWEAQaFMLzGBB2aWRlby94LW1hdHJvc2thEiIKDkNPTlRBSU5FUl9XRUJNEAUaDsLzGAp2aWRlby93ZWJtEiEKDkNPTlRBSU5FUl9BRFRTEAYaDcLzGAlhdWRpby9hYWMSIAoNQ09OVEFJTkVSX1dBVhAHGg3C8xgJYXVkaW8vd2F2KrEBCgpBdWRpb0NvZGVjEhsKF0FVRElPX0NPREVDX1VOU1BFQ0lGSUVEEAASEwoPQVVESU9fQ09ERUNfQUFDEAESEwoPQVVESU9fQ09ERUNfQUMzEAISFAoQQVVESU9fQ09ERUNfRUFDMxADEhMKD0FVRElPX0NPREVDX01QMxAEEhYKEkFVRElPX0NPREVDX1ZPUkJJUxAFEhkKFUFVRElPX0NPREVDX1BDTV9TMTZMRRAGMqQBCg1EZXZpY2VTZXJ2aWNlEkgKBURyaXZlEh0uY2FzdG9yLm1lZGlhLnYxLkRyaXZlUmVxdWVzdBoeLmNhc3Rvci5tZWRpYS52MS5Ecml2ZVJlc3BvbnNlMAESSQoGQW5zd2VyEh4uY2FzdG9yLm1lZGlhLnYxLkFuc3dlclJlcXVlc3QaHy5jYXN0b3IubWVkaWEudjEuQW5zd2VyUmVzcG9uc2U6NwoEbWltZRIhLmdvb2dsZS5wcm90b2J1Zi5FbnVtVmFsdWVPcHRpb25zGLiOAyABKAlSBG1pbWViBnByb3RvMw", [file_buf_validate_validate, file_google_protobuf_descriptor, file_google_protobuf_duration]);
 
 /**
  * @generated from message castor.media.v1.DriveRequest
@@ -461,6 +461,13 @@ export type ProgressiveSupport = Message<"castor.media.v1.ProgressiveSupport"> &
    * @generated from field: map<string, string> served_headers = 2;
    */
   servedHeaders: { [key: string]: string };
+
+  /**
+   * time_seek is absent for a device that is not known to seek so.
+   *
+   * @generated from field: castor.media.v1.ProgressiveSupport.TimeSeek time_seek = 3;
+   */
+  timeSeek?: ProgressiveSupport_TimeSeek | undefined;
 };
 
 export type ProgressiveSupportValid = ProgressiveSupport;
@@ -471,6 +478,29 @@ export type ProgressiveSupportValid = ProgressiveSupport;
  */
 export const ProgressiveSupportSchema: GenMessage<ProgressiveSupport, {validType: ProgressiveSupportValid}> = /*@__PURE__*/
   messageDesc(file_castor_media_v1_device, 7);
+
+/**
+ * TimeSeek is a device that moves within a stream by asking for it from a position in time.
+ *
+ * @generated from message castor.media.v1.ProgressiveSupport.TimeSeek
+ */
+export type ProgressiveSupport_TimeSeek = Message<"castor.media.v1.ProgressiveSupport.TimeSeek"> & {
+  /**
+   * headers are set, over served_headers, on a stream the device may ask for that way.
+   *
+   * @generated from field: map<string, string> headers = 1;
+   */
+  headers: { [key: string]: string };
+};
+
+export type ProgressiveSupport_TimeSeekValid = ProgressiveSupport_TimeSeek;
+
+/**
+ * Describes the message castor.media.v1.ProgressiveSupport.TimeSeek.
+ * Use `create(ProgressiveSupport_TimeSeekSchema)` to create a new message.
+ */
+export const ProgressiveSupport_TimeSeekSchema: GenMessage<ProgressiveSupport_TimeSeek, {validType: ProgressiveSupport_TimeSeekValid}> = /*@__PURE__*/
+  messageDesc(file_castor_media_v1_device, 7, 0);
 
 /**
  * @generated from enum castor.media.v1.ProgressiveSupport.Container
@@ -500,6 +530,16 @@ export enum ProgressiveSupport_Container {
    * @generated from enum value: CONTAINER_WEBM = 4;
    */
   WEBM = 4,
+
+  /**
+   * @generated from enum value: CONTAINER_ADTS = 5;
+   */
+  ADTS = 5,
+
+  /**
+   * @generated from enum value: CONTAINER_WAV = 6;
+   */
+  WAV = 6,
 }
 
 /**
@@ -870,6 +910,18 @@ export type DeviceCommand_Call = Message<"castor.media.v1.DeviceCommand.Call"> &
      */
     value: DeviceCommand_Position;
     case: "position";
+  } | {
+    /**
+     * @generated from field: castor.media.v1.DeviceCommand.Stop stop = 7;
+     */
+    value: DeviceCommand_Stop;
+    case: "stop";
+  } | {
+    /**
+     * @generated from field: castor.media.v1.DeviceCommand.Seek seek = 8;
+     */
+    value: DeviceCommand_Seek;
+    case: "seek";
   } | { case: undefined; value?: undefined };
 };
 
@@ -915,6 +967,18 @@ export type DeviceCommand_CallValid = Message<"castor.media.v1.DeviceCommand.Cal
      */
     value: DeviceCommand_PositionValid;
     case: "position";
+  } | {
+    /**
+     * @generated from field: castor.media.v1.DeviceCommand.Stop stop = 7;
+     */
+    value: DeviceCommand_StopValid;
+    case: "stop";
+  } | {
+    /**
+     * @generated from field: castor.media.v1.DeviceCommand.Seek seek = 8;
+     */
+    value: DeviceCommand_SeekValid;
+    case: "seek";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1143,6 +1207,16 @@ export enum DeviceCommand_Play_Progressive_Container {
    * @generated from enum value: CONTAINER_WEBM = 5;
    */
   WEBM = 5,
+
+  /**
+   * @generated from enum value: CONTAINER_ADTS = 6;
+   */
+  ADTS = 6,
+
+  /**
+   * @generated from enum value: CONTAINER_WAV = 7;
+   */
+  WAV = 7,
 }
 
 /**
@@ -1427,6 +1501,54 @@ export const DeviceCommand_PositionSchema: GenMessage<DeviceCommand_Position, {v
   messageDesc(file_castor_media_v1_device, 14, 6);
 
 /**
+ * Stop ends the stream castor handed the device.
+ *
+ * @generated from message castor.media.v1.DeviceCommand.Stop
+ */
+export type DeviceCommand_Stop = Message<"castor.media.v1.DeviceCommand.Stop"> & {
+};
+
+export type DeviceCommand_StopValid = DeviceCommand_Stop;
+
+/**
+ * Describes the message castor.media.v1.DeviceCommand.Stop.
+ * Use `create(DeviceCommand_StopSchema)` to create a new message.
+ */
+export const DeviceCommand_StopSchema: GenMessage<DeviceCommand_Stop, {validType: DeviceCommand_StopValid}> = /*@__PURE__*/
+  messageDesc(file_castor_media_v1_device, 14, 7);
+
+/**
+ * Seek moves the device within the stream it plays, counted from that stream's own start, in whole seconds: the finest a DLNA renderer is told.
+ *
+ * @generated from message castor.media.v1.DeviceCommand.Seek
+ */
+export type DeviceCommand_Seek = Message<"castor.media.v1.DeviceCommand.Seek"> & {
+  /**
+   * @generated from field: google.protobuf.Duration position = 1;
+   */
+  position?: Duration | undefined;
+};
+
+/**
+ * Seek moves the device within the stream it plays, counted from that stream's own start, in whole seconds: the finest a DLNA renderer is told.
+ *
+ * @generated from message castor.media.v1.DeviceCommand.Seek
+ */
+export type DeviceCommand_SeekValid = Message<"castor.media.v1.DeviceCommand.Seek"> & {
+  /**
+   * @generated from field: google.protobuf.Duration position = 1;
+   */
+  position: Duration;
+};
+
+/**
+ * Describes the message castor.media.v1.DeviceCommand.Seek.
+ * Use `create(DeviceCommand_SeekSchema)` to create a new message.
+ */
+export const DeviceCommand_SeekSchema: GenMessage<DeviceCommand_Seek, {validType: DeviceCommand_SeekValid}> = /*@__PURE__*/
+  messageDesc(file_castor_media_v1_device, 14, 8);
+
+/**
  * @generated from message castor.media.v1.DeviceCommand.Cancel
  */
 export type DeviceCommand_Cancel = Message<"castor.media.v1.DeviceCommand.Cancel"> & {
@@ -1443,7 +1565,7 @@ export type DeviceCommand_CancelValid = DeviceCommand_Cancel;
  * Use `create(DeviceCommand_CancelSchema)` to create a new message.
  */
 export const DeviceCommand_CancelSchema: GenMessage<DeviceCommand_Cancel, {validType: DeviceCommand_CancelValid}> = /*@__PURE__*/
-  messageDesc(file_castor_media_v1_device, 14, 7);
+  messageDesc(file_castor_media_v1_device, 14, 9);
 
 /**
  * @generated from message castor.media.v1.DeviceError
@@ -1464,6 +1586,12 @@ export type DeviceError = Message<"castor.media.v1.DeviceError"> & {
      */
     value: DeviceError_Gone;
     case: "gone";
+  } | {
+    /**
+     * @generated from field: castor.media.v1.DeviceError.Unsupported unsupported = 3;
+     */
+    value: DeviceError_Unsupported;
+    case: "unsupported";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1475,6 +1603,27 @@ export type DeviceErrorValid = DeviceError;
  */
 export const DeviceErrorSchema: GenMessage<DeviceError, {validType: DeviceErrorValid}> = /*@__PURE__*/
   messageDesc(file_castor_media_v1_device, 15);
+
+/**
+ * Unsupported is a control the device does not have.
+ *
+ * @generated from message castor.media.v1.DeviceError.Unsupported
+ */
+export type DeviceError_Unsupported = Message<"castor.media.v1.DeviceError.Unsupported"> & {
+  /**
+   * @generated from field: string cause = 1;
+   */
+  cause: string;
+};
+
+export type DeviceError_UnsupportedValid = DeviceError_Unsupported;
+
+/**
+ * Describes the message castor.media.v1.DeviceError.Unsupported.
+ * Use `create(DeviceError_UnsupportedSchema)` to create a new message.
+ */
+export const DeviceError_UnsupportedSchema: GenMessage<DeviceError_Unsupported, {validType: DeviceError_UnsupportedValid}> = /*@__PURE__*/
+  messageDesc(file_castor_media_v1_device, 15, 0);
 
 /**
  * @generated from message castor.media.v1.DeviceError.Gone
@@ -1503,7 +1652,7 @@ export type DeviceError_GoneValid = DeviceError_Gone;
  * Use `create(DeviceError_GoneSchema)` to create a new message.
  */
 export const DeviceError_GoneSchema: GenMessage<DeviceError_Gone, {validType: DeviceError_GoneValid}> = /*@__PURE__*/
-  messageDesc(file_castor_media_v1_device, 15, 0);
+  messageDesc(file_castor_media_v1_device, 15, 1);
 
 /**
  * @generated from enum castor.media.v1.CaptionFormat
@@ -1564,6 +1713,18 @@ export enum Container {
    * @generated from enum value: CONTAINER_WEBM = 5;
    */
   WEBM = 5,
+
+  /**
+   * ADTS and WAV carry sound alone.
+   *
+   * @generated from enum value: CONTAINER_ADTS = 6;
+   */
+  ADTS = 6,
+
+  /**
+   * @generated from enum value: CONTAINER_WAV = 7;
+   */
+  WAV = 7,
 }
 
 /**
@@ -1605,6 +1766,11 @@ export enum AudioCodec {
    * @generated from enum value: AUDIO_CODEC_VORBIS = 5;
    */
   VORBIS = 5,
+
+  /**
+   * @generated from enum value: AUDIO_CODEC_PCM_S16LE = 6;
+   */
+  PCM_S16LE = 6,
 }
 
 /**

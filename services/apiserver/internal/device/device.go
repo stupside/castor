@@ -65,7 +65,15 @@ type Device interface {
 	Close() error
 }
 
+// Preparer is a Device with work left once connected that outlasts the time a connection is given; it bounds its own wait.
+type Preparer interface {
+	Prepare(ctx context.Context) error
+}
+
 var ErrNoPosition = errors.New("the device does not report its position")
+
+// ErrUnsupported is a control the device does not have.
+var ErrUnsupported = errors.New("the device does not have this control")
 
 type Playhead struct {
 	At     time.Duration
@@ -86,8 +94,8 @@ type Family interface {
 	// Type is the name the contract selects this family by.
 	Type() Type
 
-	// Discover is every device answering now, each with its ID; one announced twice may repeat.
-	Discover(ctx context.Context) []Info
+	// Discover is every device answering now, each with its ID; one announced twice may repeat. It fails only when it could not ask.
+	Discover(ctx context.Context) ([]Info, error)
 
 	// Locate resolves a pinned address into the one Connect dials.
 	Locate(ctx context.Context, address string) (string, error)

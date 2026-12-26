@@ -90,9 +90,15 @@ func (d *drilldown) showSeasons(tv *tmdb.TVDetails) {
 		items = append(items, seasonItem{s: s})
 	}
 	d.seasonsCache = items
+	d.show(items)
+	d.mode = modeSeasons
+}
+
+// show replaces the list, without the filter typed for the one before.
+func (d *drilldown) show(items []list.Item) {
+	d.list.ResetFilter()
 	d.list.SetItems(items)
 	d.list.Select(0)
-	d.mode = modeSeasons
 }
 
 func (d *drilldown) showEpisodes(sd *tmdb.SeasonDetails) {
@@ -103,8 +109,7 @@ func (d *drilldown) showEpisodes(sd *tmdb.SeasonDetails) {
 		}
 		items = append(items, episodeItem{e: e})
 	}
-	d.list.SetItems(items)
-	d.list.Select(0)
+	d.show(items)
 	d.mode = modeEpisodes
 }
 
@@ -115,8 +120,7 @@ func (d *drilldown) update(msg tea.Msg, keys keyMap) drillOutcome {
 			d.abandon()
 			switch d.mode {
 			case modeEpisodes:
-				d.list.SetItems(d.seasonsCache)
-				d.list.Select(0)
+				d.show(d.seasonsCache)
 				d.mode = modeSeasons
 				return drillOutcome{}
 			case modeSeasons:

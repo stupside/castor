@@ -8,10 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/compose"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
@@ -89,10 +87,10 @@ func TestASilentSourceRunsNoBurnInAtAll(t *testing.T) {
 	if err := buf.reader.Err(); err != nil {
 		t.Fatalf("the read of a silent source failed: %v\n%q", err, buf.reader.Evidence())
 	}
-	if buf.transcript != nil || buf.reader.pcm != nil {
+	if buf.transcript != nil || buf.reader.first.pcm != nil {
 		t.Error("a silent source was given a burn-in or a PCM tee")
 	}
-	if buf.reader.spool.Size() == 0 {
+	if buf.reader.first.spool.Size() == 0 {
 		t.Error("the buffer is empty, so nothing was read at all")
 	}
 }
@@ -243,12 +241,9 @@ func TestReadOwnsPCMInterruption(t *testing.T) {
 	}
 }
 
-// testPreparation supplies the attempt-owned scope without a playback coordinator.
+// testPreparation prepares within an attempt of its own, which its test ends.
 func testPreparation(parent context.Context, c Cast, a recovery.Attempt) *preparation {
-	ctx, cancel := context.WithCancelCause(parent)
-	scope := teardown.NewScope(ctx)
-	scope.Interrupt(func() { cancel(nil) })
-	return newPreparation(ctx, c, a, scope, make(chan error, 1))
+	return newPreparation(newLifetime(parent), c, a)
 }
 
 func TestTheGeneratedCaptionsAreInTheLanguageTheTranscriptIsIn(t *testing.T) {
@@ -269,18 +264,4 @@ func TestTheGeneratedCaptionsAreInTheLanguageTheTranscriptIsIn(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Fixture tests exercise preparation without a device event loop. Production
-// advances these operations only through the attempt coordinator.
-func (s *preparation) preparePresentation() (presentation, error) {
-	inspected, err := s.inspectPresentation()
-	if err != nil {
-		return inspected.presentation, err
-	}
-	planned, err := s.planPresentation(inspected)
-	if err != nil || planned.kind == compose.Handoff {
-		return planned.presentation, err
-	}
-	return s.producePresentation(planned)
 }

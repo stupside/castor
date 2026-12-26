@@ -35,15 +35,13 @@ func Cast(ctx context.Context, in Intent, run Runner, resolver SourceResolver) e
 	if err := validate(in); err != nil {
 		return err
 	}
-	a, ok := nextReadable(ctx, in, resolver, Attempt{Try: 1, candidate: -1, Delivery: in.Delivery})
+	first := change{intent: in, resolver: resolver, position: in.Start, attempt: Attempt{Try: 1, Delivery: in.Delivery}}
+	a, ok := first.readable(ctx, 0, len(in.Candidates))
 	if !ok {
 		if cause := context.Cause(ctx); cause != nil {
 			return cause
 		}
-		return fmt.Errorf("none of the %d links could be resolved", len(in.Candidates))
-	}
-	if a, ok = a.at(in.Start); !ok {
-		return fmt.Errorf("the source has no position %s to begin at", in.Start)
+		return fmt.Errorf("none of the %d links could be resolved for playback at %s", len(in.Candidates), in.Start)
 	}
 
 	led := &ledger{}
@@ -131,7 +129,7 @@ var errSought = errors.New("the viewer moved the cast")
 // Wait briefly after the last seek before reopening and measuring the source.
 const seekSettle = 400 * time.Millisecond
 
-// steer joins the current attempt before starting the last accepted seek.
+// steer joins the current attempt before starting the last accepted seek, which waits while it holds.
 // A nil timeout disables the quiet period until the first valid seek.
 func steer(ctx context.Context, run Runner, a Attempt, seeks <-chan Seek) (Outcome, *Attempt) {
 	attempt, cut := context.WithCancelCause(ctx)
@@ -143,25 +141,29 @@ func steer(ctx context.Context, run Runner, a Attempt, seeks <-chan Seek) (Outco
 	var out Outcome
 	var next *Attempt
 	var timeout <-chan time.Time
-	for ran != nil || timeout != nil {
+	held := false
+	for ran != nil || timeout != nil || held {
 		select {
 		case out = <-ran:
 			ran = nil
 		case s, open := <-seeks:
 			if !open {
-				seeks, timeout = nil, nil
+				seeks, timeout, held = nil, nil, false
 				continue
 			}
 
 			target, ok := a.at(s.At)
-			if !ok {
+			if !ok || (s.Hold && a.Program.Live()) {
 				s.Accepted <- fmt.Errorf("%w: %s", ErrNoPosition, s.At)
 				continue
 			}
 
+			if err := s.Leaving(); err != nil {
+				s.Accepted <- err
+				continue
+			}
 			target.Try = a.Try + 1
-			next = &target
-			s.Leaving()
+			next, held = &target, s.Hold
 			s.Accepted <- nil
 			cut(errSought)
 			timeout = time.After(seekSettle)

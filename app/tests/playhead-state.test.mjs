@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { toBinary } from "@bufbuild/protobuf";
+import { durationFromMs, DurationSchema } from "@bufbuild/protobuf/wkt";
 import {
   elapsedAfter,
   livePosition,
+  seekPosition,
   seekShown,
 } from "../src/features/casts/playhead-state.ts";
+
+test("the End key and jumps stay inside the playable interval", () => {
+  assert.equal(seekPosition(60_220, 60_220), 60_219);
+  assert.equal(seekPosition(65_000, 60_220), 60_219);
+  assert.equal(seekPosition(1, 1), 0);
+  assert.equal(seekPosition(-500), 0);
+  assert.equal(seekPosition(65_000), 65_000);
+});
 
 test("a seek holds over reports of the stream it leaves until its answer", () => {
   const asked = { request: 1, to: 600_000, from: 40_000, answered: false };
@@ -34,4 +45,10 @@ test("the clock keeps the time played since the last report across a pause", () 
     "resumed, the clock started over",
   );
   assert.equal(livePosition(elapsedAfter(elapsed, 50_000, 0), 50_000), 50_000);
+});
+
+test("a jump from a clock between two milliseconds is a position a seek can send", () => {
+  const elapsed = elapsedAfter({ from: 40_000, ms: 0 }, 40_000, 3_250.3);
+  const jumped = livePosition(elapsed, 40_000) + 10_000;
+  assert.doesNotThrow(() => toBinary(DurationSchema, durationFromMs(jumped)));
 });

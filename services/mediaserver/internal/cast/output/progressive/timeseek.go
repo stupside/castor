@@ -2,6 +2,7 @@ package progressive
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -10,8 +11,49 @@ import (
 	"time"
 )
 
-// timeSeekHeader is how a DLNA renderer asks for a stream from a position in time.
-const timeSeekHeader = "TimeSeekRange.dlna.org"
+const (
+	// timeSeekHeader is how a DLNA renderer asks for a stream from a position in time, and how it is told which it got.
+	timeSeekHeader = "TimeSeekRange.dlna.org"
+	// seekableHeader is how a response says which positions a renderer may ask for.
+	seekableHeader = "X-AvailableSeekRange"
+	// Samsung renderers ask how long what they are served plays.
+	lengthAskedHeader = "getMediaInfo.sec"
+	lengthHeader      = "MediaInfo.sec"
+)
+
+// describeSeeks tells the device what it may ask for of a stream served from any position.
+func (s *Stream) describeSeeks(w http.ResponseWriter, r *http.Request) {
+	if s.o.TimeSeek != nil {
+		for k, v := range s.o.TimeSeek.Headers {
+			w.Header().Set(k, v)
+		}
+		s.stateRange(w, r)
+	}
+	if r.Header.Get(lengthAskedHeader) == "1" {
+		w.Header().Set(lengthHeader, fmt.Sprintf("SEC_Duration=%d;", s.runtime.Milliseconds()))
+	}
+}
+
+// stateRange answers a Samsung's npt=0- HEAD before it plays: without it, its remote's seek asks for no position.
+func (s *Stream) stateRange(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set(seekableHeader, fmt.Sprintf("1 npt=0.000-%.3f", s.runtime.Seconds()))
+	from := s.Began()
+	if asked := r.Header.Get(timeSeekHeader); asked != "" {
+		at, ok := nptStart(asked)
+		// A GET is answered by the seek it makes.
+		if r.Method != http.MethodHead || !ok || at >= s.runtime {
+			return
+		}
+		from = at
+	}
+	w.Header().Set(timeSeekHeader, s.rangeFrom(from))
+}
+
+// rangeFrom is the TimeSeekRange of a response from at to the end of the stream.
+func (s *Stream) rangeFrom(at time.Duration) string {
+	end := s.runtime.Seconds()
+	return fmt.Sprintf("npt=%.3f-%.3f/%.3f", at.Seconds(), end, end)
+}
 
 // seekTo has the stream begin again at the position asked, for this request and every one after it.
 func (s *Stream) seekTo(ctx context.Context, w http.ResponseWriter, r *http.Request, asked string) (served, bool) {
@@ -31,7 +73,7 @@ func (s *Stream) seekTo(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return served{}, false
 	}
 	// The stream begins at the keyframe the source has there, which the answer states.
-	w.Header().Set(timeSeekHeader, "npt="+nptSeconds(s.Began())+"-"+nptSeconds(s.runtime)+"/"+nptSeconds(s.runtime))
+	w.Header().Set(timeSeekHeader, s.rangeFrom(s.Began()))
 	return served{code: http.StatusOK, start: 0, end: -1, total: -1}, true
 }
 
@@ -60,5 +102,3 @@ func nptStart(header string) (time.Duration, bool) {
 	}
 	return time.Duration(seconds * float64(time.Second)), true
 }
-
-func nptSeconds(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'f', 3, 64) }

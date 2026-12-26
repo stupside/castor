@@ -53,7 +53,7 @@ func TestOutputRetainsTracksDiscoveredByTheBufferedRead(t *testing.T) {
 			s := testPreparation(t.Context(), Cast{Probes: probe.FFprobe(ffprobePath)}, recovery.Attempt{})
 			t.Cleanup(func() { _ = s.scope.Release() })
 			p := took(t, over)
-			close(p.buf.reader.done)
+			close(p.buf.reader.first.done)
 			d := delivery{sink: &artifactMechanism{path: path}, output: p.buf.reader}
 			opts := encodePlan{
 				Format:   encoding.SpoolFormat,
@@ -225,8 +225,8 @@ func TestADeliveryPublishesItsOwnArtifactsAndNothingElseOfTheCasts(t *testing.T)
 // TestARelayedCastIsOpenedOverItsRead: with no encoder, the read is the producer whose end the opening judges.
 func TestARelayedCastIsOpenedOverItsRead(t *testing.T) {
 	s, buf := servingAttempt(t, ""), gateFixture(t)
-	buf.reader.spool.CloseWrite(nil)
-	close(buf.reader.done)
+	buf.reader.first.spool.CloseWrite(nil)
+	close(buf.reader.first.done)
 	s.capabilities = observedDevice{}.Capabilities()
 	d, err := s.produce(t.TempDir(), feed{buffered: buf}, testEncoding(t, verbatim()), nil)
 	if err != nil {
@@ -246,9 +246,9 @@ func TestARelayedCastIsOpenedOverItsRead(t *testing.T) {
 func TestARelayedCastFailsWithItsRead(t *testing.T) {
 	failed := errors.New("upstream pull: the origin refused a segment on every retry")
 	s, buf := servingAttempt(t, ""), gateFixture(t)
-	buf.reader.err = failed
-	buf.reader.spool.CloseWrite(failed)
-	close(buf.reader.done)
+	buf.reader.first.err = failed
+	buf.reader.first.spool.CloseWrite(failed)
+	close(buf.reader.first.done)
 	s.capabilities = observedDevice{}.Capabilities()
 	d, err := s.produce(t.TempDir(), feed{buffered: buf}, testEncoding(t, verbatim()), nil)
 	if err != nil {
@@ -319,7 +319,7 @@ func TestTeardownStopsAnEncoderParkedOnAnInputThatWentQuiet(t *testing.T) {
 			opts := copying(encoding.FromPipe(fetch.Pace{}))
 			// A buffer copied whole into its own container is served with no encoder at all.
 			opts.Audio = codec.Encode(codec.AudioEncode{Codec: media.CodecAAC})
-			return feed{buffered: &buffered{reader: &pull{spool: sp, done: make(chan struct{})}}}, opts
+			return feed{buffered: &buffered{reader: newProgramRead(&pull{spool: sp, done: make(chan struct{})})}}, opts
 		},
 	}, {
 		name: "reading an origin that went quiet",

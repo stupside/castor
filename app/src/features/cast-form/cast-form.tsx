@@ -2,7 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { useSearchParams } from "next/navigation";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { Button } from "@/components/button";
 import { Card } from "@/components/card";
 import { Choice, Field, Input, Segmented, Switch } from "@/components/field";
@@ -15,8 +15,8 @@ import { media, space } from "@/components/tokens.stylex";
 import type { Source, SubtitleSelection } from "@/gen/castor/v1/cast_pb";
 import { DeviceType, DeviceTypeSchema } from "@/gen/castor/v1/device_pb";
 import { Delivery, DeliverySchema } from "@/gen/castor/v1/stream_pb";
-import { deviceName, deviceTypes } from "@/features/casts/labels";
 import { DevicesOffline, LiveBadge } from "@/features/devices/device-list";
+import { deviceName, deviceTypes } from "@/features/devices/labels";
 import { useDevices } from "@/features/devices/use-devices";
 import { submitAction } from "./actions";
 
@@ -92,24 +92,30 @@ const languageInput = {
 
 // Inputs are named by their CastRequest path; the server alone validates (noValidate).
 export function CastForm() {
-  const [state, action, pending] = useActionState(submitAction, {});
-  const values = state.values ?? {};
-  const named = (name: string) => ({ name, defaultValue: values[name] });
+  const [refusal, submit, pending] = useActionState(submitAction, undefined);
   const { devices, error } = useDevices();
   // A device id, or "pinned" for an address discovery can't see.
   const [target, setTarget] = useState(useSearchParams().get("device") ?? "");
   if (target === "" && devices?.length === 1) setTarget(devices[0].id);
-  const [kind, setKind] = useState<(typeof kinds)[number]["value"]>(
-    kinds.find((k) => values[k.name])?.value ?? "pages",
-  );
+  const [kind, setKind] = useState<(typeof kinds)[number]["value"]>("pages");
   const link = kinds.find((k) => k.value === kind) ?? kinds[0];
-  const [subtitles, setSubtitles] = useState(
-    values["preferences.subtitles"] ?? "",
-  );
+  const [subtitles, setSubtitles] = useState("");
   const pinned = target === "pinned";
 
   return (
-    <form action={action} noValidate aria-busy={pending} sx={styles.form}>
+    <form
+      // Keep the POST before hydration. Once interactive, dispatch manually
+      // so React preserves the form's choices after a refusal.
+      action={submit}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        startTransition(() => submit(form));
+      }}
+      noValidate
+      aria-busy={pending}
+      sx={styles.form}
+    >
       <Card
         title="Device"
         description="Where the video plays."
@@ -144,17 +150,14 @@ export function CastForm() {
           {pinned && (
             <div sx={styles.pair}>
               <Field label="Type">
-                <Select
-                  options={pinnedTypes}
-                  {...named("target.pinned.type")}
-                />
+                <Select options={pinnedTypes} name="target.pinned.type" />
               </Field>
               <Field
                 label="Address"
                 hint="An IP address or host name, or a DLNA description URL."
               >
                 <Input
-                  {...named("target.pinned.address")}
+                  name="target.pinned.address"
                   autoCapitalize="none"
                   spellCheck={false}
                   placeholder="192.168.1.20"
@@ -176,7 +179,7 @@ export function CastForm() {
           />
           <Field label={link.field} hint={link.hint}>
             <Input
-              {...named(link.name)}
+              name={link.name}
               type="url"
               autoCapitalize="none"
               spellCheck={false}
@@ -195,14 +198,14 @@ export function CastForm() {
             label="Delivery"
             hint="Automatic passes compatible media through; a relay encodes, on a hardware encoder when one works."
           >
-            <Select options={deliveries} {...named("preferences.delivery")} />
+            <Select options={deliveries} name="preferences.delivery" />
           </Field>
           <Field label="Maximum height">
-            <Select options={heights} {...named("preferences.maxHeight")} />
+            <Select options={heights} name="preferences.maxHeight" />
           </Field>
           <Field label="Audio language" hint={languageHint}>
             <Input
-              {...named("preferences.audio.languages")}
+              name="preferences.audio.languages"
               {...languageInput}
               placeholder="Server default"
             />
@@ -219,7 +222,7 @@ export function CastForm() {
             <>
               <Field label="Subtitle language" hint={languageHint}>
                 <Input
-                  {...named("preferences.subtitles.preferences.languages")}
+                  name="preferences.subtitles.preferences.languages"
                   {...languageInput}
                   placeholder="en"
                 />
@@ -228,18 +231,13 @@ export function CastForm() {
                 sx={styles.switch}
                 name="preferences.subtitles.preferences.transcribeIfMissing"
                 label="Generate subtitles if the source has none"
-                defaultChecked={
-                  values[
-                    "preferences.subtitles.preferences.transcribeIfMissing"
-                  ] === "on"
-                }
               />
             </>
           )}
         </div>
       </Card>
 
-      {state.error && <Notice tone="danger">{state.error}</Notice>}
+      {refusal && <Notice tone="danger">{refusal}</Notice>}
       <Row>
         <Button variant="primary" icon="cast" loading={pending}>
           {pending ? "Starting…" : "Start cast"}

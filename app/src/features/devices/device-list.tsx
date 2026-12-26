@@ -13,7 +13,7 @@ import { Notice } from "@/components/notice";
 import { Mono } from "@/components/text";
 import { color, space, text } from "@/components/tokens.stylex";
 import type { Device } from "@/gen/castor/v1/device_pb";
-import { deviceName, deviceTypes } from "@/features/casts/labels";
+import { deviceName, deviceTypes } from "./labels";
 import { useDevices, type DeviceStream } from "./use-devices";
 
 // Compact is the dashboard's side panel; the full list is the Devices page.

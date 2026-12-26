@@ -13,7 +13,7 @@ import (
 // ErrNoCut is a stream that ended before it reached a cut.
 var ErrNoCut = errors.New("the stream ended before a keyframe to cut at")
 
-// Cut is a place the stream can be cut: a keyframe, with the tables a reader starting there needs.
+// Cut is a place the stream can be cut: a keyframe or an audio packet in a sound-only stream, with the tables a reader starting there needs.
 type Cut struct {
 	// Offset is where the keyframe starts in the buffer.
 	Offset int64
@@ -29,9 +29,12 @@ type Index struct {
 	more   chan struct{}
 	closed bool
 	cuts   []Cut
-	// latest is the time of the last picture seen, whether a keyframe or not.
+	// latest is the time of the last picture, or the last sound in an audio-only stream.
 	latest time.Duration
 	seen   bool
+	// clock is the last time read, which the next one is taken nearest to, since a container's clock starts over.
+	clock   time.Duration
+	clocked bool
 
 	// sounds lists where each audio frame opens, and when.
 	sounds []mark
@@ -42,12 +45,23 @@ func NewIndex(scan Scanner) *Index {
 	return &Index{more: make(chan struct{}), scan: scan}
 }
 
+// NewIndexNear is NewIndex for a stream that begins around pts on another index's clock, so the two count on through the same turns.
+func NewIndexNear(scan Scanner, pts time.Duration) *Index {
+	x := NewIndex(scan)
+	x.clock, x.clocked = pts, true
+	return x
+}
+
 // Write scans p, which must be written to the buffer before it is indexed: a cut is only listed once its bytes are readable.
 func (x *Index) Write(p []byte) (int, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	listed := false
 	x.scan.Scan(p, func(e Event) {
+		if x.clocked {
+			e.PTS = x.scan.Nearest(e.PTS, x.clock)
+		}
+		x.clock, x.clocked = e.PTS, true
 		switch e.Kind {
 		case Sound:
 			x.sounds = append(x.sounds, mark{offset: e.Offset, pts: e.PTS})
@@ -56,7 +70,9 @@ func (x *Index) Write(p []byte) (int, error) {
 			x.cuts = append(x.cuts, Cut{Offset: e.Offset, PTS: e.PTS, Tables: e.Tables})
 			listed = true
 		}
-		x.latest, x.seen = max(x.latest, e.PTS), true
+		if !x.seen || e.PTS > x.latest {
+			x.latest, x.seen = e.PTS, true
+		}
 	})
 	if listed {
 		close(x.more)
@@ -82,7 +98,7 @@ func (x *Index) SoundAfter(offset int64) (time.Duration, bool) {
 	return x.sounds[i].pts, true
 }
 
-// Extent is the media the stream holds, from its first keyframe to its last picture.
+// Extent is the media the stream holds, from its first cut to its latest timestamp.
 func (x *Index) Extent() time.Duration {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -102,7 +118,9 @@ func (x *Index) At(offset int64) (time.Duration, bool) {
 		at, known = x.sounds[i-1].pts, true
 	}
 	if i, _ := slices.BinarySearchFunc(x.cuts, offset, func(c Cut, o int64) int { return cmp.Compare(c.Offset, o) }); i > 0 {
-		at, known = max(at, x.cuts[i-1].PTS), true
+		if pts := x.cuts[i-1].PTS; !known || pts > at {
+			return pts, true
+		}
 	}
 	return at, known
 }
@@ -117,10 +135,14 @@ func (x *Index) First() (time.Duration, bool) {
 	return x.cuts[0].PTS, true
 }
 
-// Before is the last cut whose picture is at or before pts, if the stream has one.
-func (x *Index) Before(pts time.Duration) (Cut, bool) {
+// Buffered finds the last cut at or before pts if the index covers pts and
+// at least reserve of media beyond it. Both checks use the same snapshot.
+func (x *Index) Buffered(pts, reserve time.Duration) (Cut, bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if x.latest-pts < reserve {
+		return Cut{}, false
+	}
 	for _, v := range slices.Backward(x.cuts) {
 		if v.PTS <= pts {
 			return v, true
@@ -183,6 +205,9 @@ var ErrNoMatch = errors.New("the stream has no keyframe at that time")
 func (x *Index) Matching(ctx context.Context, pts, tolerance time.Duration) (Cut, error) {
 	for {
 		x.mu.Lock()
+		if x.clocked {
+			pts = x.scan.Nearest(pts, x.clock)
+		}
 		i := slices.IndexFunc(x.cuts, func(c Cut) bool { return c.PTS >= pts-tolerance })
 		var cut Cut
 		if i >= 0 {

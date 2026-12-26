@@ -245,22 +245,28 @@ const styles = stylex.create({
     paddingInline: space.lg,
     backgroundColor: {
       default: color.surface,
-      ":hover": color.canvas,
+      ":hover:not(:has(:checked))": color.canvas,
       [stylex.when.descendant(":checked")]: color.accentSoft,
     },
     borderWidth: 1.5,
     borderStyle: "solid",
     borderColor: {
       default: color.line,
-      ":hover": color.lineStrong,
+      ":hover:not(:has(:checked))": color.lineStrong,
       [stylex.when.descendant(":checked")]: color.ink,
     },
     borderRadius: radius.md,
     boxShadow: {
       default: null,
       [stylex.when.descendant(":checked")]: shadow.inked,
-      [stylex.when.descendant(":focus-visible")]: shadow.ring,
     },
+    // An outline, because the checked shadow would hide a ring and a focused radio is a checked one.
+    outlineStyle: {
+      default: "none",
+      [stylex.when.descendant(":focus-visible")]: "solid",
+    },
+    outlineWidth: 3,
+    outlineColor: color.accentStrong,
     transform: {
       default: null,
       [stylex.when.descendant(":checked")]: "translateY(-1px)",

@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -175,7 +177,7 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 		{name: "still buffering", play: "timeout", state: "TRANSITIONING", uri: target},
 		{name: "playing another stream", play: "timeout", state: "PLAYING", uri: target + "-old"},
 		{name: "state unanswered", play: "timeout", query: "GetTransportInfo"},
-		{name: "URI unanswered", play: "timeout", wantDuration: 2 * actionTimeout, state: "PLAYING", query: "GetMediaInfo"},
+		{name: "URI unanswered", play: "timeout", wantDuration: heldPlayPatience + actionTimeout, state: "PLAYING", query: "GetMediaInfo"},
 		{name: "explicit refusal", noProbe: true, play: "refused", state: "PLAYING", uri: target},
 		{name: "SOAP refusal", noProbe: true, playFaults: []int{501}, state: "PLAYING", uri: target},
 		{name: "cancelled", noProbe: true, play: "timeout", state: "PLAYING", uri: target, cancelAt: "Play"},
@@ -186,6 +188,7 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				var actions []string
+				var mu sync.Mutex
 				var plays, polls int
 				locks := tt.lockedReads
 				client := soap.NewSOAPClient(url.URL{Scheme: "http", Host: "192.0.2.10", Path: "/control"})
@@ -198,7 +201,9 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 						}
 					}
 					action := strings.Split(strings.Trim(soapAction, `"`), "#")[1]
+					mu.Lock()
 					actions = append(actions, action)
+					mu.Unlock()
 					if action == "Play" {
 						plays++
 						if plays == 1 && tt.firstPlayTime > 0 {
@@ -219,6 +224,8 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 					if action == "Play" && tt.play == "refused" {
 						return nil, errors.New("device refused Play")
 					}
+					mu.Lock()
+					defer mu.Unlock()
 					var fault int
 					switch {
 					case action == "Play" && plays <= len(tt.playFaults):
@@ -284,8 +291,8 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 						t.Fatalf("Play() = %v, want preserved SOAP fault", err)
 					}
 				}
-				if got := time.Since(started); got > 2*actionTimeout {
-					t.Errorf("Play took %v, want at most two bounded actions", got)
+				if got := time.Since(started); got > heldPlayPatience+actionTimeout {
+					t.Errorf("Play took %v, want at most a held Play and one bounded query", got)
 				}
 				if tt.noProbe && !slices.Equal(actions, []string{"SetAVTransportURI", "Play"}) {
 					t.Errorf("unexpected actions: %v", actions)
@@ -497,7 +504,18 @@ func TestARendererThatTakesANewStreamOnlyOnceStoppedIsStoppedFirst(t *testing.T)
 }
 
 func TestAStopRefusedWithNothingLoadedHasNothingToStop(t *testing.T) {
-	for state, refused := range map[string]bool{"NO_MEDIA_PRESENT": false, "STOPPED": false, "PLAYING": true} {
+	for _, tt := range []struct {
+		state   string
+		code    int
+		refused bool
+	}{
+		// LG's answer to Stop while it holds no stream.
+		{"NO_MEDIA_PRESENT", transitionUnavailable, false},
+		{"STOPPED", transitionUnavailable, false},
+		{"STOPPED", 501, false},
+		{"PLAYING", transitionUnavailable, true},
+		{"PLAYING", 501, true},
+	} {
 		client := soap.NewSOAPClient(url.URL{Scheme: "http", Host: "192.0.2.10", Path: "/control"})
 		client.HTTPClient.Transport = actionTransport(func(r *http.Request) (*http.Response, error) {
 			stop := false
@@ -505,16 +523,15 @@ func TestAStopRefusedWithNothingLoadedHasNothingToStop(t *testing.T) {
 				stop = stop || strings.EqualFold(name, "SOAPAction") && len(values) > 0 && strings.HasSuffix(strings.Trim(values[0], `"`), "#Stop")
 			}
 			if stop {
-				// LG's answer to Stop while it holds no stream.
-				body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>701</errorCode><errorDescription>Transition not available</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`
+				body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>` + strconv.Itoa(tt.code) + `</errorCode><errorDescription>Refused</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`
 				return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
 			}
-			body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>` + state + `</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus></u:GetTransportInfoResponse></s:Body></s:Envelope>`
+			body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>` + tt.state + `</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus></u:GetTransportInfoResponse></s:Body></s:Envelope>`
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})
 		s := &session{transport: goupnp.ServiceClient{SOAPClient: client, Service: &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"}}}
-		if err := s.stop(t.Context()); (err != nil) != refused || refused && !upnpError(err, transitionUnavailable) {
-			t.Errorf("Stop while %s = %v, want a refusal %v", state, err, refused)
+		if err := s.stop(t.Context()); (err != nil) != tt.refused || tt.refused && !upnpError(err, tt.code) {
+			t.Errorf("Stop answered %d while %s = %v, want a refusal %v", tt.code, tt.state, err, tt.refused)
 		}
 	}
 }
@@ -702,4 +719,20 @@ func TestTransportLockStopsAtTheLastAttempt(t *testing.T) {
 			t.Fatalf("calls=%d elapsed=%v err=%v", calls, time.Since(start), err)
 		}
 	})
+}
+
+func TestAPauseTheRendererDoesNotHaveIsRefusedAsUnsupported(t *testing.T) {
+	for code, unsupported := range map[string]bool{"401": true, "602": true, "701": false} {
+		client := soap.NewSOAPClient(url.URL{Scheme: "http", Host: "192.0.2.10", Path: "/control"})
+		client.HTTPClient.Transport = actionTransport(func(*http.Request) (*http.Response, error) {
+			// Gigaset's speakers answer Pause with 401 Invalid Action, every time.
+			body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>` + code + `</errorCode><errorDescription>Refused</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`
+			return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
+		})
+		s := &session{transport: goupnp.ServiceClient{SOAPClient: client, Service: &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"}}}
+		err := s.Pause(t.Context())
+		if err == nil || errors.Is(err, device.ErrUnsupported) != unsupported {
+			t.Errorf("Pause answered %s = %v, want unsupported %v", code, err, unsupported)
+		}
+	}
 }

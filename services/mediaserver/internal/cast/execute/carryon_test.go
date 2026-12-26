@@ -2,8 +2,7 @@ package execute
 
 import (
 	"context"
-	"github.com/stupside/castor/services/mediaserver/internal/encoder"
-	"github.com/stupside/castor/services/mediaserver/internal/encoder/software"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,12 +18,15 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
+	"github.com/stupside/castor/services/mediaserver/internal/encoder"
+	"github.com/stupside/castor/services/mediaserver/internal/encoder/software"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 )
 
 // recordingDevice reads what it is handed in the background at up to rate bytes a second (0 for as fast as it comes), keeps it, and says it ended a moment after its stream did.
 type recordingDevice struct {
+	noPlayhead
 	caps  media.Capabilities
 	rate  int
 	mu    sync.Mutex
@@ -84,10 +86,9 @@ func (d *recordingDevice) AwaitEnd(ctx context.Context) error {
 	}
 }
 
-func (*recordingDevice) Position(context.Context) (time.Duration, bool, bool) { return 0, false, false }
-func (*recordingDevice) Pause(context.Context) error                          { return nil }
-func (*recordingDevice) Resume(context.Context) error                         { return nil }
-func (d *recordingDevice) Capabilities() media.Capabilities                   { return d.caps }
+func (*recordingDevice) Pause(context.Context) error        { return nil }
+func (*recordingDevice) Resume(context.Context) error       { return nil }
+func (d *recordingDevice) Capabilities() media.Capabilities { return d.caps }
 
 // steps is the largest step forward and back between consecutive times.
 func steps(times []time.Duration) (forward, back time.Duration) {
@@ -98,9 +99,15 @@ func steps(times []time.Duration) (forward, back time.Duration) {
 	return forward, back
 }
 
-// tsOpenings is the pictures and sounds that open in an MPEG-TS stream, in the order they come.
+// tsOpenings is the pictures and sounds that open in an MPEG-TS stream, in the order they come, on a clock that never starts over.
 func tsOpenings(ts []byte) (pictures, sounds []time.Duration) {
-	encoding.SpoolFormat.Cuts.Scanner().Scan(ts, func(e splice.Event) {
+	scan := encoding.SpoolFormat.Cuts.Scanner()
+	var clock *time.Duration
+	scan.Scan(ts, func(e splice.Event) {
+		if clock != nil {
+			e.PTS = scan.Nearest(e.PTS, *clock)
+		}
+		clock = &e.PTS
 		if e.Kind == splice.Sound {
 			sounds = append(sounds, e.PTS)
 		} else {
@@ -111,9 +118,9 @@ func tsOpenings(ts []byte) (pictures, sounds []time.Duration) {
 }
 
 // chainFixture serves a movie a DLNA renderer is sent through an encoder chain: buffered, indexed and carried as MPEG-TS.
-func chainFixture(t *testing.T, ffmpegPath string, seconds int) *source.Stream {
+func chainFixture(t *testing.T, ffmpegPath string, seconds int, muxing ...string) *source.Stream {
 	t.Helper()
-	file := generateFixture(t, ffmpegPath, "movie.ts", seconds, []string{"-c:v", "mpeg4", "-g", "15", "-c:a", "aac", "-ac", "2", "-shortest", "-f", "mpegts"})
+	file := generateFixture(t, ffmpegPath, "movie.ts", seconds, append([]string{"-c:v", "mpeg4", "-g", "15", "-c:a", "aac", "-ac", "2", "-shortest", "-f", "mpegts"}, muxing...))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, file) }))
 	t.Cleanup(srv.Close)
 	u, _ := url.Parse(srv.URL + "/movie.ts")
@@ -185,18 +192,25 @@ func shorterHangWindow(t *testing.T) {
 func TestAHardwareEncoderThatFailsInAChainIsCarriedOnInSoftwareInTheSameStream(t *testing.T) {
 	ffmpegPath, _ := requireFFmpegTools(t)
 	shorterHangWindow(t)
+	dyingAfter := func(seconds int) encoder.Encoder {
+		return failingHardware(fmt.Sprintf("scale=w='if(gt(n,%d),160,320)':h=-2:eval=frame", seconds*15))
+	}
 	for _, tt := range []struct {
 		name    string
 		encoder encoder.Encoder
 		// retired: only a crash or a hang keeps hardware out of later casts.
 		retired bool
+		seconds int
+		muxing  []string
 	}{
-		{name: "it dies", encoder: failingHardware("scale=w='if(gt(t,8),160,320)':h=-2:eval=frame")},
-		{name: "it hangs", encoder: failingHardware("sendcmd=c='8.0 realtime speed 0.000001'", "realtime=limit=100000"), retired: true},
+		{name: "it dies", encoder: dyingAfter(8), seconds: 16},
+		// An MPEG-TS clock counts to 95443.7 s.
+		{name: "it dies after the source's clock started over", encoder: dyingAfter(72), seconds: 80, muxing: []string{"-output_ts_offset", "95376"}},
+		{name: "it hangs", encoder: failingHardware("sendcmd=c='8.0 realtime speed 0.000001'", "realtime=limit=100000"), retired: true, seconds: 16},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dev := &recordingDevice{caps: dlnaLike()}
-			cast := castWith(t, dev, chainFixture(t, ffmpegPath, 16), tt.encoder)
+			cast := castWith(t, dev, chainFixture(t, ffmpegPath, tt.seconds, tt.muxing...), tt.encoder)
 			if cast.err != nil {
 				t.Fatalf("the cast failed instead of carrying on: %v", cast.err)
 			}
@@ -218,7 +232,7 @@ func TestAHardwareEncoderThatFailsInAChainIsCarriedOnInSoftwareInTheSameStream(t
 			gap, repeats := time.Duration(0), 0
 			for i := 1; i < len(shown); i++ {
 				gap = max(gap, shown[i]-shown[i-1])
-				if shown[i] == shown[i-1] {
+				if shown[i]-shown[i-1] < frame/2 {
 					repeats++
 				}
 			}
@@ -228,8 +242,8 @@ func TestAHardwareEncoderThatFailsInAChainIsCarriedOnInSoftwareInTheSameStream(t
 			if forward, back := steps(sounds); forward > 300*time.Millisecond || back > 0 {
 				t.Fatalf("sound steps forward up to %v and back up to %v across the cut, want it continuous", forward, back)
 			}
-			if span := shown[len(shown)-1] - shown[0]; span < 14*time.Second {
-				t.Fatalf("the device saw %v of a 16 s movie", span)
+			if span := shown[len(shown)-1] - shown[0]; span < time.Duration(tt.seconds-2)*time.Second {
+				t.Fatalf("the device saw %v of a %d s movie", span, tt.seconds)
 			}
 		})
 	}

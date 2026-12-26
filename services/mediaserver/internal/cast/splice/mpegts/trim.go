@@ -15,7 +15,7 @@ type trimmer struct {
 // learn reads the audio stream out of the tables a cursor begins with.
 func (s *trimmer) learn(tables []byte) {
 	for at := 0; at+packetSize <= len(tables); at += packetSize {
-		if pid := streamPID(tables[at:at+packetSize], soundStreams); pid >= 0 {
+		if pid := streamPID(tables[at:at+packetSize], isSound); pid >= 0 {
 			s.sound = pid
 		}
 	}
@@ -31,7 +31,7 @@ func (s *trimmer) Trim(p []byte) []byte {
 		if pkt[0] == syncByte && s.sound >= 0 && int(pkt[1]&0x1f)<<8|int(pkt[2]) == s.sound {
 			if pkt[1]&0x40 != 0 {
 				pts, ok := presentation(pkt)
-				s.dropping = ok && pts < s.before
+				s.dropping = ok && nearest(pts, s.before) < s.before
 			}
 			if s.dropping {
 				continue

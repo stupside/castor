@@ -1,7 +1,6 @@
 package health
 
 import (
-	"cmp"
 	"fmt"
 	"time"
 
@@ -9,96 +8,38 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
-// Vitals is one reading of a watched cast: its measurements and terminal states.
+// Vitals is one reading of a watched cast, a part for each thing measured.
 type Vitals struct {
-	// Landed is the bytes of artifact a device can start on now.
-	Landed int64
+	production
+	burnIn
+	uptake
+	viewing
+	holding
+	asking
+}
 
-	// sinceGrowth is how long no new media has arrived: Position when the producer states one, else Landed.
-	sinceGrowth time.Duration
-
-	// sinceMade is how long a fed delivery has made nothing.
-	sinceMade time.Duration
-
-	// Position is the media made so far.
-	Position time.Duration
-
-	// published is how far into the media a device can fetch, where a delivery lists media after making it.
-	published      time.Duration
-	publishedKnown bool
-
-	// Samples counts the speeds the producer stated, none before its first packet.
-	Samples int
-
-	// rate is media made per wall-clock second over the last rateSpan, which is what the producer delivers now.
-	rate float64
-
-	// fill is media made per wall-clock second since the watch began, which a burst at the start cannot flatter.
-	fill float64
-
-	// sinceDeficit is how long the rate has been under playback.
-	sinceDeficit time.Duration
-
-	// ended is a producer that finished, which never stalls since its buffer will not grow again.
-	ended  bool
-	failed bool
-
-	// overdue is a fact about the delivery's own patience, not about the producer.
-	overdue bool
-
-	// subtitles is a burn-in cast; lead is how far its transcription has committed, and leadDone whether it finished.
+// burnIn is a cast whose subtitles are transcribed into it: how far that has committed, and whether it finished.
+type burnIn struct {
 	subtitles bool
 	lead      float64
 	leadDone  bool
+}
 
-	// handed is the bytes the device took, and sinceFetch how long since one moved.
-	handed     int64
-	sinceFetch time.Duration
+// leads is a transcription far enough ahead, or finished.
+func (b burnIn) leads() bool { return b.lead >= transcriptionLead.Seconds() || b.leadDone }
 
-	// restarted is the first reading after the device asked for the stream from elsewhere, when its new read has made nothing to judge it by.
-	restarted bool
-
-	// weight is the bytes one second of this delivery has weighed lately; zero while unmeasured.
-	weight float64
-
-	// took is the media the device took: what its link carried, not what the read made.
-	took time.Duration
-
-	// intake is the bytes a second the device took over the last intakeSpan.
-	intake      float64
-	intakeKnown bool
-
-	pace      float64
-	paceKnown bool
-
-	// playing is a reading taken while a device played; only those place the viewer.
-	playing bool
-	// began is where in the program the device's current fetch began; played is how long it has played since, less the time it was held.
-	began  time.Duration
-	played time.Duration
-	// head is where the device says it has played to, when it says.
-	head      time.Duration
-	headKnown bool
-
-	// climbAfter is how long a cast plays well before a better link is tried, zero for never.
-	climbAfter time.Duration
-
-	// holdable is a device the watch may pause; paused is one it holds, for sincePause, and held is every hold so far.
-	holdable   bool
-	paused     bool
-	sincePause time.Duration
-	held       time.Duration
-	// viewerHeld is a device its viewer holds, which castor neither judges nor commands.
-	viewerHeld bool
-
-	// switchable is a delivery whose rate can change mid-play; room is that it may weigh more.
+// asking is what may be asked of the device's link now.
+type asking struct {
+	// switchable is a delivery whose rate can change mid-play, and sinceChange how long the rate has stood.
 	switchable  bool
 	sinceChange time.Duration
-	room        bool
+	// room is that the cast may weigh more, once its rate has stood for liftWait.
+	room     bool
+	liftWait time.Duration
 	// trying is a heavier rate on trial.
 	trying bool
-	// liftWait is how long a rate must have stood before a heavier one is tried; zero takes the usual.
-	liftWait time.Duration
+	// climbAfter is how long a cast plays well before a better link is tried, zero for never.
+	climbAfter time.Duration
 }
 
 // outranked is a cast that has played well for as long as a better link is left alone.
@@ -106,29 +47,10 @@ func (h Vitals) outranked() bool {
 	return h.climbAfter > 0 && h.played >= h.climbAfter && !h.paused && !h.viewerHeld && !h.trying && !h.ended
 }
 
-// at is where the device has played to by the clock.
-func (h Vitals) at() time.Duration { return h.began + h.played }
-
-// Reached is where the viewer got to: the device's word where it says, else the clock; false unless a device played.
-func (h Vitals) Reached() (time.Duration, bool) {
-	if h.headKnown {
-		return h.head, h.playing
-	}
-	return h.at(), h.playing
-}
-
 // WithHead is h with the device's word that it played to at, which places the viewer for a cast no watch kept a reading of.
 func (h Vitals) WithHead(at time.Duration) Vitals {
 	h.head, h.headKnown, h.playing = at, true, true
 	return h
-}
-
-// Intake is the rate the device took the cast at, in bits per second, zero where the span was not covered.
-func (h Vitals) Intake() media.Bitrate {
-	if !h.intakeKnown {
-		return 0
-	}
-	return media.Bitrate(h.intake * 8)
 }
 
 // choking is a device whose link is short of the cast: by its own playhead where it reports one, else by the bytes it took.
@@ -153,7 +75,7 @@ func (h Vitals) chokingByBytes() bool {
 
 // roomy is a device that has run well at the rate it is asked for, with room to ask more.
 func (h Vitals) roomy() bool {
-	if !h.switchable || !h.room || h.paused || h.viewerHeld || h.sinceChange < cmp.Or(h.liftWait, liftAfter) {
+	if !h.switchable || !h.room || h.paused || h.viewerHeld || h.sinceChange < h.liftWait {
 		return false
 	}
 	if h.paceKnown {
@@ -215,9 +137,6 @@ func (h Vitals) unliftedByPace() notLifted {
 	return notLifted{}
 }
 
-// playable reports that there is something to hand a device.
-func (h Vitals) playable() bool { return h.Landed > 0 }
-
 // ahead is the least media the device provably still has to play: what it can fetch, less what it has played.
 func (h Vitals) ahead() time.Duration {
 	if h.publishedKnown {
@@ -226,20 +145,8 @@ func (h Vitals) ahead() time.Duration {
 	return h.Position - h.at()
 }
 
-// paced is a producer delivering at least as fast as playback consumes.
-func (h Vitals) paced() bool { return h.rate >= playbackRate }
-
-// worthStarting is a cushion landed at a pace pauses can carry: a device held more than it plays is not watching anything.
-func (h Vitals) worthStarting() bool { return h.cushioned() && h.fill >= minPace }
-
 // crawling is a device held for longer than it has played, once it has played long enough for that to be the source and not one outage.
 func (h Vitals) crawling() bool { return h.played >= crawlAfter && h.held > h.played }
-
-// leads is a transcription far enough ahead, or finished.
-func (h Vitals) leads() bool { return h.lead >= transcriptionLead.Seconds() || h.leadDone }
-
-// cushioned is a buffer deep enough to ride out a source that goes quiet for a moment.
-func (h Vitals) cushioned() bool { return h.Position >= readCushion }
 
 const (
 	// playbackRate is the pace a device plays at.

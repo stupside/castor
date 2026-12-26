@@ -35,18 +35,45 @@ func (c *cast) play(d *lend.Device) error {
 }
 
 // seek moves the cast to at in its media, refused while no attempt plays it.
-func (c *cast) seek(at time.Duration) error {
+func (c *cast) seek(ctx context.Context, at time.Duration) error {
+	c.steering.Lock()
+	defer c.steering.Unlock()
+	ctx, done := c.whileRunning(ctx)
+	defer done()
+	if c.parked != nil {
+		return c.park(ctx, at)
+	}
+	if d := c.device.Load(); d != nil && c.ctx.Err() == nil && d.Seek(ctx, at) {
+		return nil
+	}
+	return c.move(ctx, at, false, (*lend.Device).Leave)
+}
+
+// move has the attempt playing give way to one from at, or to none while held, once the device left its stream.
+func (c *cast) move(ctx context.Context, at time.Duration, held bool, leave func(*lend.Device, context.Context) error) error {
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
 	accepted := make(chan error, 1)
+	leaving := func() error {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		// From here the move is the cast's: a caller that leaves does not have the device half told to stop.
+		return leave(c.device.Load(), c.ctx)
+	}
 	select {
 	// Recovery leaves the device before it starts the next attempt, so that attempt's Play always comes after.
-	case c.seeks <- recovery.Seek{At: at, Accepted: accepted, Leaving: func() { c.device.Load().Reload() }}:
+	case c.seeks <- recovery.Seek{At: at, Hold: held, Accepted: accepted, Leaving: leaving}:
 	default:
-		if c.ctx.Err() != nil {
-			return errEnded
-		}
 		return lend.ErrNotPlaying
 	}
-	return <-accepted
+	select {
+	case err := <-accepted:
+		return err
+	case <-c.ctx.Done():
+		return errEnded
+	}
 }
 
 // outcome preserves failures discovered while joining a canceled cast.
@@ -69,6 +96,10 @@ func outcome(ctx context.Context, err error) error {
 
 // Attempting shows the cast on its try-th attempt.
 func (c *cast) Attempting(try int) {
+	// Invalidate outstanding position polls before publishing the next attempt.
+	if d := c.device.Load(); try > 1 && d != nil {
+		d.Reload()
+	}
 	c.fire(eventAttempt, func(next *view) {
 		if next.status.GetCasting() == nil {
 			measured := next.status.GetMeasuring()
@@ -76,7 +107,9 @@ func (c *cast) Attempting(try int) {
 				Streams: measured.GetStreams(), Castable: measured.GetCastable(),
 			}}
 		}
-		next.status.GetCasting().Attempt = uint32(try)
+		casting := next.status.GetCasting()
+		casting.Attempt = uint32(try)
+		casting.Playhead = nil
 	})
 }
 

@@ -94,6 +94,10 @@ func PullArgs(opts PullOptions) (ffmpeg.Command, error) {
 	args = append(args, codecs...)
 	args = append(args, output...)
 	args = append(args, opts.Source.outputArgs()...)
+	if opts.KeepTimeline {
+		// The muxer would lift a read that begins just before its source's clock starts over, and so off the clock the other reads share; its own delay keeps reordered pictures above zero.
+		args = append(args, "-avoid_negative_ts", "disabled")
+	}
 	args = append(args, "-f", SpoolFormat.Muxer, ffmpeg.StdoutPipe)
 
 	if opts.PCMSampleRate > 0 {

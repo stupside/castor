@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
-	"sync"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/attempt"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
@@ -48,10 +45,10 @@ func wedgedOn(err error, d delivery) error {
 }
 
 // readMonitor judges a buffered cast by its read.
-func readMonitor(reader *pull, m health.Monitor) health.Monitor {
+func readMonitor(reader *programRead, m health.Monitor) health.Monitor {
 	m.Producer = reader
 	m.Telemetry = reader
-	m.Landed = func() (int64, error) { return reader.tail().spool.Size(), nil }
+	m.Landed = func() (int64, error) { return reader.current().spool.Size(), nil }
 	return m
 }
 
@@ -68,7 +65,7 @@ func playingMonitor(
 		Subject:    "the playing cast",
 		Phase:      health.Playing,
 		Audience:   aud,
-		Playhead:   dev,
+		Player:     dev,
 		Published:  d.sink.Artifact().Published,
 		Served:     d.output,
 		Fed:        d.output.Fed,
@@ -113,8 +110,7 @@ type playbackControl interface {
 	Resume(context.Context) error
 }
 
-// observeHealth applies each decision synchronously in the same worker that
-// reports it to the observer. The health FSM itself has no device dependency.
+// observeHealth applies each of the observer's decisions, and reports how it went.
 func observeHealth(ctx context.Context, observer *health.Observer, device playbackControl, rate switchable) error {
 	for {
 		decision, err := observer.Next(ctx)
@@ -126,126 +122,19 @@ func observeHealth(ctx context.Context, observer *health.Observer, device playba
 		}
 		switch decision {
 		case health.Pause:
-			err = observer.Applied(ctx, decision, device.Pause(ctx))
+			observer.Applied(ctx, decision, device.Pause(ctx))
 		case health.Resume:
-			err = observer.Applied(ctx, decision, device.Resume(ctx))
+			observer.Applied(ctx, decision, device.Resume(ctx))
 		case health.ChangeRate:
 			if rate == nil {
 				return fmt.Errorf("a delivery that cannot change was asked to")
 			}
 			cut, switchErr := rate.Switch(ctx, observer.Target())
-			err = observer.Rated(ctx, cut, switchErr)
+			if err := observer.Rated(ctx, cut, switchErr); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("unknown playback control decision: %d", decision)
 		}
-		if err != nil {
-			return err
-		}
 	}
-}
-
-// watchProduction watches what makes the delivery anew, until it ends or the device seeks.
-func (c *coordinator) watchProduction() {
-	d := c.ready.local()
-	if d == nil {
-		return
-	}
-	c.made, c.unmade = context.WithCancelCause(c.ctx)
-	made := c.made
-	c.launchUntil(made, attempt.Failed, func() error { return ended(made, d.output) })
-	if f := c.ready.feed; f.buffered != nil && d.output != f.buffered.reader {
-		c.launchUntil(made, attempt.Failed, func() error { return ended(made, f.buffered.reader) })
-	}
-}
-
-// ended says how what makes p ended, nothing where made ended first.
-func ended(made context.Context, p producer) error {
-	if madeDone(made, p) == nil {
-		return nil
-	}
-	return p.Err()
-}
-
-// madeDone is p's Done once what makes p ended, followed through changes of rate or rung; nil once made ends first.
-func madeDone(made context.Context, p producer) <-chan struct{} {
-	for done := p.Done(); ; done = p.Done() {
-		select {
-		case <-done:
-			if p.Done() == done {
-				return done
-			}
-		case <-made.Done():
-			return nil
-		}
-	}
-}
-
-func (c *coordinator) observePlayback() {
-	c.launch(attempt.PlaybackEnded, func() error { return c.device.AwaitEnd(c.ctx) })
-	if d := c.ready.local(); d != nil {
-		c.settle(d)
-		c.watchHealth(d)
-		c.watchSeeks(d)
-	}
-}
-
-// settle waits for the device to take the whole of what is made, once it is made.
-func (c *coordinator) settle(d *delivery) {
-	made := c.made
-	c.launchUntil(made, attempt.DeliverySettled, func() error {
-		watching, stop := context.WithCancel(made)
-		produced := make(chan struct{})
-		var watch sync.WaitGroup
-		watch.Go(func() {
-			if madeDone(watching, d.output) != nil {
-				close(produced)
-			}
-		})
-		err := d.sink.Wait(made, produced)
-		// A sink can return before the producer finishes.
-		stop()
-		watch.Wait()
-		return err
-	})
-}
-
-// watchHealth judges the playing cast until nothing is left to judge.
-func (c *coordinator) watchHealth(d *delivery) {
-	aud := d.sink.Audience()
-	if aud == nil {
-		return
-	}
-	observer := health.Observe(playingMonitor(c.ready.feed, *d, aud, c.maxBitrate, c.climb, c.device))
-	c.observer = observer
-	watching, stop := context.WithCancelCause(c.ctx)
-	c.stopHealth = stop
-	c.launchUntil(watching, attempt.Failed, func() error { return wedgedOn(observeHealth(watching, observer, c.device, d.rate), *d) })
-}
-
-func (c *coordinator) watchSeeks(d *delivery) {
-	if d.sought == nil {
-		return
-	}
-	c.launch(attempt.DeliverySought, func() error {
-		select {
-		case <-d.sought:
-		case <-c.ctx.Done():
-		}
-		return nil
-	})
-}
-
-// sought watches the delivery made anew from where the device asked, the device being no longer let play out what it held.
-func (c *coordinator) sought() {
-	d := c.ready.local()
-	c.unmade(errSuperseded)
-	c.operations = slices.DeleteFunc(c.operations, (*operation).finishedBeforeSeek)
-	c.watchProduction()
-	c.settle(d)
-	if c.stopDrain != nil {
-		c.stopDrain(errSuperseded)
-		c.stopDrain = nil
-		c.watchHealth(d)
-	}
-	c.watchSeeks(d)
 }

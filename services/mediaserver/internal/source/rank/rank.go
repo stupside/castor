@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/stupside/castor/internal/telemetry"
 	"log/slog"
 	"slices"
 	"sync"
 
+	"golang.org/x/sync/semaphore"
+
+	"github.com/stupside/castor/internal/telemetry"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 )
@@ -119,11 +121,13 @@ type measured struct {
 func (r *Ranker) measureAll(ctx context.Context, streams []*source.Stream) []measured {
 	out := make([]measured, len(streams))
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, r.cfg.ProbeMaxConcurrency)
+	slots := semaphore.NewWeighted(int64(r.cfg.ProbeMaxConcurrency))
 	for i, s := range streams {
-		slots <- struct{}{}
+		if err := slots.Acquire(ctx, 1); err != nil {
+			break
+		}
 		wg.Go(func() {
-			defer func() { <-slots }()
+			defer slots.Release(1)
 			slog.DebugContext(ctx, "probing stream", "url", s.URL, "index", i+1, "total", len(streams))
 			inspection, err := r.probes(ctx, s)
 			info, reach := inspection.Info, inspection.Reach

@@ -165,6 +165,28 @@ func TestLeaseHeldUntilFailedCleanupFinishes(t *testing.T) {
 	next.release()
 }
 
+type unstoppable struct {
+	idle
+	err error
+}
+
+func (d unstoppable) Stop(context.Context) error { return d.err }
+
+func TestClosingADeviceReportsAStopItRefused(t *testing.T) {
+	refused := errors.New("the device refused to stop")
+	for _, tt := range []struct{ stop, want error }{
+		{nil, nil},
+		{refused, refused},
+		{&Gone{Device: "Bedroom", Err: refused}, nil},
+	} {
+		r := &reconnecting{}
+		r.cur.Store(&link{device: unstoppable{err: tt.stop}})
+		if err := r.Close(); !errors.Is(err, tt.want) {
+			t.Errorf("closing a device whose Stop = %v reported %v, want %v", tt.stop, err, tt.want)
+		}
+	}
+}
+
 func TestHostnameAndIPShareLease(t *testing.T) {
 	f := &leaseFamily{}
 	d := directoryWithFamilies(Registry{Families: []Family{f}, Timeout: time.Second})
@@ -190,6 +212,20 @@ func TestUnresolvableIdentityCannotBypassLease(t *testing.T) {
 	if f.connects.Load() != 0 {
 		t.Fatal("unidentified device was connected")
 	}
+}
+
+func TestAnUnansweredIdentityLookupEndsWithTheNetworkBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := directoryWithFamilies(Registry{Families: []Family{&leaseFamily{}}, Timeout: time.Second})
+		d.resolve = func(ctx context.Context, _ string) ([]net.IPAddr, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		started := time.Now()
+		if _, err := d.Connect(t.Context(), Info{Type: "push", Address: "receiver.local:1234"}); !errors.Is(err, context.DeadlineExceeded) || time.Since(started) != time.Second {
+			t.Errorf("Connect = %v after %s, want it to give up after a second", err, time.Since(started))
+		}
+	})
 }
 
 func TestPinnedKnownIdentitySurvivesAddressChange(t *testing.T) {

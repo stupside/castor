@@ -35,11 +35,11 @@ func TestGeneratedNativeCaptionsCopyVideoAndServeAnHLSRendition(t *testing.T) {
 	s.capabilities.Formats[0].Transport = media.TransportHLSWebVTT
 	offset := time.Duration(0)
 	buf.captionVideoOffset = &offset
-	if _, err := buf.reader.spool.Write(body); err != nil {
+	if _, err := buf.reader.first.spool.Write(body); err != nil {
 		t.Fatal(err)
 	}
-	buf.reader.spool.CloseWrite(nil)
-	t.Cleanup(func() { _ = buf.reader.spool.Close() })
+	buf.reader.first.spool.CloseWrite(nil)
+	t.Cleanup(func() { _ = buf.reader.first.spool.Close() })
 	transcript := &fakeTranscript{}
 	transcript.cues.Commit([]subtitle.Word{{Start: 1, End: 2, Text: "Generated caption."}}, 8)
 	transcript.cues.Close()
@@ -170,11 +170,11 @@ func TestSixSecondVideoDelaySelectsBurnBeforeEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buf.reader.spool.Write(body); err != nil {
+	if _, err := buf.reader.first.spool.Write(body); err != nil {
 		t.Fatal(err)
 	}
-	buf.reader.spool.CloseWrite(nil)
-	t.Cleanup(func() { buf.reader.spool.Close() })
+	buf.reader.first.spool.CloseWrite(nil)
+	t.Cleanup(func() { buf.reader.first.spool.Close() })
 	f := feed{buffered: buf}
 	if _, ok := s.nativeOutput(f); ok {
 		t.Fatal("late-video source selected native captions")

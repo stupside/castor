@@ -1,7 +1,6 @@
 package execute
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -29,8 +28,9 @@ var errChainHung = errors.New("the hardware encoder made nothing while its input
 type carryState struct {
 	// scan reads the stage's output for what opens in it; nil where the chain's container cannot be cut.
 	scan splice.Scanner
-	// from is where the stage's picture begins on the read's clock.
-	from              time.Duration
+	// from is where the stage's picture begins on the read's clock, and clock the last time seen on it.
+	from, clock       time.Duration
+	clocked           bool
 	picture, sound    time.Duration
 	pictured, sounded bool
 
@@ -52,6 +52,9 @@ func newCarried(opts encoding.EncodeOptions) *carryState {
 	return c
 }
 
+// begin says the stage's picture begins at pts on the read's clock.
+func (c *carryState) begin(pts time.Duration) { c.from, c.clock, c.clocked = pts, pts, true }
+
 // saw notes what of the stage's output the delivery took.
 func (c *carryState) saw(p []byte) {
 	c.took.Store(true)
@@ -59,6 +62,11 @@ func (c *carryState) saw(p []byte) {
 		return
 	}
 	c.scan.Scan(p, func(e splice.Event) {
+		// The read's clock runs on where the stream's starts over.
+		if c.clocked {
+			e.PTS = c.scan.Nearest(e.PTS, c.clock)
+		}
+		c.clock, c.clocked = e.PTS, true
 		if e.Kind == splice.Sound {
 			c.sound, c.sounded = max(c.sound, e.PTS), true
 			return
@@ -120,14 +128,12 @@ func (f *stages) carryOn(failed *stage) (bool, error) {
 		d.record(name, failure)
 		d.retire(f.ctx, f.spec.pool)
 	}
-	f.switching.Lock()
-	defer f.switching.Unlock()
 	// The picture the device was handed last may have been cut short, so it is made again.
 	from := failed.carry.from
 	if failed.carry.pictured {
 		from = failed.carry.picture
 	}
-	cut, ok := failed.src.index.Before(from)
+	cut, ok := failed.src.index.Buffered(from, 0)
 	if !ok {
 		cut, ok = failed.src.index.After(0)
 	}
@@ -135,7 +141,7 @@ func (f *stages) carryOn(failed *stage) (bool, error) {
 		slog.WarnContext(f.ctx, "no keyframe to carry the delivery on in software from", "encoder", name, "error", failure)
 		return false, failure
 	}
-	opts, err := f.spec.soft(failed.src, media.Bitrate(f.ceiling.Load()))
+	opts, err := f.spec.soft(failed.src, f.ceiling())
 	if err != nil {
 		slog.WarnContext(f.ctx, "the delivery cannot be planned in software", "encoder", name, "error", errors.Join(failure, err))
 		return false, failure
@@ -153,15 +159,17 @@ func (f *stages) carryOn(failed *stage) (bool, error) {
 		slog.WarnContext(f.ctx, "software could not carry the delivery on", "encoder", name, "error", errors.Join(failure, err))
 		return false, failure
 	}
-	next.carry.from = from
-	f.mu.Lock()
-	superseded := f.next
-	f.next = next
+	next.carry.begin(from)
 	failed.carry.replaced = true
+	f.mu.Lock()
+	changed := f.next != nil
+	if !changed {
+		f.next = next
+	}
 	f.mu.Unlock()
-	if superseded != nil {
-		// Planned with the encoder that failed.
-		f.discard(superseded)
+	if changed {
+		// A change of rate was cut in meanwhile, which takes over instead.
+		next.close()
 	}
 	f.advance()
 	slog.WarnContext(f.ctx, "the hardware encoder failed, so the delivery carries on in software", "encoder", name, "from", from.Round(time.Millisecond), "error", failure)
@@ -206,8 +214,5 @@ func (s *preparation) softPlan(opts encodePlan) func(*pull, media.Bitrate) (enco
 	}
 	software := *s
 	software.attempt.Software = true
-	plan := software.stagePlan(opts)
-	return func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error) {
-		return plan(src, cmp.Or(ceiling, s.MaxBitrate))
-	}
+	return software.stagePlan(opts)
 }

@@ -2,13 +2,16 @@ package chromecast
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/grandcat/zeroconf"
+	"github.com/stupside/castor/services/apiserver/internal/device"
 	"github.com/stupside/castor/services/apiserver/internal/device/lan"
 )
 
@@ -146,4 +149,26 @@ func TestBrowsingInRoundsHearsADeviceAFirstQuestionMissed(t *testing.T) {
 			t.Errorf("asked %d times in a 5s window, want a question every %v", asked, browseRound)
 		}
 	})
+}
+
+func TestBrowsingFailsOnlyWhenNoInterfaceCouldAsk(t *testing.T) {
+	down := errors.New("network is down")
+	on := func(failing ...string) func(context.Context, lan.Interface) ([]device.Info, error) {
+		return func(_ context.Context, iface lan.Interface) ([]device.Info, error) {
+			if slices.Contains(failing, iface.Name) {
+				return nil, down
+			}
+			return []device.Info{{ID: iface.Name}}, nil
+		}
+	}
+	interfaces := []lan.Interface{holding("en0"), holding("en1")}
+	if found, err := discoverOnEach(t.Context(), interfaces, on("en0")); err != nil || len(found) != 1 {
+		t.Errorf("one interface down: %v, %v; want the other's receiver", found, err)
+	}
+	if found, err := discoverOnEach(t.Context(), interfaces, on("en0", "en1")); !errors.Is(err, down) {
+		t.Errorf("both interfaces down: %v, %v; want why", found, err)
+	}
+	if found, err := discoverOnEach(t.Context(), nil, on()); err != nil || len(found) != 0 {
+		t.Errorf("no interface: %v, %v; want an empty network", found, err)
+	}
 }

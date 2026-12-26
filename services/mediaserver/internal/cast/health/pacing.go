@@ -125,6 +125,19 @@ func (p *pacing) sinceChange(now time.Time) time.Duration {
 	return now.Sub(p.since)
 }
 
+// asking is what may be asked now of a link the rate at stands on.
+func (p *pacing) asking(now time.Time) asking {
+	_, room, _ := p.lift(now)
+	return asking{room: room, liftWait: p.wait(), sinceChange: p.sinceChange(now), trying: p.onTrial()}
+}
+
+// idle leaves d out of how long the rate has stood, as a device that did not play tried nothing.
+func (p *pacing) idle(d time.Duration) {
+	if !p.since.IsZero() {
+		p.since = p.since.Add(d)
+	}
+}
+
 // weighs reads a rate of zero as no bound, for comparing.
 func weighs(r media.Bitrate) media.Bitrate {
 	if r == 0 {

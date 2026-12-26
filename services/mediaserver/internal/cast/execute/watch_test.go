@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
@@ -12,7 +13,6 @@ import (
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/codec"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/attempt"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
@@ -39,7 +39,7 @@ func TestWaitForPlayableHoldsUntilTheTranscriptionLeads(t *testing.T) {
 		// Pace omitted: starving verdict would confuse the assertion.
 		buf := gateFixture(t)
 		buf.transcript = &fakeTranscript{lead: &fakeLead{latest: 1}}
-		if _, err := buf.reader.spool.Write(make([]byte, 4<<20)); err != nil {
+		if _, err := buf.reader.first.spool.Write(make([]byte, 4<<20)); err != nil {
 			t.Fatal(err)
 		}
 
@@ -70,9 +70,7 @@ type stoppedDevice struct {
 	last time.Time
 }
 
-func (stoppedDevice) Began() time.Duration { return 0 }
-
-func (s stoppedDevice) Handed() (int64, time.Time) { return 0, s.last }
+func (s stoppedDevice) Transfer() health.Transfer { return health.Transfer{Bytes: 0, Last: s.last} }
 
 // gateFixture is a buffered read over an empty spool.
 func gateFixture(t *testing.T) *buffered {
@@ -83,11 +81,11 @@ func gateFixture(t *testing.T) *buffered {
 	}
 	t.Cleanup(func() { sp.CloseWrite(nil) })
 
-	return &buffered{reader: &pull{
+	return &buffered{reader: newProgramRead(&pull{
 		proc:  finished(t),
 		spool: sp,
 		done:  make(chan struct{}),
-	}}
+	})}
 }
 
 // An audience read holds the health worker inside its resource until released.
@@ -96,12 +94,10 @@ type heldAudience struct {
 	release chan struct{}
 }
 
-func (heldAudience) Began() time.Duration { return 0 }
-
-func (a heldAudience) Handed() (int64, time.Time) {
+func (a heldAudience) Transfer() health.Transfer {
 	close(a.entered)
 	<-a.release
-	return 0, time.Now()
+	return health.Transfer{Bytes: 0, Last: time.Now()}
 }
 
 func TestPlaybackJoinsTheHealthWorkerBeforeReturning(t *testing.T) {
@@ -128,22 +124,17 @@ func TestPlaybackJoinsTheHealthWorkerBeforeReturning(t *testing.T) {
 	})
 }
 
-// Exercise the coordinator's playback scope without acquiring real artifacts.
-func superviseFixture(ctx context.Context, dev playback.Device, d delivery, f feed) error {
-	c := newCoordinator(ctx, Cast{Device: dev}, recovery.Attempt{})
+// shownFixture is a delivery ready for the device.
+func shownFixture(d delivery, f feed) presentation {
+	d.validated = playback.Served{ContentType: media.MP4}
+	return presentation{target: &url.URL{Scheme: "http", Host: "localhost"}, route: &d, feed: f}
+}
 
-	c.move(attempt.InspectionStarted)
-	c.move(attempt.InspectionFinished)
-	c.move(attempt.ProductionStarted)
-	c.move(attempt.PresentationReady)
-	c.move(attempt.PlaybackRequested)
-	c.ready = &readyPresentation{route: &d, feed: f}
-	c.move(attempt.PlaybackStarted)
-	c.watchProduction()
-	c.observePlayback()
-	c.loop()
-	_, err := c.finish()
-	return err
+// superviseFixture has dev play d to its end without acquiring real artifacts.
+func superviseFixture(ctx context.Context, dev playback.Device, d delivery, f feed) error {
+	l := newLifetime(ctx)
+	_, err := newPlayer(l.ctx, Cast{Device: dev}, recovery.Attempt{}, shownFixture(d, f)).play()
+	return l.end(err)
 }
 
 // The execution worker borrows only pause/resume, and stays alive until an
@@ -168,28 +159,45 @@ func (*blockedPlaybackControl) Resume(context.Context) error { return nil }
 
 type fetchingAudience struct{}
 
-func (fetchingAudience) Began() time.Duration { return 0 }
+func (fetchingAudience) Transfer() health.Transfer {
+	return health.Transfer{Bytes: 1, Last: time.Now()}
+}
 
-func (fetchingAudience) Handed() (int64, time.Time) { return 1, time.Now() }
+// blockedPauseDevice is a device whose pause takes until released to be undone.
+type blockedPauseDevice struct {
+	observedDevice
+	*blockedPlaybackControl
+}
+
+func (d blockedPauseDevice) Pause(ctx context.Context) error {
+	return d.blockedPlaybackControl.Pause(ctx)
+}
+
+func (d blockedPauseDevice) Resume(ctx context.Context) error {
+	return d.blockedPlaybackControl.Resume(ctx)
+}
 
 func TestCancellationJoinsHealthControlBeforeReleasingResources(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := newCoordinator(t.Context(), Cast{}, recovery.Attempt{})
-		reachAttemptState(t, c, attempt.PlayingBack)
+		p := took(t, blocking)
+		p.mech.audience = fetchingAudience{}
 		control := &blockedPlaybackControl{entered: make(chan struct{}), canceled: make(chan struct{}), release: make(chan struct{})}
-		c.scope.Push(func() error {
+		dev := blockedPauseDevice{wait: blocking, blockedPlaybackControl: control}
+		ctx, cancel := context.WithCancel(t.Context())
+		l := newLifetime(ctx)
+		l.scope.Push(func() error {
 			if !control.returned {
 				t.Error("resource released before control command returned")
 			}
 			return nil
 		})
-		c.launch(attempt.Failed, func() error {
-			return observeHealth(c.ctx, health.Observe(health.Monitor{Phase: health.Playing, Holdable: true, Audience: fetchingAudience{}}), control, nil)
-		})
 		done := make(chan error, 1)
-		go func() { c.loop(); _, err := c.finish(); done <- err }()
+		go func() {
+			_, err := newPlayer(l.ctx, Cast{Device: dev}, recovery.Attempt{}, shownFixture(p.delivery(), feed{buffered: p.buf})).play()
+			done <- l.end(err)
+		}()
 		<-control.entered
-		c.stop(context.Canceled)
+		cancel()
 		<-control.canceled
 		synctest.Wait()
 		select {
@@ -207,7 +215,7 @@ func TestCancellationJoinsHealthControlBeforeReleasingResources(t *testing.T) {
 // A relayed cast copies at first, so what wedges is the encoder a change of rate cut in, not the plan it began with.
 func TestAWedgeIsBlamedOnTheEncoderMakingTheDeliveryWhenItWedged(t *testing.T) {
 	hardware := encoding.EncodeOptions{Video: codec.Encode(codec.VideoEncode{Encoder: encoder.Encoder{Name: "h264_videotoolbox", Hardware: true}})}
-	relayed := &adjustable{reader: &pull{proc: finished(t)}}
+	relayed := &adjustable{read: newProgramRead(&pull{proc: finished(t)})}
 	for _, tt := range []struct {
 		name  string
 		chain *stages
@@ -216,7 +224,7 @@ func TestAWedgeIsBlamedOnTheEncoderMakingTheDeliveryWhenItWedged(t *testing.T) {
 		{"the read's buffer served as it is", nil, false},
 		{"a hardware encoder cut in by a change of rate", &stages{cur: &stage{proc: finished(t), opts: hardware}}, true},
 	} {
-		relayed.stages = tt.chain
+		relayed.current.chain = tt.chain
 		failed, ok := errors.AsType[*production.Failure](wedgedOn(&health.Fault{Kind: health.Wedged}, delivery{output: relayed}))
 		if !ok || (failed.Hardware != "") != tt.want {
 			t.Errorf("%s: wedged on hardware %t, want %t", tt.name, ok && failed.Hardware != "", tt.want)
@@ -224,18 +232,18 @@ func TestAWedgeIsBlamedOnTheEncoderMakingTheDeliveryWhenItWedged(t *testing.T) {
 	}
 }
 
-// The playing watch asks the device where it plays, which is how a link that cannot carry the cast is told from a read that cannot keep up.
-func TestThePlayingWatchReadsTheDevicesPlayhead(t *testing.T) {
+// The playing watch is told where the device plays, which is how a link that cannot carry the cast is told from a read that cannot keep up.
+func TestThePlayingWatchReadsTheDevicesPlayback(t *testing.T) {
 	dev := &fakeDevice{}
-	read := feed{buffered: &buffered{reader: &pull{}}}
-	if m := playingMonitor(read, delivery{output: &adjustable{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, dev); m.Playhead != health.Playhead(dev) {
-		t.Errorf("monitored with playhead %v, want the device's", m.Playhead)
+	read := feed{buffered: &buffered{reader: newProgramRead(&pull{})}}
+	if m := playingMonitor(read, delivery{output: &adjustable{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, dev); m.Player != health.Player(dev) {
+		t.Errorf("monitored with player %v, want the device", m.Player)
 	}
 }
 
 // The playing watch is told how far a device can fetch where the delivery lists after it makes, which is how a device is held before it reaches the end of what is listed.
 func TestThePlayingWatchIsToldHowFarTheDeliveryListsMedia(t *testing.T) {
-	read := feed{buffered: &buffered{reader: &pull{}}}
+	read := feed{buffered: &buffered{reader: newProgramRead(&pull{})}}
 	listing := &fakeMechanism{published: func() time.Duration { return 42 * time.Second }}
 	m := playingMonitor(read, delivery{output: &adjustable{}, sink: listing}, nil, 6_000_000, 0, &fakeDevice{})
 	if m.Published == nil || m.Published() != 42*time.Second {
@@ -249,7 +257,7 @@ func TestThePlayingWatchIsToldHowFarTheDeliveryListsMedia(t *testing.T) {
 // A watch begun again after a seek is told the rate its delivery was changed to, not the cast's own ceiling.
 func TestThePlayingWatchStartsFromTheRateTheDeliveryIsMadeAt(t *testing.T) {
 	lighter := &adjustable{ceiling: 3_000_000}
-	read := feed{buffered: &buffered{reader: &pull{}}}
+	read := feed{buffered: &buffered{reader: newProgramRead(&pull{})}}
 	if m := playingMonitor(read, delivery{output: lighter, rate: lighter, sink: &fakeMechanism{}}, nil, 6_000_000, 0, &fakeDevice{}); m.Asked != 3_000_000 {
 		t.Errorf("asked %s, want the 3 Mbit/s the delivery is made at", m.Asked)
 	}
@@ -290,13 +298,13 @@ func TestADeviceThatEndsHavingTakenEverythingTheUnfinishedReadMadeIsStarved(t *t
 		t.Fatal(err)
 	}
 
-	read := &pull{done: make(chan struct{})}
-	feedOf := func(r *pull) feed { return feed{buffered: &buffered{reader: r}} }
-	d := delivery{sink: audienceOutput{Output: srv}, output: progressProducer{pull: read, progress: progress}}
+	read := newProgramRead(&pull{done: make(chan struct{})})
+	feedOf := func(r *programRead) feed { return feed{buffered: &buffered{reader: r}} }
+	d := delivery{sink: audienceOutput{Output: srv}, output: progressProducer{programRead: read, progress: progress}}
 	// Receiving the socket's bytes can precede the server recording its completed write.
 	streamed := srv.Audience()
 	deadline := time.Now().Add(time.Second)
-	for handed, _ := streamed.Handed(); handed < madeBytes; handed, _ = streamed.Handed() {
+	for handed := streamed.Transfer().Bytes; handed < madeBytes; handed = streamed.Transfer().Bytes {
 		if time.Now().After(deadline) {
 			t.Fatalf("server recorded %d handed bytes, want %d", handed, madeBytes)
 		}
@@ -313,19 +321,19 @@ func TestADeviceThatEndsHavingTakenEverythingTheUnfinishedReadMadeIsStarved(t *t
 	}
 
 	madeBytes = int64(len(body))
-	close(read.done)
+	close(read.first.done)
 	if _, _, ok := starved(feedOf(read), d); ok {
 		t.Error("a device that took everything from a read that had finished was called starved")
 	}
 }
 
 type progressProducer struct {
-	*pull
+	*programRead
 	progress func() media.Progress
 }
 
 func (p progressProducer) Progress() media.Progress { return p.progress() }
 
-// Expose only the output contract, without progressive's concrete Handed method.
+// Expose only the output contract, without the concrete stream.
 // Starvation detection must use Audience, as any protocol adapter can provide it.
 type audienceOutput struct{ output.Output }

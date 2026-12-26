@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/codec"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -27,7 +28,9 @@ func videoFilters(venc codec.VideoEncode) []string {
 	var filters []string
 	if venc.From > 0 {
 		// First, so no later filter spends work on, or holds state from, a frame that is not sent.
-		filters = append(filters, fmt.Sprintf("select='gte(t,%s)'", strconv.FormatFloat(venc.From.Seconds(), 'f', 6, 64)))
+		// A frame up to half a turn of the clock past From is kept, with a millisecond for rounding.
+		from := strconv.FormatFloat((venc.From - time.Millisecond).Seconds(), 'f', 6, 64)
+		filters = append(filters, "select='lt(mod(t-"+from+",2^33/90000),2^32/90000)'")
 	}
 	if venc.Deinterlace {
 		filters = append(filters, "bwdif=mode=send_frame")

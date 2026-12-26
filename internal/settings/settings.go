@@ -24,8 +24,10 @@ const (
 	envPrefix  = "CASTOR_"
 )
 
-// Flag is the root flag every command reads its configuration through.
-var Flag cli.Flag = &cli.StringFlag{Name: configFlag, Aliases: []string{"c"}, Usage: "Configuration file merged over castor/config.yaml in the user config directory and config.yaml in the working directory"}
+// Flag returns a fresh configuration flag because cli flags retain whether they were set.
+func Flag() cli.Flag {
+	return &cli.StringFlag{Name: configFlag, Aliases: []string{"c"}, Usage: "Configuration file merged over castor/config.yaml in the user config directory and config.yaml in the working directory"}
+}
 
 const fileName = "config.yaml"
 

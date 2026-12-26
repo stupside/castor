@@ -25,7 +25,7 @@ func TestInvalidCaptionsDoNotDisableFallback(t *testing.T) {
 		"bad map":        "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:-1,LOCAL:00:00:00.000\n\n00:00:01.000 --> 00:00:02.000\nhello\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got, err := FetchAt(t.Context(), pages{"/captions": body}, source.Caption{URL: u}, nil, nil); err == nil {
+			if got, err := fetch(t.Context(), pages{"/captions": body}, source.Caption{URL: u}, nil); err == nil {
 				t.Fatalf("unusable captions accepted: %q", got)
 			}
 		})
@@ -36,7 +36,7 @@ func TestCaptionsUseTheMediaOriginWithNonzeroLocalMap(t *testing.T) {
 	u := &url.URL{Scheme: "http", Host: "origin", Path: "/captions"}
 	client := pages{"/captions": "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:10.000\n\n00:00:11.000 --> 00:00:12.000\nhello\n"}
 	origin := 10 * time.Second
-	got, err := FetchAt(t.Context(), client, source.Caption{URL: u}, nil, &origin)
+	got, err := fetch(t.Context(), client, source.Caption{URL: u}, &origin)
 	if err != nil || !strings.Contains(got, "00:00:01.000 --> 00:00:02.000") {
 		t.Fatalf("captions=%q: %v", got, err)
 	}
@@ -49,14 +49,14 @@ func TestCaptionFetchHasAggregateBoundsAndCancellation(t *testing.T) {
 		"segments": {"/captions": "#EXTM3U\n" + strings.Repeat("segment.vtt\n", maxCaptionSegments+1) + "#EXT-X-ENDLIST\n", "/segment.vtt": "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhello\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := FetchAt(t.Context(), client, source.Caption{URL: u}, nil, nil); err == nil {
+			if _, err := fetch(t.Context(), client, source.Caption{URL: u}, nil); err == nil {
 				t.Fatal("budget exceeded without error")
 			}
 		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := FetchAt(ctx, pages{}, source.Caption{URL: u}, nil, nil); !errors.Is(err, context.Canceled) {
+	if _, err := fetch(ctx, pages{}, source.Caption{URL: u}, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel: %v", err)
 	}
 }

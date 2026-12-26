@@ -1,5 +1,4 @@
 import type { CastStatus, Source } from "@/gen/castor/v1/cast_pb";
-import { DeviceType, type Device } from "@/gen/castor/v1/device_pb";
 import type { Tone } from "@/components/badge";
 
 // The journey, in the order a cast moves through it.
@@ -13,16 +12,6 @@ export const journey = [
   label: string;
   now: string;
 }[];
-
-export const deviceTypes: Record<DeviceType, string> = {
-  [DeviceType.UNSPECIFIED]: "Device",
-  [DeviceType.DLNA]: "DLNA",
-  [DeviceType.CHROMECAST]: "Chromecast",
-  [DeviceType.ROKU]: "Roku",
-};
-
-// deviceName is what a device is called, its address where it has no name.
-export const deviceName = (d: Device) => d.name || d.address;
 
 export function stateBadge(status?: CastStatus): {
   label: string;

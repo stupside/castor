@@ -1,11 +1,5 @@
 import { CastService } from "@/gen/castor/v1/cast_pb";
-import { accessDenied } from "@/lib/access";
-import { env } from "@/lib/env";
-import { proxyWatch } from "@/lib/watch-proxy";
+import { watchRoute } from "@/lib/api";
+import { casts } from "@/lib/server";
 
-export async function POST(req: Request) {
-  return (
-    accessDenied(req.headers) ??
-    proxyWatch(CastService.method.watch, req, env.api)
-  );
-}
+export const POST = watchRoute(CastService.method.watch, casts.watch);

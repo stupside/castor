@@ -492,3 +492,31 @@ func TestATabLandingUnderAShowIsShownOnReturn(t *testing.T) {
 		t.Errorf("came back to %+v on screen %v, want the popular tab's row", r, m.scr)
 	}
 }
+
+func TestAFilterTypedOverSeasonsDoesNotHideWhatIsShownNext(t *testing.T) {
+	m := newModel(t.Context(), shelf{}, "")
+	m, _ = drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m, _ = drive(t, m, tvDoneMsg{tv: &tmdb.TVDetails{Name: "Show", Seasons: []tmdb.Season{
+		{SeasonNumber: 1, Name: "One", EpisodeCount: 5},
+		{SeasonNumber: 2, Name: "Two", EpisodeCount: 5},
+	}}})
+	m.drill.list.SetFilterText("Two")
+	if shown := len(m.drill.list.VisibleItems()); shown != 1 {
+		t.Fatalf("the filter shows %d seasons, want 1", shown)
+	}
+
+	m, _ = drive(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, _ = drive(t, m, seasonDoneMsg{tok: m.drill.tok, sd: &tmdb.SeasonDetails{Episodes: []tmdb.Episode{
+		{EpisodeNumber: 1, Name: "Pilot"},
+		{EpisodeNumber: 2, Name: "Finale"},
+	}}})
+	if shown := len(m.drill.list.VisibleItems()); shown != 2 {
+		t.Errorf("the season opened shows %d episodes, want its 2", shown)
+	}
+
+	m.drill.list.SetFilterText("Pilot")
+	m, _ = drive(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if shown := len(m.drill.list.VisibleItems()); shown != 2 {
+		t.Errorf("going back shows %d seasons, want 2", shown)
+	}
+}

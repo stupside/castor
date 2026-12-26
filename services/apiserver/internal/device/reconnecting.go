@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -83,13 +82,14 @@ func (r *reconnecting) Capabilities() *mediav1.Capabilities {
 	return dev.Capabilities()
 }
 
-// Close stops the device, then lets go of it; a device already gone or stopped has nothing left to stop.
+// Close stops the device, then lets go of it; one gone has nothing left to stop.
 func (r *reconnecting) Close() error {
 	stopping, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()
-	if err := r.Stop(stopping); err != nil {
-		slog.Debug("stopping the device on close", "error", err)
+	err := r.Stop(stopping)
+	if _, gone := errors.AsType[*Gone](err); gone {
+		err = nil
 	}
 	dev, _ := r.current()
-	return dev.Close()
+	return errors.Join(err, dev.Close())
 }

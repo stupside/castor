@@ -2,7 +2,10 @@ package chromecast
 
 import (
 	"context"
+	"encoding/json/v2"
 	"log/slog"
+
+	castmedia "github.com/vishen/go-chromecast/cast"
 
 	"github.com/stupside/castor/services/apiserver/internal/device"
 )
@@ -26,28 +29,39 @@ func (s *session) follow(p *playback) {
 	s.watch = p
 }
 
-// watchMessage lets the Play hear what the receiver says, and sends what the Play then asks the receiver for.
+// watchMessage lets the Play hear what the receiver says, and asks the receiver for what the Play then wants.
 func (s *session) watchMessage(h messageHeader, payload []byte) {
-	transport, show, ok := s.hear(h, payload)
-	if !ok {
-		return
+	if p, show, ok := s.hear(h, payload); ok {
+		// Off the reader, which alone delivers the answer.
+		go s.askForCaptions(p, show)
 	}
-	slog.Info("asking the chromecast to show the captions", "track", show.ActiveTrackIDs[0])
-	// Sent off the reader, which a write would hold up while the receiver is writing to it too; the send bounds its own wait.
-	go func() {
-		if err := s.ch.post(context.Background(), transport, nsMedia, &show); err != nil {
-			slog.Warn("the chromecast was not asked to show the captions", "error", err)
-		}
-	}()
 }
 
-// hear gives the Play a message under the session's lock, with where what it asks for goes.
-func (s *session) hear(h messageHeader, payload []byte) (transport string, show editTracksInfo, ok bool) {
+// hear gives the Play a message under the session's lock, and returns the Play with what it asks for.
+func (s *session) hear(h messageHeader, payload []byte) (p *playback, show editTracksInfo, ok bool) {
 	s.watchMu.Lock()
 	defer s.watchMu.Unlock()
 	if s.watch == nil {
-		return "", editTracksInfo{}, false
+		return nil, editTracksInfo{}, false
 	}
 	show, ok = s.watch.hear(h, payload)
-	return s.watch.transport, show, ok
+	return s.watch, show, ok
+}
+
+// askForCaptions asks the receiver to show p's captions, again at its next status if it refuses.
+func (s *session) askForCaptions(p *playback, show editTracksInfo) {
+	slog.Info("asking the chromecast to show the captions", "track", show.ActiveTrackIDs[0])
+	reply, _, err := s.ch.request(context.Background(), p.receiver.TransportId, nsMedia, &show)
+	if err != nil {
+		slog.Warn("the chromecast did not say whether it shows the captions", "error", err)
+		return
+	}
+	var answer castmedia.PayloadHeader
+	if json.Unmarshal(reply, &answer) == nil && answer.Type == msgMediaStatus {
+		return
+	}
+	slog.Warn("the chromecast refused to show the captions", "answer", answer.Type)
+	s.watchMu.Lock()
+	defer s.watchMu.Unlock()
+	p.captionsWanted = true
 }

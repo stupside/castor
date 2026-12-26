@@ -268,11 +268,13 @@ func advertisementURL(raw string) bool {
 	return namespace && role
 }
 
-// hasMaster reports whether a document advertising renditions has been captured.
+// hasMaster reports whether a document listing renditions of the content has been captured; an ad's does not count.
 func (c *collector) hasMaster() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return slices.ContainsFunc(c.captures, func(cp capture) bool { return cp.ladder == castorv1.Ladder_LADDER_MULTIVARIANT })
+	return slices.ContainsFunc(c.captures, func(cp capture) bool {
+		return cp.ladder == castorv1.Ladder_LADDER_MULTIVARIANT && !advertisementURL(cp.raw)
+	})
 }
 
 // askForDocument reads a finished response as a document, once, on a read the collector joins on close.
@@ -373,7 +375,7 @@ func (c *collector) noteDocument(reqID network.RequestID, body string) {
 			c.named[name] = struct{}{}
 		}
 	}
-	if doc.ladder == castorv1.Ladder_LADDER_MULTIVARIANT {
+	if doc.ladder == castorv1.Ladder_LADDER_MULTIVARIANT && !advertisementURL(c.captures[i].raw) {
 		c.markMastered()
 	}
 	slog.InfoContext(c.ctx, "read captured document", "url", c.captures[i].raw, "renditions", doc.ladder, "names", len(doc.references), "runtime", doc.runtime)

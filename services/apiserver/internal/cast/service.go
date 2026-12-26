@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -26,7 +27,11 @@ import (
 
 // linger keeps an ended cast findable, so a watcher that arrives late still learns how it ended.
 const linger = 5 * time.Minute
-const resolutionCapacity = 16
+
+const (
+	resolutionCapacity = 16
+	targetCapacity     = 16
+)
 
 var (
 	errStopped  = errors.New("cast stopped")
@@ -56,28 +61,31 @@ type Resolver interface {
 type Service struct {
 	watchers    *semaphore.Weighted
 	resolutions *admission.Gate
-	ctx         context.Context
-	shut        context.CancelCauseFunc
-	media       Media
-	scraping    Resolver
-	defaults    *mediav1.PlaybackSettings
-	devices     Devices
-	casts       *registry.Registry[*cast]
+	// targets are casts finding their device, apart from the page resolutions that hold a slot for much longer.
+	targets  *admission.Gate
+	ctx      context.Context
+	shut     context.CancelCauseFunc
+	media    Media
+	scraping Resolver
+	defaults *mediav1.PlaybackSettings
+	devices  Devices
+	casts    *registry.Registry[*cast]
+	accepted atomic.Int64
 }
 
 // New casts on devices through media, every cast asking defaults unless its request says otherwise.
 func New(defaults *mediav1.PlaybackSettings, devices Devices, media Media, scraping Resolver) *Service {
 	// Casts outlive the request that started them, and end only once the server shuts down.
 	running, shut := context.WithCancelCause(context.Background())
-	return &Service{watchers: semaphore.NewWeighted(256), resolutions: admission.New(running, resolutionCapacity), ctx: running, shut: shut, media: media, scraping: scraping, defaults: proto.CloneOf(defaults), devices: devices, casts: registry.New[*cast](linger)}
+	return &Service{watchers: semaphore.NewWeighted(256), resolutions: admission.New(running, resolutionCapacity), targets: admission.New(running, targetCapacity), ctx: running, shut: shut, media: media, scraping: scraping, defaults: proto.CloneOf(defaults), devices: devices, casts: registry.New[*cast](linger)}
 }
 
-// admit lets in work under ctx that the server's shutdown also ends, or names why it cannot.
-func (s *Service) admit(ctx context.Context) (working context.Context, leave func(), err error) {
-	working, leave, err = s.resolutions.Enter(ctx)
+// admit lets work of a kind in through its gate, or names why it cannot.
+func admit(ctx context.Context, gate *admission.Gate, kind string) (working context.Context, leave func(), err error) {
+	working, leave, err = gate.Enter(ctx)
 	switch {
 	case errors.Is(err, admission.ErrFull):
-		return nil, nil, connect.NewError(connect.CodeResourceExhausted, errors.New("concurrent resolutions capacity exhausted"))
+		return nil, nil, connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("concurrent %s capacity exhausted", kind))
 	case err != nil:
 		return nil, nil, connect.NewError(connect.CodeUnavailable, errShutdown)
 	}
@@ -86,14 +94,14 @@ func (s *Service) admit(ctx context.Context) (working context.Context, leave fun
 
 func (s *Service) Cast(ctx context.Context, req *castorv1.CastRequest) (*castorv1.CastResponse, error) {
 	// Target discovery is accepted service work even before a cast is registered.
-	finding, leave, err := s.admit(ctx)
+	finding, leave, err := admit(ctx, s.targets, "device lookups")
 	if err != nil {
 		return nil, err
 	}
 	defer leave()
 	target, err := s.devices.Target(finding, req.GetTarget())
 	if err != nil {
-		return nil, s.resolutions.Answer(finding, err)
+		return nil, s.targets.Answer(finding, err)
 	}
 	// A cast outlives its request, so none starts for a request already given up.
 	if err := ctx.Err(); err != nil {
@@ -103,6 +111,7 @@ func (s *Service) Cast(ctx context.Context, req *castorv1.CastRequest) (*castorv
 	id := castid.New()
 	run, stop := context.WithCancelCause(castid.With(telemetry.WithTrace(s.ctx, ctx), id))
 	c := newCast(id, target.Public(), req, stop)
+	c.order = s.accepted.Add(1)
 	if err := s.casts.Add(c.id, c, c.done); err != nil {
 		stop(nil)
 		if errors.Is(err, registry.ErrCapacity) {
@@ -136,6 +145,7 @@ func result(ended *castorv1.Ended) string {
 func (s *Service) Drain(ctx context.Context) {
 	s.shut(errShutdown)
 	s.casts.Drain(ctx)
+	_ = s.targets.Wait(ctx)
 	_ = s.resolutions.Wait(ctx)
 }
 
@@ -160,7 +170,7 @@ func (s *Service) asked(p *castorv1.Preferences) *mediav1.PlaybackSettings {
 }
 
 func (s *Service) Resolve(ctx context.Context, req *castorv1.ResolveRequest) (*castorv1.ResolveResponse, error) {
-	working, leave, err := s.admit(ctx)
+	working, leave, err := admit(ctx, s.resolutions, "resolutions")
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +251,7 @@ func (s *Service) ListCasts(context.Context, *castorv1.ListCastsRequest) (*casto
 			playing = append(playing, c)
 		}
 	}
-	slices.SortFunc(playing, func(a, b *cast) int { return cmp.Or(a.started.Compare(b.started), cmp.Compare(a.id, b.id)) })
+	slices.SortFunc(playing, func(a, b *cast) int { return cmp.Compare(a.order, b.order) })
 	listed := make([]*castorv1.Cast, len(playing))
 	for i, c := range playing {
 		v, _ := c.now.Load()

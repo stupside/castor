@@ -80,8 +80,8 @@ func TestADiscoveryThatPanickedGivesBackItsSlot(t *testing.T) {
 		defer func() { _ = recover() }()
 		_, _ = s.Cast(t.Context(), &castorv1.CastRequest{})
 	}()
-	for range resolutionCapacity {
-		release, err := s.resolutions.Take()
+	for range targetCapacity {
+		release, err := s.targets.Take()
 		if err != nil {
 			t.Fatalf("a slot is still held by the discovery that panicked: %v", err)
 		}
@@ -165,6 +165,25 @@ func TestAPauseBeforeTheMediaServerKnowsTheCastIsAFailedPrecondition(t *testing.
 	s.casts.Add(c.id, c, done)
 	if _, err := s.Pause(t.Context(), &castorv1.PauseRequest{CastId: c.id}); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Errorf("Pause = %v, want a failed precondition while the cast is not playing on its device yet", err)
+	}
+}
+
+func TestACancelledReplacementLeavesTheCurrentCastPlaying(t *testing.T) {
+	s := &Service{casts: registry.New[*cast](linger)}
+	defer s.casts.Drain(t.Context())
+	playing, stop := context.WithCancelCause(t.Context())
+	defer stop(nil)
+	done := make(chan struct{})
+	defer close(done)
+	if err := s.casts.Add("playing", &cast{id: "playing", order: 1, stop: stop}, done); err != nil {
+		t.Fatal(err)
+	}
+
+	// The replacement stopped while Connect was finding who owns the device.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if s.supersede(ctx, &cast{order: 2}, &device.Busy{Owner: "playing", Released: done}) || playing.Err() != nil {
+		t.Fatalf("cancelled replacement interrupted the current cast: %v", context.Cause(playing))
 	}
 }
 

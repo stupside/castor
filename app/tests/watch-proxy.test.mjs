@@ -1,108 +1,84 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:http";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
-import { Code } from "@connectrpc/connect";
-import {
-  endStreamFlag,
-  endStreamFromJson,
-} from "@connectrpc/connect/protocol-connect";
-import { proxyWatch } from "../src/lib/watch-proxy.ts";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { browser, endpoint, route, serve } from "./watch-fixture.mjs";
 
-// endedWith is the error a stream's client reads from the message ending response.
-async function endedWith(response) {
-  assert.equal(response.status, 200);
-  const frame = new Uint8Array(await response.arrayBuffer());
-  assert.equal(frame[0] & endStreamFlag, endStreamFlag);
-  return endStreamFromJson(frame.subarray(5)).error;
-}
-
-const watch = { name: "Watch", parent: { typeName: "castor.v1.CastService" } };
-
-async function serve(t, handler) {
-  const server = createServer(handler);
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  t.after(async () => {
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
-  });
-  return `http://127.0.0.1:${server.address().port}`;
-}
-
-function request(options = {}) {
-  return new Request("http://castor.test/rpc/api/castor.v1.CastService/Watch", {
-    method: "POST",
-    body: new Uint8Array([0, 0, 0, 0, 1, 7]),
-    headers: {
-      "content-type": "application/connect+proto",
-      "connect-protocol-version": "1",
-    },
-    ...options,
-  });
-}
-
-test("the watch proxy relays bytes with server credentials and strips browser credentials and decoded HTTP headers", async (t) => {
-  const payload = new Uint8Array([0, 0, 0, 0, 2, 8, 1]);
-  const compressed = gzipSync(payload);
-  let received;
-  const url = await serve(t, async (req, res) => {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    received = {
-      path: req.url,
-      headers: req.headers,
-      body: Buffer.concat(chunks),
-    };
-    res.writeHead(200, {
-      "content-type": "application/connect+proto",
-      "content-encoding": "gzip",
-      "content-length": compressed.length,
-      "set-cookie": "api-session=private",
-      "access-control-allow-origin": "*",
-      "x-private": "secret",
+test(
+  "the browser receives an update before the API ends the stream with NotFound",
+  { timeout: 5000 },
+  async (t) => {
+    const finish = Promise.withResolvers();
+    const url = await endpoint(t, async function* () {
+      yield { value: "playing" };
+      await finish.promise;
+      throw new ConnectError("cast expired", Code.NotFound);
     });
-    res.end(compressed);
+    t.after(finish.resolve);
+    const updates = browser(url).watch({})[Symbol.asyncIterator]();
+    assert.equal((await updates.next()).value.value, "playing");
+    finish.resolve();
+    await assert.rejects(updates.next(), {
+      code: Code.NotFound,
+      rawMessage: "cast expired",
+    });
+  },
+);
+
+test("watch authenticates on the server and shares only RPC messages with the browser", async (t) => {
+  let received,
+    response,
+    authorized = 0;
+  const url = await endpoint(t, async function* (input, ctx) {
+    received = ctx.requestHeader;
+    ctx.responseHeader.set("set-cookie", "api-session=private");
+    ctx.responseHeader.set("access-control-allow-origin", "*");
+    ctx.responseHeader.set("x-private", "secret");
+    yield input;
   });
-  const response = await proxyWatch(
-    watch,
-    request({
-      headers: {
-        "content-type": "application/connect+proto",
-        "connect-protocol-version": "1",
-        authorization: "Bearer browser-token",
-        cookie: "browser-session=private",
-        "x-forwarded-host": "attacker.test",
-        "accept-encoding": "gzip",
+  const client = browser(url + "/", {
+    token: "server-token",
+    authorize: async () => {
+      authorized++;
+    },
+    onResponse: (res) => {
+      response = res;
+    },
+  });
+  const updates = await Array.fromAsync(
+    client.watch(
+      { value: "cast-id" },
+      {
+        headers: {
+          authorization: "Bearer browser-token",
+          cookie: "browser-session=private",
+          "x-forwarded-host": "browser.test",
+        },
       },
-    }),
-    { url: `${url}/`, token: "server-token" },
+    ),
   );
-  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), payload);
-  assert.equal(received.path, "/castor.v1.CastService/Watch");
-  assert.equal(received.headers.authorization, "Bearer server-token");
-  assert.equal(received.headers.cookie, undefined);
-  assert.equal(received.headers["x-forwarded-host"], undefined);
-  assert.equal(received.headers["accept-encoding"], "identity");
-  assert.equal(received.headers["content-type"], "application/connect+proto");
-  assert.equal(received.headers["connect-protocol-version"], "1");
-  assert.deepEqual(received.body, Buffer.from([0, 0, 0, 0, 1, 7]));
+  assert.equal(authorized, 1);
+  assert.equal(updates[0].value, "cast-id");
+  assert.equal(received.get("authorization"), "Bearer server-token");
+  assert.equal(received.get("cookie"), null);
+  assert.equal(received.get("x-forwarded-host"), null);
   for (const name of [
     "set-cookie",
     "access-control-allow-origin",
-    "content-encoding",
-    "content-length",
     "x-private",
   ]) {
     assert.equal(response.headers.get(name), null, name);
   }
-  assert.equal(
-    response.headers.get("content-type"),
-    "application/connect+proto",
-  );
   assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("x-accel-buffering"), "no");
 });
+
+async function unavailable(url) {
+  await assert.rejects(
+    Array.fromAsync(browser(url, { token: "secret-server-token" }).watch({})),
+    { code: Code.Unavailable, rawMessage: "the Castor API is unreachable" },
+  );
+}
 
 test("a watch redirect is refused before credentials reach another endpoint", async (t) => {
   const paths = [];
@@ -112,12 +88,41 @@ test("a watch redirect is refused before credentials reach another endpoint", as
       res.writeHead(307, { location: "/other" });
     res.end();
   });
-  const response = await proxyWatch(watch, request(), {
-    url,
-    token: "server-token",
-  });
+  await unavailable(url);
   assert.deepEqual(paths, ["/castor.v1.CastService/Watch"]);
-  assert.equal((await endedWith(response)).code, Code.Unavailable);
+});
+
+test("a reply explicitly marked as identity is already usable", async (t) => {
+  const url = await endpoint(t, async function* (_, ctx) {
+    ctx.responseHeader.set("content-encoding", "identity");
+    yield { value: "playing" };
+  });
+  const updates = await Array.fromAsync(
+    browser(url, { binary: true }).watch({}),
+  );
+  assert.equal(updates[0].value, "playing");
+});
+
+test("a reply compressed against the request is refused", async (t) => {
+  const url = await serve(t, (_, res) => {
+    res.writeHead(200, {
+      "content-type": "application/connect+proto",
+      "content-encoding": "gzip",
+    });
+    res.end(gzipSync(new Uint8Array([0, 0, 0, 0, 0])));
+  });
+  await unavailable(url);
+});
+
+test("a watch cut mid-stream fails instead of ending cleanly", async (t) => {
+  const url = await serve(t, (req, res) => {
+    res.writeHead(200, { "content-type": "application/connect+proto" });
+    res.write(new Uint8Array([0, 0, 0, 0, 0]));
+    setTimeout(() => req.socket.resetAndDestroy(), 50);
+  });
+  const updates = browser(url).watch({})[Symbol.asyncIterator]();
+  assert.equal((await updates.next()).done, false);
+  await assert.rejects(updates.next(), { code: Code.Unavailable });
 });
 
 for (const cancelVia of ["response body", "request signal"]) {
@@ -125,44 +130,34 @@ for (const cancelVia of ["response body", "request signal"]) {
     `cancelling the ${cancelVia} closes a quiet upstream watch`,
     { timeout: 5000 },
     async (t) => {
-      let closed;
-      const disconnected = new Promise((resolve) => {
-        closed = resolve;
-      });
-      const url = await serve(t, (req, res) => {
-        res.once("close", closed);
+      const disconnected = Promise.withResolvers();
+      const url = await serve(t, (_, res) => {
+        res.once("close", disconnected.resolve);
         res.writeHead(200, { "content-type": "application/connect+proto" });
         res.write(new Uint8Array([0, 0, 0, 0, 0]));
       });
       const abort = new AbortController();
-      const response = await proxyWatch(
-        watch,
-        request({ signal: abort.signal }),
-        {
-          url,
-          token: "",
-        },
+      const response = await route(url)(
+        new Request("http://castor.test/rpc/api/castor.v1.CastService/Watch", {
+          method: "POST",
+          headers: {
+            "content-type": "application/connect+proto",
+            "connect-protocol-version": "1",
+          },
+          body: new Uint8Array(5),
+          signal: abort.signal,
+        }),
       );
       const reader = response.body.getReader();
       assert.equal((await reader.read()).done, false);
       if (cancelVia === "response body") await reader.cancel();
-      else {
-        abort.abort();
-        await assert.rejects(reader.read());
-      }
-      await disconnected;
+      else abort.abort();
+      await disconnected.promise;
     },
   );
 }
 
 test("an unavailable API returns a usable error without exposing the server token", async (t) => {
   const url = await serve(t, (req) => req.socket.destroy());
-  const response = await proxyWatch(
-    watch,
-    request({ headers: { authorization: "Bearer browser-token" } }),
-    { url, token: "secret-server-token" },
-  );
-  const error = await endedWith(response);
-  assert.equal(error.code, Code.Unavailable);
-  assert.equal(error.message.includes("secret-server-token"), false);
+  await unavailable(url);
 });

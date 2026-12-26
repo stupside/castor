@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -149,7 +150,7 @@ func moved(
 	})
 	t.Cleanup(func() { _ = s.scope.Release() })
 	var err error
-	if p, err = s.preparePresentation(); err != nil {
+	if p, err = s.present(); err != nil {
 		t.Fatalf("preparing: %v", err)
 	}
 	if p.local() == nil || p.local().rate == nil {
@@ -214,7 +215,7 @@ func checkMovedStream(t *testing.T, served []byte, wantLate int) {
 func TestAStreamServedAsItIsMovesToALighterRungOfItsSource(t *testing.T) {
 	served, _, p := moved(t, dlnaLike(), 400<<10, 3<<20, 1_200_000)
 	checkMovedStream(t, served, 640)
-	if p.reached.reader.tail() == p.reached.reader {
+	if p.reached.reader.current() == p.reached.reader.first {
 		t.Error("the read was not carried on by the lighter rung")
 	}
 }
@@ -238,14 +239,14 @@ func TestASeamedProgramIsNeverCarriedOnFromAnotherRung(t *testing.T) {
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.local().rate.Switch(ctx, 1_200_000); err != nil {
 		t.Fatalf("switching to a lighter ceiling: %v", err)
 	}
-	if p.reached.reader.tail() != p.reached.reader {
+	if p.reached.reader.current() != p.reached.reader.first {
 		t.Error("the seamed read was carried on by another rung")
 	}
 }
@@ -277,7 +278,7 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,6 +302,7 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 	if _, err := p.local().rate.Switch(ctx, 1_200_000); err != nil {
 		t.Fatalf("switch to the lighter rung: %v", err)
 	}
+	light := p.reached.reader.current().spool.Path()
 	// Time for the first cut to reach the device before the next.
 	take(3 << 20)
 	if _, err := p.local().rate.Switch(ctx, 0); err != nil {
@@ -310,6 +312,14 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 	for deadline := time.Now().Add(5 * time.Second); timelines.released[0].Load() != 1; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the lighter rung did not release its timeline exactly once after switching back")
+		}
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(light); errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the buffer of the rung left behind is still on disk while the cast plays")
 		}
 	}
 	served = served[:len(served)/packet*packet]
@@ -350,45 +360,110 @@ func (failingResolver) Resolve(context.Context, *source.Stream, source.Rendition
 	return source.Resolution{}, errors.New("origin unreachable now")
 }
 
-// A move to another rung still waiting stands when the rate made is asked again, since the read it leaves has stopped.
-func TestAMoveToAnotherRungStillWaitingStands(t *testing.T) {
+// movingToALighterRung is a cast whose move to the lighter rung waits for the device to reach the cut.
+func movingToALighterRung(t *testing.T) (context.Context, *adjustable, *stages) {
+	t.Helper()
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
 	ladder := serveLadder(t, ffmpegPath)
 	c := realCast(&fakeDevice{caps: ac3Only()}, ffmpegPath, ffprobePath)
 	c.Resolver = ladder
 	program := ladder.programs[ladder.hi.URL.String()]
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
-	defer cancel()
+	t.Cleanup(cancel)
 	s := testPreparation(ctx, c, recovery.Attempt{
 		Try: 1, Program: program, Fetch: ladderPlan(program),
 		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
 	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.preparePresentation()
+	p, err := s.present()
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := p.local().rate.(*adjustable)
-	chain, _ := a.chain()
+	chain := a.now().chain
 	time.Sleep(3 * time.Second)
-	if _, err := chain.Switch(ctx, 1_200_000); err != nil {
+	if _, err := a.Switch(ctx, 1_200_000); err != nil {
 		t.Fatalf("switching to the lighter rung: %v", err)
 	}
-	chain.mu.Lock()
-	waiting := chain.next
-	chain.mu.Unlock()
-	if waiting == nil || waiting.src == chain.current().src {
+	if waiting := chain.waiting(); waiting == nil || waiting.src == chain.current().src {
 		t.Fatal("no move to another rung is waiting for the device")
 	}
-	// The heavy rung cannot be read again, so the ask is planned on the read the move left.
-	s.Resolver = failingResolver{}
-	if _, err := chain.Switch(ctx, a.Ceiling()); err != nil {
-		t.Fatalf("asking for the rate made: %v", err)
+	return ctx, a, chain
+}
+
+func (f *stages) waiting() *stage {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.next
+}
+
+// The read a move leaves has stopped, so whatever is asked while the move waits is made from the rung it goes to.
+func TestWhatIsAskedWhileAMoveWaitsIsMadeFromTheRungItGoesTo(t *testing.T) {
+	ctx, a, chain := movingToALighterRung(t)
+	waiting := chain.waiting()
+	// The heavy rung cannot be read again.
+	a.spec.ladder.resolver = failingResolver{}
+	for _, ceiling := range []media.Bitrate{0, 300_000} {
+		if _, err := a.Switch(ctx, ceiling); err != nil {
+			t.Fatalf("asking for %s: %v", ceiling, err)
+		}
+		now := chain.waiting()
+		if now == nil || now.src != waiting.src {
+			t.Fatalf("asked for %s, the delivery ends on the read the move stopped", ceiling)
+		}
+		select {
+		case <-now.src.done:
+			if now.src.err != nil || now.src.spool.Err() != nil {
+				t.Errorf("asked for %s, the rung the move goes to was stopped", ceiling)
+			}
+		default:
+		}
 	}
-	chain.mu.Lock()
-	pending := chain.next
-	chain.mu.Unlock()
-	if pending != waiting {
-		t.Error("the waiting move was withdrawn, leaving the delivery to end on the read it stopped")
+}
+
+func TestAMoveThatIsReplacedBeforeItIsMadeFreesTheRungItRead(t *testing.T) {
+	ctx, a, chain := movingToALighterRung(t)
+	replaced := chain.waiting().src
+	if _, err := a.Switch(ctx, 0); err != nil {
+		t.Fatalf("switching back to the heavy rung: %v", err)
+	}
+	select {
+	case <-replaced.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the rung nothing plays is still being read")
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(replaced.spool.Path()); errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the buffer of the rung nothing plays is still on disk")
+		}
+	}
+}
+
+// Seeking into the rung a move waits to take up leaves nothing to play the one before.
+func TestASeekWhileAMoveWaitsFreesTheRungItLeaves(t *testing.T) {
+	ctx, a, chain := movingToALighterRung(t)
+	freed := make(chan struct{})
+	left := chain.current().src
+	left.own = a.now().run.Child()
+	left.own.Push(func() error { close(freed); return nil })
+	to := a.read.current()
+	pts, ok := to.index.First()
+	if !ok {
+		t.Fatal("the rung the move goes to has nothing buffered")
+	}
+	cut, ok := to.index.Buffered(pts+4*time.Second, 0)
+	if !ok {
+		t.Fatal("the rung the move goes to has no keyframe to start from")
+	}
+	if err := a.restart(ctx, a.now().run, to, cut); err != nil {
+		t.Fatalf("seeking: %v", err)
+	}
+	select {
+	case <-freed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the rung nothing plays any more is still held")
 	}
 }

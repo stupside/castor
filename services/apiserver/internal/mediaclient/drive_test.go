@@ -4,6 +4,7 @@ package mediaclient_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 	"connectrpc.com/validate"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
@@ -293,6 +295,51 @@ func TestAPositionIsAnsweredWithWhetherTheViewerHoldsTheDevice(t *testing.T) {
 	}
 	if got := taken(t, m.answered).GetPosition(); got.GetAt().AsDuration() != 42*time.Second || !got.GetPaused() {
 		t.Errorf("the position was answered %v, want 42s held by the viewer", got)
+	}
+}
+
+// steered is a lent device that records where it is moved.
+type steered struct {
+	*lentDevice
+	moves chan string
+}
+
+func (s steered) Seek(_ context.Context, at time.Duration) error { s.moves <- at.String(); return nil }
+func (s steered) Stop(context.Context) error                     { s.moves <- "stop"; return nil }
+
+func TestASeekAndAStopReachTheDevice(t *testing.T) {
+	for want, call := range map[string]*mediav1.DeviceCommand_Call{
+		"1m30s": {Id: "seek", Operation: &mediav1.DeviceCommand_Call_Seek{Seek: &mediav1.DeviceCommand_Seek{Position: durationpb.New(90 * time.Second)}}},
+		"stop":  {Id: "stop", Operation: &mediav1.DeviceCommand_Call_Stop{Stop: &mediav1.DeviceCommand_Stop{}}},
+	} {
+		c, m := serve(t, &mediav1.DeviceCommand{Command: &mediav1.DeviceCommand_Call_{Call: call}})
+		lent := steered{newLentDevice(), make(chan string, 1)}
+		if _, driven := cast(t, c, lent); driven != nil {
+			t.Errorf("the drive ended with %v", driven)
+		}
+		if got := taken(t, lent.moves); got != want {
+			t.Errorf("the device was told %s, want %s", got, want)
+		}
+		if got := taken(t, m.answered); got.GetDone() == nil {
+			t.Errorf("%s was answered %v, want it done", want, got)
+		}
+	}
+}
+
+// pauseless is a lent device that has no pause.
+type pauseless struct{ *lentDevice }
+
+func (pauseless) Pause(context.Context) error {
+	return fmt.Errorf("pausing playback: %w", device.ErrUnsupported)
+}
+
+func TestAPauseTheDeviceDoesNotHaveIsAnsweredAsUnsupported(t *testing.T) {
+	c, m := serve(t, &mediav1.DeviceCommand{Command: &mediav1.DeviceCommand_Call_{Call: &mediav1.DeviceCommand_Call{Id: "pause", Operation: &mediav1.DeviceCommand_Call_Pause{Pause: &mediav1.DeviceCommand_Pause{}}}}})
+	if _, driven := cast(t, c, pauseless{newLentDevice()}); driven != nil {
+		t.Errorf("the drive ended with %v", driven)
+	}
+	if got := taken(t, m.answered).GetError(); got.GetUnsupported().GetCause() == "" {
+		t.Errorf("the pause was answered %v, want it unsupported, and why", got)
 	}
 }
 

@@ -18,6 +18,7 @@ export function Sheet({
 }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
+  const pressedBackdrop = useRef(false);
   const titleId = useId();
 
   useEffect(() => {
@@ -34,8 +35,13 @@ export function Sheet({
         e.preventDefault();
         router.back();
       }}
+      // A press inside released on the backdrop, as when selecting text, also clicks the dialog.
+      onPointerDown={(e) => {
+        pressedBackdrop.current = e.target === dialog.current;
+      }}
       onClick={(e) => {
-        if (e.target === dialog.current) router.back();
+        if (pressedBackdrop.current && e.target === dialog.current)
+          router.back();
       }}
       sx={styles.sheet}
     >

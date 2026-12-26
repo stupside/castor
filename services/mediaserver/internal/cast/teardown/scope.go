@@ -7,16 +7,19 @@ import (
 	"sync"
 )
 
-// Scope owns workers and passive resources for one attempt or seek.
+// Scope owns workers and passive resources for one attempt, or for what may end before it: a seek, a read.
 // Workers and publications stop before storage is released in reverse acquisition order.
 type Scope struct {
 	// ctx is what stopping the workers cancels; their joins drop what that provoked.
 	ctx context.Context
+	// parent releases this scope with its own, unless it was released before; nil for an attempt's.
+	parent *Scope
 	// mu guards what follows: a delivery that changes while it plays registers what it starts after the preparation is done.
 	mu       sync.Mutex
 	stack    []func() error
 	joins    []func() error
 	signals  []func()
+	children []*Scope
 	retired  sync.WaitGroup
 	stopping bool
 	failures []error
@@ -24,6 +27,30 @@ type Scope struct {
 
 // NewScope uses ctx to distinguish cancellation from independent worker failures.
 func NewScope(ctx context.Context) *Scope { return &Scope{ctx: ctx} }
+
+// Child is a scope released with r, before r's own storage, or on its own earlier.
+func (r *Scope) Child() *Scope {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	child := &Scope{ctx: r.ctx, parent: r, stopping: r.stopping}
+	r.children = append(r.children, child)
+	return child
+}
+
+// leave takes r from its parent, false when it left before.
+func (r *Scope) leave() bool {
+	if r.parent == nil {
+		return false
+	}
+	r.parent.mu.Lock()
+	defer r.parent.mu.Unlock()
+	i := slices.Index(r.parent.children, r)
+	if i < 0 {
+		return false
+	}
+	r.parent.children = slices.Delete(r.parent.children, i, i+1)
+	return true
+}
 
 // Push registers a resource to release after the workers have joined.
 func (r *Scope) Push(release func() error) {
@@ -68,20 +95,28 @@ func (r *Scope) Signal() {
 	r.stopping = true
 	signals := r.signals
 	r.signals = nil
+	children := slices.Clone(r.children)
 	r.mu.Unlock()
 	for _, stop := range signals {
 		stop()
 	}
+	for _, child := range children {
+		child.Signal()
+	}
 }
 
-// Retire releases a superseded seek without blocking the next one. Only
-// failures need to be retained until the attempt ends.
-func (r *Scope) Retire(previous *Scope) {
-	r.retired.Go(func() {
-		if err := Failures(r.ctx, previous.Release()); err != nil {
-			r.mu.Lock()
-			r.failures = append(r.failures, err)
-			r.mu.Unlock()
+// Retire releases a child nothing uses any more without waiting for it; what
+// fails is its parent's to report. A second call does nothing.
+func (r *Scope) Retire() {
+	if !r.leave() {
+		return
+	}
+	parent := r.parent
+	parent.retired.Go(func() {
+		if err := Failures(parent.ctx, r.Release()); err != nil {
+			parent.mu.Lock()
+			parent.failures = append(parent.failures, err)
+			parent.mu.Unlock()
 		}
 	})
 }
@@ -89,6 +124,7 @@ func (r *Scope) Retire(previous *Scope) {
 // Release waits for the workers to stop and then releases their resources.
 // Its owner calls it after the last operation that can acquire resources has joined.
 func (r *Scope) Release() error {
+	r.leave()
 	r.Signal()
 	var errs []error
 	// A request still running while its publication closes can register the
@@ -103,12 +139,15 @@ func (r *Scope) Release() error {
 		}
 		r.mu.Lock()
 	}
-	stack := r.stack
+	stack, children := r.stack, slices.Clone(r.children)
 	r.stack = nil
 	r.mu.Unlock()
-	// Publications have joined, so no request can retire another seek.
+	// The workers have joined, so nothing can retire another child.
 	r.retired.Wait()
 	errs = append(errs, r.failures...)
+	for _, child := range slices.Backward(children) {
+		errs = append(errs, child.Release())
+	}
 	for _, release := range slices.Backward(stack) {
 		errs = append(errs, release())
 	}

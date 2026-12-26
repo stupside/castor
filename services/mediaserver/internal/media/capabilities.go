@@ -13,14 +13,13 @@ type Capabilities struct {
 	Deinterlaces bool
 }
 
-// Served is the headers a response serving contentType carries, from the first format that serves it.
-func (c Capabilities) Served(contentType string) map[string]string {
-	for _, f := range c.Formats {
-		if f.Transport.ContentType() == contentType {
-			return f.ServedHeaders
-		}
+// Format is the first format that serves contentType.
+func (c Capabilities) Format(contentType string) (FormatSupport, bool) {
+	i := slices.IndexFunc(c.Formats, func(f FormatSupport) bool { return f.Transport.ContentType() == contentType })
+	if i < 0 {
+		return FormatSupport{}, false
 	}
-	return nil
+	return c.Formats[i], true
 }
 
 // Transport is a complete delivery variant, including its rendition support.
@@ -33,6 +32,8 @@ const (
 	TransportWebM
 	TransportHLS
 	TransportHLSWebVTT
+	TransportADTS
+	TransportWAV
 )
 
 func (t Transport) ContentType() string {
@@ -47,6 +48,10 @@ func (t Transport) ContentType() string {
 		return WebM
 	case TransportHLS, TransportHLSWebVTT:
 		return HLS
+	case TransportADTS:
+		return ADTS
+	case TransportWAV:
+		return WAV
 	}
 	return ""
 }
@@ -86,6 +91,11 @@ type AudioSupport struct {
 
 // PlaybackSampleRate is the highest audio sample rate any device castor serves plays.
 const PlaybackSampleRate = 48000
+
+// PlaysPicture is a device that decodes a picture in some format, as one not known yet is taken to.
+func (c Capabilities) PlaysPicture() bool {
+	return len(c.Formats) == 0 || slices.ContainsFunc(c.Formats, func(f FormatSupport) bool { return f.Video.Codec != "" })
+}
 
 func (c Capabilities) CanCopyVideo(v ProbeInfo) bool {
 	return slices.ContainsFunc(c.Formats, func(f FormatSupport) bool { return f.acceptsVideo(v, c.Deinterlaces) })
@@ -132,6 +142,14 @@ type FormatSupport struct {
 	Captions      []CaptionFormat
 	ExtraSegments SegmentEncodings
 	ServedHeaders map[string]string
+	// TimeSeek is nil for a device that is not known to seek by asking for a position in time.
+	TimeSeek *TimeSeek
+}
+
+// TimeSeek is how a stream is served to a device that moves within it by asking for a position in time.
+type TimeSeek struct {
+	// Headers are set over the format's ServedHeaders.
+	Headers map[string]string
 }
 
 // SegmentEncoding identifies an additional decoding step required by the origin.

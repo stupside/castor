@@ -27,21 +27,22 @@ func TestDiscoveryNamesARokuByItsOwnerSetName(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`<device-info><user-device-name>Living Room</user-device-name></device-info>`))}, nil
 	})}
-	found := discover(ctx, func(context.Context) ([]*http.Response, error) {
+	found, err := discover(ctx, func(context.Context) ([]*http.Response, error) {
 		return []*http.Response{{Header: http.Header{"Location": {"http://roku.test:8060/"}, "Usn": {"uuid:roku-1"}}}}, nil
 	}, client)
-	if len(found) != 1 || found[0].Name != "Living Room" || found[0].ID != "uuid:roku-1" {
-		t.Fatalf("discovery returned %+v, want the owner-set Roku name", found)
+	if err != nil || len(found) != 1 || found[0].Name != "Living Room" || found[0].ID != "uuid:roku-1" {
+		t.Fatalf("discovery returned %+v, %v; want the owner-set Roku name", found, err)
 	}
 }
 
 func TestConnectVerifiesTheChannelItWillLaunch(t *testing.T) {
 	for _, tt := range []struct {
-		name, apps, appID string
-		wantErr           bool
+		name, apps, appID, password string
+		wantErr                     bool
 	}{
 		{name: "castor's dev channel is installed", apps: `<apps><app id="dev">Castor</app></apps>`},
 		{name: "a foreign dev channel and no password", apps: `<apps><app id="dev">SomeoneElse</app></apps>`, wantErr: true},
+		{name: "a foreign dev channel that Prepare replaces", apps: `<apps><app id="dev">SomeoneElse</app></apps>`, password: "developer-password"},
 		{name: "a published app that is not installed", apps: `<apps><app id="12345">MyChannel</app></apps>`, appID: "99999", wantErr: true},
 		{name: "a published app is installed", apps: `<apps><app id="12345">MyChannel</app></apps>`, appID: "12345"},
 	} {
@@ -54,7 +55,7 @@ func TestConnectVerifiesTheChannelItWillLaunch(t *testing.T) {
 				_, _ = io.WriteString(w, tt.apps)
 			}))
 			defer ts.Close()
-			_, err := Family{Config: Config{AppID: tt.appID}}.Connect(t.Context(), device.Info{Name: "Bedroom Roku", Type: familyType, Address: ts.URL})
+			_, err := Family{Config: Config{AppID: tt.appID, Password: tt.password}}.Connect(t.Context(), device.Info{Name: "Bedroom Roku", Type: familyType, Address: ts.URL})
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Connect() = %v, wantErr %v", err, tt.wantErr)
 			}

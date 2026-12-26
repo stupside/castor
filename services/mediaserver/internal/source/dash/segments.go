@@ -52,7 +52,7 @@ func (a addressed) segments(e edge, fetch indexer) ([]timeline.Segment, error) {
 		return a.listed(l)
 	case b != nil:
 		return a.indexed(b, fetch)
-	case a.named:
+	case a.wholeFile():
 		if err := a.budget.take(1); err != nil {
 			return nil, err
 		}
@@ -61,6 +61,11 @@ func (a addressed) segments(e edge, fetch indexer) ([]timeline.Segment, error) {
 	default:
 		return nil, fmt.Errorf("representation %q names neither segments nor a file", a.rep.Id)
 	}
+}
+
+// wholeFile is a representation published as one file, with nothing addressing segments in it.
+func (a addressed) wholeFile() bool {
+	return a.named && a.template() == nil && a.list() == nil && a.segmentBase() == nil
 }
 
 func (a addressed) place(start, end int64) timeline.Place {

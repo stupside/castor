@@ -73,3 +73,30 @@ func TestAStartWithoutAnOffsetIsSkippedAndABrokenByteRangeIsRefused(t *testing.T
 		t.Error("read a byte range that is not a number")
 	}
 }
+
+func TestSpacesAroundADurationAreRead(t *testing.T) {
+	base, _ := url.Parse("https://cdn.example/v/index.m3u8")
+	got, err := scanMedia("#EXTM3U\n#EXTINF: 6.0,\na.ts\n#EXTINF:4.5 ,title\nb.ts\n", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.segments) != 2 || got.segments[0].Duration != 6*time.Second || got.segments[1].Duration != 4500*time.Millisecond {
+		t.Errorf("read %+v, want segments of 6s and 4.5s", got.segments)
+	}
+}
+
+func TestADurationThatIsNotATimeIsRefused(t *testing.T) {
+	for _, duration := range []string{"NaN", "Inf", "-Inf", "1e30", "-1e30"} {
+		got, err := scanMedia("#EXTM3U\n#EXT-X-START:TIME-OFFSET="+duration+"\n#EXTINF:2,\na.ts\n", &url.URL{})
+		if err != nil || got.start != nil || len(got.segments) != 1 {
+			t.Errorf("unusable start %s gave %+v, %v; want the segment without a start", duration, got, err)
+		}
+		if _, err := scanMedia("#EXTM3U\n#EXTINF:"+duration+",\na.ts\n", &url.URL{}); err == nil {
+			t.Errorf("read a segment of duration %s", duration)
+		}
+	}
+	got, err := scanMedia("#EXTM3U\n#EXTINF:-1,\na.ts\n", &url.URL{})
+	if err != nil || got.segments[0].Duration != 0 {
+		t.Errorf("an unknown duration of -1 read as %+v, %v; want none", got.segments, err)
+	}
+}

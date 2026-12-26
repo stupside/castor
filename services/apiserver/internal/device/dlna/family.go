@@ -33,13 +33,12 @@ func (Family) Type() device.Type { return familyType }
 
 var _ device.Family = Family{}
 
-func (Family) Discover(ctx context.Context) []device.Info {
+func (Family) Discover(ctx context.Context) ([]device.Info, error) {
 	responses, err := ssdp.Search(ctx, searchTarget, multicastSearchTimeout)
 	if err != nil {
-		slog.WarnContext(ctx, "dlna discovery error", "error", err)
-		return nil
+		return nil, err
 	}
-	return readDescriptions(ctx, responses, goupnp.DeviceByURLCtx)
+	return readDescriptions(ctx, responses, goupnp.DeviceByURLCtx), nil
 }
 
 // readDescriptions reads the answering devices' descriptions together, so one that never answers hides no other.

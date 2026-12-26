@@ -86,7 +86,9 @@ func (l *lease) claimResolved(ctx context.Context, info Info) error {
 		return err
 	}
 	if _, err := netip.ParseAddr(host); err != nil {
-		addresses, err := l.dir.resolve(ctx, host)
+		resolving, cancel := context.WithTimeout(ctx, l.dir.reach.Timeout)
+		addresses, err := l.dir.resolve(resolving, host)
+		cancel()
 		if err != nil {
 			return fmt.Errorf("resolving device identity %q: %w", host, err)
 		}

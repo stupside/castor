@@ -17,7 +17,7 @@ func (Adapter) Select(f media.FormatSupport, c *output.Captions) (output.Plan, b
 		return nil, false
 	}
 	switch f.Transport {
-	case media.TransportMP4, media.TransportMPEGTS:
+	case media.TransportMP4, media.TransportMPEGTS, media.TransportADTS, media.TransportWAV:
 		format, _ := container.For(f.Transport.ContentType())
 		return streamPlan{format}, true
 	}

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -48,18 +47,17 @@ func (Family) Type() device.Type { return familyType }
 var _ device.Family = Family{}
 
 // Discover finds Rokus over SSDP, naming each once however often it answered.
-func (Family) Discover(ctx context.Context) []device.Info {
+func (Family) Discover(ctx context.Context) ([]device.Info, error) {
 	return discover(ctx, func(ctx context.Context) ([]*http.Response, error) {
 		return ssdp.Search(ctx, searchTarget, searchTimeout)
 	}, &http.Client{Timeout: httpTimeout})
 }
 
 // discover names each Roku that search found, over what time the search left.
-func discover(ctx context.Context, search func(context.Context) ([]*http.Response, error), client *http.Client) []device.Info {
+func discover(ctx context.Context, search func(context.Context) ([]*http.Response, error), client *http.Client) ([]device.Info, error) {
 	responses, err := search(ctx)
 	if err != nil {
-		slog.WarnContext(ctx, "roku discovery", "error", err)
-		return nil
+		return nil, err
 	}
 
 	found := map[string]*url.URL{}
@@ -83,7 +81,7 @@ func discover(ctx context.Context, search func(context.Context) ([]*http.Respons
 		})
 	}
 	wg.Wait()
-	return devices
+	return devices, nil
 }
 
 // Locate reduces a pinned address to its ECP root, bypassing SSDP discovery.
@@ -125,14 +123,15 @@ func (f Family) Connect(ctx context.Context, info device.Info) (device.Device, e
 	}
 
 	dev := &session{
-		ecp:   &url.URL{Scheme: "http", Host: root.Host},
-		appID: cmp.Or(f.Config.AppID, devAppID),
-		name:  info.Name,
-		hc:    &http.Client{Timeout: httpTimeout},
+		ecp:      &url.URL{Scheme: "http", Host: root.Host},
+		appID:    cmp.Or(f.Config.AppID, devAppID),
+		name:     info.Name,
+		hc:       &http.Client{Timeout: httpTimeout},
+		password: f.Config.Password,
 	}
 
 	if dev.appID == devAppID {
-		if err := dev.ensureChannel(ctx, f.Config); err != nil {
+		if err := dev.checkChannel(ctx); err != nil {
 			return nil, err
 		}
 		return dev, nil

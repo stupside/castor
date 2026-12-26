@@ -2,6 +2,7 @@ package source
 
 import (
 	"cmp"
+	"net/http"
 	"net/url"
 
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -49,7 +50,9 @@ func (r Rendition) Is(o Rendition) bool {
 
 // Caption is one text rendition a source published: a WebVTT playlist, in a language.
 type Caption struct {
-	URL      *url.URL
+	URL *url.URL
+	// Headers are what the link was captured with, as this URL may be sent them.
+	Headers  http.Header
 	Language string
 	Name     string
 	Default  bool

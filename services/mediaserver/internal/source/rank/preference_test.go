@@ -75,6 +75,7 @@ func TestTheLanguageAskedForOutranksTheQuality(t *testing.T) {
 		{"the earlier language wins", []*source.Stream{speaking("/en", 1080, "en"), speaking("/fr", 480, "fr")}, []string{"fr", "en"}, "/fr"},
 		{"an undeclared language does not beat a declared other one on the picture", []*source.Stream{speaking("/en", 1080, "en"), speaking("/unknown", 480)}, []string{"fr"}, "/en"},
 		{"a declared match beats an undeclared one", []*source.Stream{speaking("/unknown", 1080), speaking("/fr", 480, "fr")}, []string{"fr"}, "/fr"},
+		{"an undetermined track is not English", []*source.Stream{speaking("/unknown", 1080, "und"), speaking("/en", 720, "eng")}, []string{"en"}, "/en"},
 		{"the same language falls to the picture", []*source.Stream{speaking("/fr480", 480, "fr"), speaking("/fr1080", 1080, "fr")}, []string{"fr"}, "/fr1080"},
 		{"no language asked leaves the picture to decide", []*source.Stream{speaking("/en1080", 1080, "en"), speaking("/fr720", 720, "fr")}, nil, "/en1080"},
 	} {

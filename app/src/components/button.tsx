@@ -101,7 +101,7 @@ const styles = stylex.create({
     opacity: { default: 1, ":disabled": 0.5 },
     transform: {
       default: null,
-      ":hover:not(:disabled)": "translateY(-1px)",
+      ":hover:not(:active):not(:disabled)": "translateY(-1px)",
       ":active:not(:disabled)": "translateY(1px)",
     },
     outlineStyle: { default: "none", ":focus-visible": "solid" },
@@ -122,13 +122,13 @@ const variants = stylex.create({
     color: color.ink,
     boxShadow: {
       default: shadow.inked,
-      ":hover:not(:disabled)": shadow.inkedHigh,
+      ":hover:not(:active):not(:disabled)": shadow.inkedHigh,
       ":active:not(:disabled)": "none",
       ":disabled": "none",
     },
     transform: {
       default: null,
-      ":hover:not(:disabled)": "translateY(-1px)",
+      ":hover:not(:active):not(:disabled)": "translateY(-1px)",
       ":active:not(:disabled)": "translateY(2px)",
     },
   },

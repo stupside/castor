@@ -25,11 +25,11 @@ func TestEncodeTriesNextTransportWhenHostCannotEncodeForFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, buf := bufferedCast(t, ffmpegPath, ffprobePath)
-	t.Cleanup(func() { _ = buf.reader.spool.Close() })
-	if _, err := buf.reader.spool.Write(body); err != nil {
+	t.Cleanup(func() { _ = buf.reader.first.spool.Close() })
+	if _, err := buf.reader.first.spool.Write(body); err != nil {
 		t.Fatal(err)
 	}
-	buf.reader.spool.CloseWrite(nil)
+	buf.reader.first.spool.CloseWrite(nil)
 	s.capabilities = media.Capabilities{Formats: []media.FormatSupport{
 		{Transport: media.TransportHLS, Video: media.VideoSupport{Codec: media.CodecHEVC}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}},
 		{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}},
@@ -78,7 +78,7 @@ func TestTheBufferedEncodeIsMeasuredFromTheBufferAndNotTheSource(t *testing.T) {
 	}
 
 	s, buf := bufferedCast(t, ffmpegPath, ffprobePath)
-	if _, err := buf.reader.spool.Write(program); err != nil {
+	if _, err := buf.reader.first.spool.Write(program); err != nil {
 		t.Fatal(err)
 	}
 	// A source nothing can measure: nothing is listening on that port.
@@ -102,7 +102,7 @@ func bufferedCast(t *testing.T, ffmpegPath, ffprobePath string) (*preparation, *
 		t.Fatal(err)
 	}
 	s := readingAttempt(t, realCast(&fakeDevice{}, ffmpegPath, ffprobePath), recovery.Attempt{})
-	return s, &buffered{reader: &pull{spool: sp, done: make(chan struct{})}}
+	return s, &buffered{reader: newProgramRead(&pull{spool: sp, done: make(chan struct{})})}
 }
 
 func TestALiveCastIsOfferedSegmentedBeforeWhatTheDeviceListsFirst(t *testing.T) {

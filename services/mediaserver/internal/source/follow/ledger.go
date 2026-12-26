@@ -1,8 +1,8 @@
 package follow
 
 import (
+	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/source/timeline"
@@ -28,6 +28,7 @@ type ledger struct {
 
 type entry struct {
 	timeline.Segment
+	identity identity
 	sequence int64
 }
 
@@ -36,18 +37,36 @@ type breaks struct {
 	Restarts, Gaps int
 }
 
-// identity is what makes two listings the same segment, whatever number or signature the origin gave it.
+// identity is what makes two listings the same segment, whatever edge or signature the origin gave it.
 type identity struct {
-	path   string
+	name   string
 	span   timeline.Range
 	period string
 	start  int64
 }
 
-// identify keys a segment by where it sits and what it is, not by the query a CDN re-signs on every reload.
-func identify(s timeline.Segment) identity {
-	path, _, _ := strings.Cut(s.URI, "?")
-	return identity{path, s.Range, s.Place.Period, s.Place.Start}
+func identify(manifest *url.URL, s timeline.Segment) identity {
+	return identity{nameBeside(manifest, s.URI), s.Range, s.Place.Period, s.Place.Start}
+}
+
+// nameBeside is uri's path less the directories it shares with the manifest: a redirect may move both to another edge or put a token in both paths, and a CDN re-signs the query.
+func nameBeside(manifest *url.URL, uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return uri
+	}
+	name := u.EscapedPath()
+	if manifest == nil {
+		return name
+	}
+	beside := manifest.EscapedPath()
+	shared := 0
+	for i := 0; i < min(len(name), len(beside)) && name[i] == beside[i]; i++ {
+		if name[i] == '/' {
+			shared = i + 1
+		}
+	}
+	return name[shared:]
 }
 
 // Merge appends what the window lists past the last segment published.
@@ -58,7 +77,7 @@ func (l *ledger) Merge(w timeline.Window) breaks {
 	// A window overlapping what was published continues after its last known segment; a stale one adds nothing.
 	fresh := w.Segments
 	for i, s := range w.Segments {
-		if l.published[identify(s)] {
+		if l.published[identify(w.From, s)] {
 			fresh = w.Segments[i+1:]
 		}
 	}
@@ -84,7 +103,7 @@ func (l *ledger) Merge(w timeline.Window) breaks {
 			s.Seam = true
 			merged.Restarts++
 		}
-		l.append(s)
+		l.append(s, identify(w.From, s))
 	}
 
 	l.retain = max(l.retain, len(w.Segments))
@@ -104,15 +123,14 @@ func (l *ledger) last() (entry, bool) {
 	return l.entries[len(l.entries)-1], true
 }
 
-func (l *ledger) append(s timeline.Segment) {
+func (l *ledger) append(s timeline.Segment, id identity) {
 	if l.periods == nil {
 		l.periods, l.published = map[string]bool{}, map[identity]bool{}
 	}
 	l.periods[s.Place.Period] = true
-	id := identify(s)
 	l.published[id] = true
 	l.appended = append(l.appended, id)
-	l.entries = append(l.entries, entry{Segment: s, sequence: l.next})
+	l.entries = append(l.entries, entry{Segment: s, identity: id, sequence: l.next})
 	l.next++
 	l.longest = max(l.longest, s.Duration)
 }
@@ -147,9 +165,10 @@ func (l *ledger) rebase(w timeline.Window) *timeline.Start {
 	if w.Start == nil || w.Start.Offset < 0 || len(w.Segments) == 0 {
 		return w.Start
 	}
+	first := identify(w.From, w.Segments[0])
 	var before time.Duration
 	for _, e := range l.entries {
-		if identify(e.Segment) == identify(w.Segments[0]) {
+		if e.identity == first {
 			return &timeline.Start{Offset: w.Start.Offset + before, Precise: w.Start.Precise}
 		}
 		before += e.Duration

@@ -2,16 +2,21 @@ package hls
 
 import (
 	"context"
+	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 	"github.com/stupside/castor/services/mediaserver/internal/source/sourcetest"
+	"github.com/stupside/castor/services/mediaserver/internal/source/timeline"
 )
 
 // newTestResolver wires resolution to this format alone, under a 1080 cap.
@@ -161,6 +166,87 @@ high.m3u8
 	}
 	if got.Rendition.URL.Path != "/low.m3u8" || got.Rendition.AudioLanguage != "fr" {
 		t.Fatalf("selected %+v, want French low variant", got.Rendition)
+	}
+}
+
+func TestThePreferredLanguageIsKeptWhenItIsMuxedIntoTheVariant(t *testing.T) {
+	const master = `#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",DEFAULT=YES
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="French",LANGUAGE="fr",URI="audio/fr.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="a"
+low.m3u8
+`
+	client := &sourcetest.Documents{ByPath: map[string]string{"/master.m3u8": master, "/low.m3u8": mediaPlaylist, "/audio/fr.m3u8": mediaPlaylist}}
+	resolver := source.NewResolver(client, 1080, []string{"en", "fr"}, source.Formats{Format{}})
+	got, err := resolver.Resolve(t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), source.Rendition{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Rendition.AudioLanguage != "en" || got.Rendition.AudioURL != nil {
+		t.Fatalf("selected %q from %v, want the English muxed into the variant", got.Rendition.AudioLanguage, got.Rendition.AudioURL)
+	}
+}
+
+// guarded records the hosts sent a cookie, and those asked without the page's Referer.
+type guarded struct {
+	*sourcetest.Documents
+	mu              sync.Mutex
+	cookied, unsure map[string]bool
+}
+
+func (g *guarded) Fetch(ctx context.Context, u *url.URL, h http.Header) (string, *url.URL, int, error) {
+	g.mu.Lock()
+	g.cookied[u.Host] = g.cookied[u.Host] || h.Get("Cookie") != ""
+	g.unsure[u.Host] = g.unsure[u.Host] || h.Get("Referer") == ""
+	g.mu.Unlock()
+	return g.Documents.Fetch(ctx, u, h)
+}
+
+func (g *guarded) Read(ctx context.Context, u *url.URL, h http.Header, _ timeline.Range) (io.ReadCloser, error) {
+	body, _, _, err := g.Fetch(ctx, u, h)
+	return io.NopCloser(strings.NewReader(body)), err
+}
+
+func TestTheLinksCookiesAreNotSentToTheHostsItsManifestNames(t *testing.T) {
+	const master = `#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="https://sound.test/en.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="English",LANGUAGE="en",URI="https://text.test/en.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="a",SUBTITLES="s"
+https://media.origin.example/low.m3u8
+`
+	const elsewhere = "#EXTM3U\n#EXTINF:6,\nhttps://segments.test/0.ts\n#EXT-X-ENDLIST\n"
+	client := &guarded{
+		Documents: &sourcetest.Documents{ByPath: map[string]string{"/master.m3u8": master, "/low.m3u8": elsewhere, "/en.m3u8": elsewhere, "/0.ts": "media"}},
+		cookied:   map[string]bool{}, unsure: map[string]bool{},
+	}
+	stream := hlsAt(t, "https://www.origin.example/master.m3u8")
+	stream.Headers = http.Header{"Cookie": {"session=1"}, "Referer": {"https://player.example/"}}
+	resolved, err := source.NewResolver(client, 1080, nil, source.Formats{Format{}}).Resolve(t.Context(), stream, source.Rendition{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range resolved.Program.Inputs {
+		window := (Format{}).Timeline(client, in, "").Source
+		listed, err := window.Window(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := window.Read(t.Context(), listed.Segments[0].URI, timeline.Range{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]bool{"www.origin.example": true, "media.origin.example": true, "sound.test": false, "segments.test": false}
+	if !maps.Equal(client.cookied, want) {
+		t.Errorf("cookies sent = %v, want them on the link's own site alone", client.cookied)
+	}
+	for host, missing := range client.unsure {
+		if missing {
+			t.Errorf("%s was asked without the Referer a CDN checks", host)
+		}
+	}
+	caption := resolved.Rendition.Captions[0]
+	if caption.Headers.Get("Cookie") != "" || caption.Headers.Get("Referer") == "" {
+		t.Errorf("captions on another site are read with %v, want the Referer and no cookie", caption.Headers)
 	}
 }
 

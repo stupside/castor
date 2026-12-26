@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -52,6 +53,8 @@ type Place struct {
 
 // Window is what the origin lists now.
 type Window struct {
+	// From is where the manifest arrived from, after any redirect.
+	From     *url.URL
 	Segments []Segment
 	// Closed is an origin that will publish nothing more.
 	Closed bool
@@ -83,12 +86,10 @@ type Decoder interface {
 }
 
 // Reading is a format's contract with the shared timeline relay. A followed
-// source needs a decoder. DirectFallback explicitly permits FFmpeg to read the
-// origin URL if Castor cannot open the first window.
+// source needs a decoder.
 type Reading struct {
-	Source         Source
-	Decoder        Decoder
-	DirectFallback bool
+	Source  Source
+	Decoder Decoder
 }
 
 // IdentityDecoder passes resources through when a format has no resource envelope.

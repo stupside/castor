@@ -31,15 +31,15 @@ func evidence(r ran, err error, cancelled bool) diagnosis {
 	e.Buffered = r.reader != nil && r.reached >= health.Opening
 
 	if p := r.reader; p != nil {
-		tail := p.tail()
-		status := tail.proc.Evidence()
-		e.ReadErr = tail.Err()
+		read := p.current()
+		status := read.proc.Evidence()
+		e.ReadErr = p.Err()
 		e.ReadExit = status.ExitStatus
-		e.ReadIncomplete = p.lostMedia()
-		e.Copied = p.copying()
+		e.ReadIncomplete = read.proc.LostMedia()
+		e.Copied = read.floor.Copied()
 		e.Lines = status.Lines
 		// A hardware encode that exited on its own is retried in software: its exit cannot tell the encoder from the source.
-		if name := tail.HardwareEncoder(); name != "" && e.ReadErr != nil && e.ReadExit > 0 {
+		if name := p.HardwareEncoder(); name != "" && e.ReadErr != nil && e.ReadExit > 0 {
 			e.EncodeErr, e.Hardware = e.ReadErr, true
 			if status.Crashed() {
 				d.record(name, e.ReadErr)

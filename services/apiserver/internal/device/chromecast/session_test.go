@@ -2,6 +2,7 @@ package chromecast
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -10,9 +11,11 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -34,7 +37,7 @@ func receiverAnswering(t *testing.T, loadAnswers func(requestID int, load mediaI
 // running is the receiver status of a device with the Default Media Receiver up.
 func running(requestID int) any {
 	status := castmedia.ReceiverStatusResponse{Type: "RECEIVER_STATUS", RequestId: requestID}
-	status.Status.Applications = []castmedia.Application{{AppId: defaultMediaReceiver, TransportId: "transport-1"}}
+	status.Status.Applications = []castmedia.Application{{AppId: defaultMediaReceiver, SessionId: "session-1", TransportId: "transport-1"}}
 	return status
 }
 
@@ -182,6 +185,9 @@ func TestChromecastPlayReturnsTheReceiversVerdictOnTheLoad(t *testing.T) {
 		}, true},
 		{"a status for an older stream does not accept the load", func(id int, _ mediaItem) []any {
 			return []any{mediaStatus(id, "http://origin.test/previous.mp4", "PLAYING", "")}
+		}, true},
+		{"a status that names no stream does not accept the load", func(id int, _ mediaItem) []any {
+			return []any{mediaStatus(id, "", "PLAYING", "")}
 		}, true},
 		{"another media session beside this load is ignored", func(id int, load mediaItem) []any {
 			answer := mediaStatus(id, load.ContentId, "BUFFERING", "")
@@ -453,51 +459,77 @@ func TestChromecastClosesWhileTheReceiverKeepsTalking(t *testing.T) {
 	}
 }
 
+// badlyClosing is a connection whose close fails, as a TLS one whose receiver reset it does.
+type badlyClosing struct{ net.Conn }
+
+func (c badlyClosing) Close() error {
+	_ = c.Conn.Close()
+	return errors.New("write: broken pipe")
+}
+
+func TestAConnectionThatClosedBadlyIsNoFailedCleanup(t *testing.T) {
+	near, far := net.Pipe()
+	t.Cleanup(func() { _ = far.Close() })
+	dev := &session{}
+	dev.ch = newChannel(badlyClosing{near}, dev.watchMessage)
+	if err := dev.Close(); err != nil {
+		t.Errorf("Close = %v, want nothing to report of a device that plays nothing", err)
+	}
+}
+
+// writingConn is a connection that says when the test's own write reaches it.
 type writingConn struct {
 	net.Conn
+	watched atomic.Bool
 	started chan struct{}
-	once    sync.Once
 }
 
 func (c *writingConn) Write(p []byte) (int, error) {
-	c.once.Do(func() { close(c.started) })
+	if c.watched.CompareAndSwap(true, false) {
+		close(c.started)
+	}
 	return c.Conn.Write(p)
 }
 
-func TestCancellingABlockedCastWriteLeavesTheChannelUsable(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		near, far := net.Pipe()
-		writing := &writingConn{Conn: near, started: make(chan struct{})}
-		ch := newChannel(writing, func(messageHeader, []byte) {})
-		t.Cleanup(func() { _ = ch.Close() })
-		t.Cleanup(func() { _ = far.Close() })
-		ctx, cancel := context.WithCancelCause(t.Context())
-		cause := errors.New("load abandoned")
-		result := make(chan error, 1)
-		go func() {
-			_, err := ch.request(ctx, receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
-			result <- err
-		}()
-		// Nothing reads the peer, so sending cannot complete before cancellation.
-		<-writing.started
-		cancel(cause)
-		select {
-		case err := <-result:
-			if !errors.Is(err, cause) {
-				t.Fatalf("request = %v, want cancellation cause %v", err, cause)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("cancellation did not interrupt the Cast write")
-		}
-		// A cancelled sender must not leave a deadline on the next Play's write.
-		received := make(chan struct{})
-		peer := newChannel(far, func(messageHeader, []byte) { close(received) })
-		t.Cleanup(func() { _ = peer.Close() })
-		if err := ch.send(t.Context(), receiverID, nsConnection, &castmedia.PayloadHeader{Type: msgConnect}); err != nil {
-			t.Fatalf("send after cancellation = %v", err)
-		}
-		<-received
-	})
+func TestCancellingABlockedCastWriteEndsTheConnection(t *testing.T) {
+	near, far := net.Pipe()
+	receiver := tls.Server(far, &tls.Config{Certificates: []tls.Certificate{castTestCertificate(t)}})
+	handshaken := make(chan error, 1)
+	go func() { handshaken <- receiver.Handshake() }()
+	writing := &writingConn{Conn: near, started: make(chan struct{})}
+	sender := tls.Client(writing, &tls.Config{InsecureSkipVerify: true, MaxVersion: tls.VersionTLS12})
+	if err := sender.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-handshaken; err != nil {
+		t.Fatal(err)
+	}
+	writing.watched.Store(true)
+	ch := newChannel(sender, func(messageHeader, []byte) {})
+	t.Cleanup(func() { _ = ch.Close() })
+	t.Cleanup(func() { _ = far.Close() })
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cause := errors.New("load abandoned")
+	result := make(chan error, 1)
+	go func() {
+		_, _, err := ch.request(ctx, receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
+		result <- err
+	}()
+	// Nothing reads the peer, so sending cannot complete before cancellation.
+	<-writing.started
+	cancel(cause)
+	if err := <-result; !errors.Is(err, cause) {
+		t.Fatalf("request = %v, want cancellation cause %v", err, cause)
+	}
+	select {
+	case <-ch.gone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a TLS connection that takes no further write was kept as if it did")
+	}
+	if !errors.Is(ch.why(), cause) {
+		t.Errorf("the connection ended by %v, want %v", ch.why(), cause)
+	}
 }
 
 func TestCancellingAPartialCastFrameClosesTheConnection(t *testing.T) {
@@ -586,7 +618,7 @@ func TestRequestTimeoutRetainsDeadlineIdentity(t *testing.T) {
 		// Drain outgoing frames but never answer. No heartbeat participates in this request.
 		go func() { _, _ = io.Copy(io.Discard, remote) }()
 		ch := &channel{conn: local, writing: make(chan struct{}, 1), waiting: map[int]chan []byte{}, gone: make(chan struct{}), closeConn: local.Close}
-		_, err := ch.request(t.Context(), receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
+		_, _, err := ch.request(t.Context(), receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("request timeout lost deadline identity: %v", err)
 		}
@@ -596,15 +628,22 @@ func TestRequestTimeoutRetainsDeadlineIdentity(t *testing.T) {
 // mediaCommand is a media command the receiver was sent, and who it was addressed to.
 type mediaCommand struct {
 	Type, Destination string
-	MediaSessionID    int
-	ActiveTrackIDs    []int
+	// SessionID is the receiver session a receiver command names.
+	SessionID      string
+	MediaSessionID int
+	ActiveTrackIDs []int
 }
 
-// receiverRecording is a device whose receiver runs the Default Media Receiver, answers a LOAD with what loaded says, and records every media command after it.
+// receiverRecording is a device whose receiver runs the Default Media Receiver, answers a LOAD with what loaded says, and records every media command after it, answering each with what answer says.
 // The receiver reads the envelopes itself, which say who a message is addressed to.
-func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) []any) (*session, func() []mediaCommand) {
+func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) []any, answer func(requestID int, command mediaCommand) []any) (*session, func() []mediaCommand) {
 	t.Helper()
 	near, far := net.Pipe()
+	return recordOn(t, near, far, loaded, answer)
+}
+
+func recordOn(t *testing.T, near, far net.Conn, loaded func(int, mediaItem) []any, answer func(int, mediaCommand) []any) (*session, func() []mediaCommand) {
+	t.Helper()
 	dev := &session{}
 	dev.ch = newChannel(near, dev.watchMessage)
 	receiver := &channel{conn: far, writing: make(chan struct{}, 1), waiting: map[int]chan []byte{}, gone: make(chan struct{})}
@@ -619,6 +658,7 @@ func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) 
 			var req struct {
 				Type           string    `json:"type"`
 				RequestID      int       `json:"requestId"`
+				SessionID      string    `json:"sessionId"`
 				MediaSessionID int       `json:"mediaSessionId"`
 				ActiveTrackIDs []int     `json:"activeTrackIds"`
 				Media          mediaItem `json:"media"`
@@ -634,12 +674,11 @@ func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) 
 				answers = loaded(req.RequestID, req.Media)
 			case "CONNECT":
 			default:
+				command := mediaCommand{Type: req.Type, Destination: msg.GetDestinationId(), SessionID: req.SessionID, MediaSessionID: req.MediaSessionID, ActiveTrackIDs: req.ActiveTrackIDs}
 				mu.Lock()
-				heard = append(heard, mediaCommand{Type: req.Type, Destination: msg.GetDestinationId(), MediaSessionID: req.MediaSessionID, ActiveTrackIDs: req.ActiveTrackIDs})
+				heard = append(heard, command)
 				mu.Unlock()
-				if req.Type == "PAUSE" {
-					answers = []any{mediaStatus(req.RequestID, "", "PAUSED", "")}
-				}
+				answers = answer(req.RequestID, command)
 			}
 			for _, a := range answers {
 				if receiver.send(t.Context(), senderID, nsMedia, a) != nil {
@@ -659,12 +698,23 @@ func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) 
 	}
 }
 
+// obeys answers a media command as a receiver that carried it out.
+func obeys(requestID int, command mediaCommand) []any {
+	if command.Destination == receiverID {
+		return []any{castmedia.ReceiverStatusResponse{Type: "RECEIVER_STATUS", RequestId: requestID}}
+	}
+	if command.Type == "PAUSE" {
+		return []any{mediaStatus(requestID, "", "PAUSED", "")}
+	}
+	return []any{mediaStatus(requestID, "", "PLAYING", "")}
+}
+
 func playingNothingYet(requestID int, load mediaItem) []any {
 	return []any{mediaStatus(requestID, load.ContentId, "BUFFERING", "")}
 }
 
 func TestAMediaCommandGoesToTheTransportThePlayLoadedOn(t *testing.T) {
-	dev, heard := receiverRecording(t, playingNothingYet)
+	dev, heard := receiverRecording(t, playingNothingYet, obeys)
 	if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.mp4"}, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)}); err != nil {
 		t.Fatal(err)
 	}
@@ -676,12 +726,17 @@ func TestAMediaCommandGoesToTheTransportThePlayLoadedOn(t *testing.T) {
 	}
 }
 
+// playingWithACaptionTrack is a status of the media loaded, reporting the caption track its playlist lists.
+func playingWithACaptionTrack(requestID int, content string) any {
+	return jsontext.Value(fmt.Sprintf(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playerState":"PLAYING","activeTrackIds":[],"media":{"contentId":%q,"tracks":[{"trackId":1,"type":"TEXT","language":"und","name":"Transcription"}]}}],"requestId":%d}`, content, requestID))
+}
+
+// reportsItsTrack reports the track more than once, as a receiver repeats its media in later statuses.
+func reportsItsTrack(requestID int, load mediaItem) []any {
+	return []any{mediaStatus(requestID, load.ContentId, "BUFFERING", ""), playingWithACaptionTrack(0, load.ContentId), playingWithACaptionTrack(0, load.ContentId)}
+}
+
 func TestAPlaylistsOwnCaptionsAreShownOnceTheReceiverReportsThem(t *testing.T) {
-	reportsItsTrack := func(requestID int, load mediaItem) []any {
-		withTrack := jsontext.Value(fmt.Sprintf(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playerState":"PLAYING","activeTrackIds":[],"media":{"contentId":%q,"tracks":[{"trackId":1,"type":"TEXT","language":"und","name":"Transcription"}]}}],"requestId":0}`, load.ContentId))
-		// The track is reported more than once, as a receiver repeats its media in later statuses.
-		return []any{mediaStatus(requestID, load.ContentId, "BUFFERING", ""), withTrack, withTrack}
-	}
 	for _, tt := range []struct {
 		name     string
 		captions *mediav1.DeviceCommand_Play_EmbeddedCaptions
@@ -692,7 +747,7 @@ func TestAPlaylistsOwnCaptionsAreShownOnceTheReceiverReportsThem(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				dev, heard := receiverRecording(t, reportsItsTrack)
+				dev, heard := receiverRecording(t, reportsItsTrack, obeys)
 				play := devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)
 				play.GetPlaylist().EmbeddedCaptions = tt.captions
 				if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/master.m3u8"}, Play: play}); err != nil {
@@ -702,6 +757,124 @@ func TestAPlaylistsOwnCaptionsAreShownOnceTheReceiverReportsThem(t *testing.T) {
 				if got := heard(); !slices.EqualFunc(got, tt.want, func(a, b mediaCommand) bool {
 					return a.Type == b.Type && a.Destination == b.Destination && a.MediaSessionID == b.MediaSessionID && slices.Equal(a.ActiveTrackIDs, b.ActiveTrackIDs)
 				}) {
+					t.Errorf("the receiver heard %+v, want %+v", got, tt.want)
+				}
+			})
+		})
+	}
+}
+
+func TestCaptionsTheReceiverRefusedToShowAreAskedForAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		asked := 0
+		dev, heard := receiverRecording(t, reportsItsTrack, func(requestID int, command mediaCommand) []any {
+			if command.Type != "EDIT_TRACKS_INFO" {
+				return []any{playingWithACaptionTrack(requestID, "")}
+			}
+			if asked++; asked == 1 {
+				return []any{castmedia.PayloadHeader{Type: "INVALID_PLAYER_STATE", RequestId: requestID}}
+			}
+			return obeys(requestID, command)
+		})
+		play := devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)
+		play.GetPlaylist().EmbeddedCaptions = &mediav1.DeviceCommand_Play_EmbeddedCaptions{}
+		if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/master.m3u8"}, Play: play}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		// Each resume is answered with another status that reports the track.
+		for range 2 {
+			if err := dev.Resume(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		var commands []string
+		for _, command := range heard() {
+			commands = append(commands, command.Type)
+		}
+		if want := []string{"EDIT_TRACKS_INFO", "PLAY", "EDIT_TRACKS_INFO", "PLAY"}; !slices.Equal(commands, want) {
+			t.Errorf("the receiver heard %v, want %v: asked again once after its refusal, and never after it obeyed", commands, want)
+		}
+	})
+}
+
+type cancelAfterConnect struct {
+	net.Conn
+	cancel context.CancelFunc
+	writes int
+}
+
+func (c *cancelAfterConnect) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.writes++
+	if c.writes == 2 { // GET_STATUS and CONNECT went out, LOAD did not.
+		c.cancel()
+	}
+	return n, err
+}
+
+func TestCancellingBeforeLoadLeavesTheRunningReceiverAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		near, far := net.Pipe()
+		dev, heard := recordOn(t, &cancelAfterConnect{Conn: near, cancel: cancel}, far, playingNothingYet, obeys)
+		err := dev.Play(ctx, device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test"}, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Play = %v, want cancellation before LOAD", err)
+		}
+		if err := dev.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if commands := heard(); len(commands) != 0 {
+			t.Errorf("the receiver heard %v although no LOAD went out", commands)
+		}
+	})
+}
+
+func TestStoppingWhatAPlayLoadedReachesTheReceiver(t *testing.T) {
+	closesTheReceiver := []mediaCommand{{Type: "STOP", Destination: receiverID, SessionID: "session-1"}}
+	stopsTheMedia := []mediaCommand{{Type: "STOP", Destination: "transport-1", MediaSessionID: 1}}
+	for _, tt := range []struct {
+		name string
+		// loaded is what the receiver says of the LOAD, which the Play is cancelled on when it is no answer.
+		loaded func(id int, load mediaItem) []any
+		want   []mediaCommand
+	}{
+		{"a load the receiver has said nothing of", func(int, mediaItem) []any { return nil }, closesTheReceiver},
+		{"a load it plays and has not answered", func(_ int, load mediaItem) []any {
+			return []any{mediaStatus(0, load.ContentId, "BUFFERING", "")}
+		}, stopsTheMedia},
+		{"a load it accepted without a media session", func(id int, load mediaItem) []any {
+			status := mediaStatus(id, load.ContentId, "IDLE", "")
+			status.Status[0].MediaSessionId = 0
+			return []any{status}
+		}, closesTheReceiver},
+		{"media it plays", playingNothingYet, stopsTheMedia},
+		{"a load it refused", func(id int, _ mediaItem) []any {
+			return []any{castmedia.PayloadHeader{Type: "LOAD_FAILED", RequestId: id}}
+		}, nil},
+		{"media that ended", func(id int, load mediaItem) []any {
+			return []any{mediaStatus(id, load.ContentId, "PLAYING", ""), mediaStatus(0, load.ContentId, "IDLE", "FINISHED")}
+		}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dev, heard := receiverRecording(t, tt.loaded, obeys)
+				ctx, abandon := context.WithCancel(t.Context())
+				played := make(chan struct{})
+				go func() {
+					_ = dev.Play(ctx, device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.mp4"}, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)})
+					close(played)
+				}()
+				synctest.Wait()
+				abandon()
+				<-played
+				if err := dev.Stop(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if got := heard(); !reflect.DeepEqual(got, tt.want) {
 					t.Errorf("the receiver heard %+v, want %+v", got, tt.want)
 				}
 			})

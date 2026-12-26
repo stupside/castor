@@ -12,7 +12,6 @@ import (
 
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
-	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -25,6 +24,7 @@ type remote struct {
 	heads       []*castorv1.Playhead
 	paused      bool
 	refusePause bool
+	sought      func()
 	// late, where set, holds where the device says it plays until it is closed.
 	late chan struct{}
 }
@@ -57,6 +57,15 @@ func (r *remote) device(t *testing.T, at time.Duration) *Device {
 			case *mediav1.DeviceCommand_Call_Resume:
 				r.paused = false
 				r.presses = append(r.presses, "resume")
+			case *mediav1.DeviceCommand_Call_Stop:
+				r.presses = append(r.presses, "stop")
+			case *mediav1.DeviceCommand_Call_Seek:
+				r.presses = append(r.presses, "seek "+op.Seek.GetPosition().AsDuration().String())
+				if r.sought == nil {
+					answer.Answer = &mediav1.AnswerRequest_Error{Error: &mediav1.DeviceError{Error: &mediav1.DeviceError_Message{Message: "UPnPError 701"}}}
+				} else {
+					r.sought()
+				}
 			case *mediav1.DeviceCommand_Call_Position:
 				answer.Answer = &mediav1.AnswerRequest_Position_{Position: &mediav1.AnswerRequest_Position{At: durationpb.New(at), Paused: r.paused}}
 				if late := r.late; late != nil {
@@ -93,6 +102,30 @@ func TestTheDevicePlaysOnlyOnceNeitherTheViewerNorCastorHoldsIt(t *testing.T) {
 		}
 		if want := []string{"play", "pause", "resume"}; !slices.Equal(r.presses, want) {
 			t.Errorf("the device was pressed %v, want %v", r.presses, want)
+		}
+	})
+}
+
+func TestACanceledPauseDoesNotKeepTheDeviceHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{}
+		d := r.device(t, 0)
+		if err := d.Play(t.Context(), fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Pause(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := d.Hold(ctx, Viewer, true); !errors.Is(err, context.Canceled) {
+			t.Errorf("canceled pause = %v", err)
+		}
+		if err := d.Resume(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(r.presses, []string{"play", "pause", "resume"}) {
+			t.Errorf("device stayed paused after Castor resumed: %v", r.presses)
 		}
 	})
 }
@@ -149,16 +182,16 @@ func TestFollowPollsOneIntervalAfterAnIndependentReading(t *testing.T) {
 		}
 		go d.Follow(ctx)
 		synctest.Wait()
-		time.Sleep(health.HeadEvery / 2)
+		time.Sleep(headEvery / 2)
 		if _, _, ok := d.Position(ctx); !ok {
 			t.Fatal("independent position reading failed")
 		}
-		time.Sleep(health.HeadEvery / 2)
+		time.Sleep(headEvery / 2)
 		synctest.Wait()
 		if got := published(); got != 1 {
 			t.Fatalf("position reports before the interval elapsed = %d, want 1", got)
 		}
-		time.Sleep(health.HeadEvery / 2)
+		time.Sleep(headEvery / 2)
 		synctest.Wait()
 		if got := published(); got != 2 {
 			t.Fatalf("position reports one interval after the independent reading = %d, want 2", got)
@@ -398,27 +431,26 @@ func TestTheDeviceIsHeldExactlyWhileSomeoneHoldsItAndNeverWithoutAStream(t *test
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
-		name    string
-		do      func()
-		state   deviceState
-		holders Holder
+		name  string
+		do    func()
+		state deviceState
 	}{
-		{"it plays what it was handed", func() {}, playing, 0},
-		{"the viewer resumes an already playing device", func() { _ = d.Hold(t.Context(), Viewer, false) }, playing, 0},
-		{"castor holds it", func() { _ = d.Hold(t.Context(), Castor, true) }, held, Castor},
-		{"castor repeats its hold", func() { _ = d.Hold(t.Context(), Castor, true) }, held, Castor},
-		{"the viewer holds it too", func() { _ = d.Hold(t.Context(), Viewer, true) }, held, Castor | Viewer},
-		{"castor lets go while the viewer holds", func() { _ = d.Hold(t.Context(), Castor, false) }, held, Viewer},
-		{"the viewer lets go", func() { _ = d.Hold(t.Context(), Viewer, false) }, playing, 0},
-		{"castor holds it again", func() { _ = d.Hold(t.Context(), Castor, true) }, held, Castor},
-		{"the viewer moves the cast off its stream", d.Reload, noStream, 0},
+		{"it plays what it was handed", func() {}, playing},
+		{"the viewer resumes an already playing device", func() { _ = d.Hold(t.Context(), Viewer, false) }, playing},
+		{"castor holds it", func() { _ = d.Hold(t.Context(), Castor, true) }, heldByCastor},
+		{"castor repeats its hold", func() { _ = d.Hold(t.Context(), Castor, true) }, heldByCastor},
+		{"the viewer holds it too", func() { _ = d.Hold(t.Context(), Viewer, true) }, heldByBoth},
+		{"castor lets go while the viewer holds", func() { _ = d.Hold(t.Context(), Castor, false) }, heldByViewer},
+		{"the viewer lets go", func() { _ = d.Hold(t.Context(), Viewer, false) }, playing},
+		{"castor holds it again", func() { _ = d.Hold(t.Context(), Castor, true) }, heldByCastor},
+		{"another attempt begins", d.Reload, noStream},
 	} {
 		step.do()
 		d.mu.Lock()
-		state, holders := d.moves.State(), d.holders
+		state := d.moves.State()
 		d.mu.Unlock()
-		if state != step.state || holders != step.holders || (holders != 0) != (state == held) {
-			t.Fatalf("after %q the device is %s held by %b, want %s held by %b", step.name, state, holders, step.state, step.holders)
+		if state != step.state {
+			t.Fatalf("after %q the device is %s, want %s", step.name, state, step.state)
 		}
 	}
 	if err := d.Hold(t.Context(), Castor, true); !errors.Is(err, ErrNotPlaying) {
@@ -513,6 +545,135 @@ func TestBufferingHoldSurvivesARefusedPauseAfterRemoteResume(t *testing.T) {
 		}
 		if want := []string{"play", "pause", "pause", "resume"}; !slices.Equal(r.presses, want) {
 			t.Errorf("presses %v, want %v", r.presses, want)
+		}
+	})
+}
+
+func TestAPauseOfCastorsThatLandedUnansweredIsUndoneNotTakenForTheViewers(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		then func(context.Context, *Device)
+	}{
+		{"the device says it is paused", func(ctx context.Context, d *Device) { d.Position(ctx) }},
+		{"castor lets the device go", func(ctx context.Context, d *Device) { _ = d.Resume(ctx) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := &remote{refusePause: true}
+				d := r.device(t, 30*time.Second)
+				ctx := t.Context()
+				if err := d.Play(ctx, fromAMinuteIn); err != nil {
+					t.Fatal(err)
+				}
+				if err := d.Pause(ctx); err == nil {
+					t.Fatal("the failed pause was not reported")
+				}
+				r.paused = true
+				tt.then(ctx, d)
+				if want := []string{"play", "pause", "resume"}; !slices.Equal(r.presses, want) {
+					t.Errorf("the device was pressed %v, want %v", r.presses, want)
+				}
+				if _, paused, ok := d.Position(ctx); !ok || paused {
+					t.Errorf("paused = %v, known = %v, want the device playing on", paused, ok)
+				}
+			})
+		})
+	}
+}
+
+func TestAPauseTheViewersRemoteMakesAfterCastorsFailedIsTheViewers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{refusePause: true}
+		d := r.device(t, 30*time.Second)
+		ctx := t.Context()
+		if err := d.Play(ctx, fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		_ = d.Pause(ctx)
+		d.Position(ctx)
+		r.paused = true
+		if _, paused, ok := d.Position(ctx); !ok || !paused {
+			t.Errorf("paused = %v, known = %v, want the viewer's pause kept", paused, ok)
+		}
+		if want := []string{"play", "pause"}; !slices.Equal(r.presses, want) {
+			t.Errorf("the device was pressed %v, want %v", r.presses, want)
+		}
+	})
+}
+
+func TestTheDeviceCountsHowLongItIsHeldAndByWhom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{}
+		d := r.device(t, 30*time.Second)
+		ctx := t.Context()
+		if err := d.Play(ctx, fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []func() error{
+			func() error { return d.Pause(ctx) },
+			func() error { return d.Hold(ctx, Viewer, true) },
+			func() error { return d.Resume(ctx) },
+			func() error { return d.Hold(ctx, Viewer, false) },
+		} {
+			if err := step(); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Second)
+		}
+		// Castor held it for two seconds and the viewer for two, one of them together.
+		p, now := d.Playback(), time.Now()
+		if p.Castor.For(now) != 2*time.Second || p.Stopped.For(now) != 3*time.Second || p.Stopped.On() || p.Viewer {
+			t.Errorf("held by castor %v and by anyone %v (on %t), want 2s and 3s, over", p.Castor.For(now), p.Stopped.For(now), p.Stopped.On())
+		}
+		if err := d.Play(ctx, fromAMinuteIn); err != nil {
+			t.Fatal(err)
+		}
+		if held := d.Playback().Stopped.For(time.Now()); held != 0 {
+			t.Errorf("a new stream begins with %v held", held)
+		}
+	})
+}
+
+func TestADeviceThatNeverSaysWhereItPlaysIsWhereItsStreamHasPlayedTo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{}
+		d := r.device(t, 0)
+		ctx := t.Context()
+		_ = d.Play(ctx, fromAMinuteIn)
+		time.Sleep(20 * time.Minute)
+		_ = d.Pause(ctx)
+		time.Sleep(time.Minute)
+		_ = d.Resume(ctx)
+		time.Sleep(5 * time.Minute)
+		if at := d.Where(); at != 26*time.Minute {
+			t.Errorf("a device handed its stream 1m in, and played for 25 minutes, is at %v, want 26m", at)
+		}
+	})
+}
+
+func TestTheDeviceIsWhereItLastSaidAndPlaysOnFromThere(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{}
+		d := r.device(t, 30*time.Second)
+		ctx := t.Context()
+		_ = d.Play(ctx, fromAMinuteIn)
+		if at := d.Where(); at != time.Minute {
+			t.Errorf("a device that has not said where it plays is at %v, want where its stream begins, 1m", at)
+		}
+		d.Position(ctx)
+		time.Sleep(5 * time.Second)
+		if at := d.Where(); at != time.Minute+35*time.Second {
+			t.Errorf("a device that said 30s into its stream 5s ago is at %v, want 1m35s", at)
+		}
+		time.Sleep(2 * time.Hour)
+		if at := d.Where(); at != 91*time.Minute {
+			t.Errorf("a device long past its last answer is at %v, want no further than the end of its stream, 1h31m", at)
+		}
+		r.paused = true
+		d.Position(ctx)
+		time.Sleep(5 * time.Second)
+		if at := d.Where(); at != time.Minute+30*time.Second {
+			t.Errorf("a device paused from its own remote is at %v, want where it said, 1m30s", at)
 		}
 	})
 }

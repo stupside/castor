@@ -30,18 +30,11 @@ func (s *Service) play(ctx context.Context, c *cast, target device.Info, asked *
 	ended, err := s.run(ctx, c, target, asked)
 	cause := context.Cause(ctx)
 	switch {
-	case cause != nil && !errors.Is(cause, errStopped) && !errors.Is(cause, context.Canceled):
-		code := castorv1.FailureCode_FAILURE_CODE_INTERNAL
-		if errors.Is(cause, errShutdown) {
-			code = castorv1.FailureCode_FAILURE_CODE_SERVER_SHUTDOWN
-		}
-		if failure, ok := errors.AsType[*castFailure](cause); ok {
-			code = failure.code
-		}
+	case errors.Is(cause, errShutdown):
 		if failure := ended.GetFailed(); failure != nil {
 			cause = errors.Join(cause, errors.New(failure.Message))
 		}
-		return failedResult(code, cause)
+		return failedResult(castorv1.FailureCode_FAILURE_CODE_SERVER_SHUTDOWN, cause)
 	case ended != nil:
 		return ended
 	case cause != nil:
@@ -69,10 +62,7 @@ func failedResult(code castorv1.FailureCode, err error) *castorv1.Ended {
 func (s *Service) run(ctx context.Context, c *cast, target device.Info, asked *mediav1.PlaybackSettings) (ended *castorv1.Ended, err error) {
 	// Connected first, so an unreachable device costs no media cast and a slow one never outlasts the media server's wait for it.
 	connectCtx, finishConnect := telemetry.Start(ctx, telemetry.Connect)
-	lent, err := s.devices.Connect(connectCtx, target)
-	if busy, ok := errors.AsType[*device.Busy](err); ok && s.supersede(connectCtx, busy) {
-		lent, err = s.devices.Connect(connectCtx, target)
-	}
+	lent, err := s.connect(connectCtx, c, target)
 	finishConnect(err)
 	if err != nil {
 		code := castorv1.FailureCode_FAILURE_CODE_DEVICE_UNREACHABLE
@@ -114,10 +104,26 @@ func (s *Service) run(ctx context.Context, c *cast, target device.Info, asked *m
 	return s.media.Run(ctx, c.id, source, asked, lent, c.mediaInfo, c.start, c.show)
 }
 
-// supersede stops the cast holding busy's device and waits for it to let go, false if no cast here holds it.
-func (s *Service) supersede(ctx context.Context, busy *device.Busy) bool {
+// connect opens target for c, replacing each older cast found holding it.
+func (s *Service) connect(ctx context.Context, c *cast, target device.Info) (device.Device, error) {
+	for {
+		lent, err := s.devices.Connect(ctx, target)
+		busy, ok := errors.AsType[*device.Busy](err)
+		if !ok || !s.supersede(ctx, c, busy) {
+			return lent, err
+		}
+	}
+}
+
+// supersede ends the older of c and the cast holding busy's device, and is whether c may now try again.
+func (s *Service) supersede(ctx context.Context, c *cast, busy *device.Busy) bool {
 	held, ok := s.casts.Find(busy.Owner)
-	if !ok {
+	if !ok || ctx.Err() != nil {
+		return false
+	}
+	if held.order > c.order {
+		slog.InfoContext(ctx, "a newer cast took the device first", "newer", held.id)
+		c.stop(errStopped)
 		return false
 	}
 	slog.InfoContext(ctx, "a new cast replaces the one playing on its device", "replaced", held.id)

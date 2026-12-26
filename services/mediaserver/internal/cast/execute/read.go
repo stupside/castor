@@ -11,12 +11,13 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/codec"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
 // buffered is a read into castor's own spool, and the transcription it feeds (nil where it feeds none).
 type buffered struct {
-	reader     *pull
+	reader     *programRead
 	transcript Transcript
 	expected   media.TrackRequirements
 	// captionVideoOffset locates the first video sample on the PCM timeline.
@@ -37,19 +38,20 @@ func (b *buffered) captions() *output.Captions {
 // read buffers program under its own context, so releasing it stops the read and its transcription before the work dir goes.
 func (s *preparation) read(work string, program media.Program) (*buffered, error) {
 	ctx, stop := context.WithCancel(s.ctx)
-	source, err := encoding.NewProgramSource(program, s.attempt.Fetch, s.Binary, s.InputArgs)
+	source, err := s.open(program)
 	if err != nil {
 		stop()
 		return nil, err
 	}
 	facts := inspection.Measure(ctx, "the source this cast buffers", s.Probes.Source(program, source.ProbeInputs()))
 	program = inspection.Align(program, facts.Probe.InputStarts)
-	if source, err = encoding.NewProgramSource(program, s.attempt.Fetch, s.Binary, s.InputArgs); err != nil {
+	if source, err = s.open(program); err != nil {
 		stop()
 		return nil, err
 	}
 
 	floor, err := codec.Floor(ctx, codec.Inputs{
+		Caps:      s.capabilities,
 		Probe:     facts.Probe,
 		Measured:  facts.Complete,
 		Into:      encoding.SpoolFormat,
@@ -71,7 +73,11 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		pcmRate = transcript.SampleRate()
 	}
 	live := program.Live()
-	reader, err := startPull(ctx, pullSpec{
+	var index *splice.Index
+	if !live {
+		index = splice.NewIndex(encoding.SpoolFormat.Cuts.Scanner())
+	}
+	pulled, err := startPull(ctx, pullSpec{
 		live:       live,
 		ffmpegPath: s.FFmpegPath,
 		source:     source,
@@ -82,6 +88,8 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		// A read carried on from another rung or position keeps the source's clock; a seamed program has none, each seam restarts it.
 		keepTimeline: !live && transcript == nil && !program.Seamed(),
 		begins:       program.Start,
+		rung:         s.attempt.Rendition,
+		index:        index,
 	})
 	if err != nil {
 		stop()
@@ -90,11 +98,11 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 
 	var transcribing sync.WaitGroup
 	if transcript != nil {
-		transcribing.Go(func() { transcript.Run(ctx, reader.pcm) })
+		transcribing.Go(func() { transcript.Run(ctx, pulled.pcm) })
 	}
-	s.scope.Push(reader.spool.Close)
+	s.scope.Push(pulled.spool.Close)
 	s.scope.Worker(stop, func() error {
-		err := reader.joined()
+		err := pulled.joined()
 		transcribing.Wait()
 		return err
 	})
@@ -103,8 +111,8 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		offset := *facts.Probe.VideoStartOffset + program.Offsets[track.Input]
 		videoOffset = &offset
 	}
-	expected := facts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks())
-	return &buffered{reader: reader, transcript: transcript, expected: expected, captionVideoOffset: videoOffset, live: live}, nil
+	expected := playableTracks(facts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks()), s.capabilities)
+	return &buffered{reader: newProgramRead(pulled), transcript: transcript, expected: expected, captionVideoOffset: videoOffset, live: live}, nil
 }
 
 // transcription reads sound once; native subtitles and burn-in consume the same cues.

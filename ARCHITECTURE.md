@@ -61,9 +61,9 @@ flowchart LR
     class cast,attempt,health mediaNode
 ```
 
-Each box is a typed state machine: it moves through named states and refuses an event its current state does not take.
+Each box but the attempt is a typed state machine: it moves through named states and refuses an event its current state does not take. An attempt is plain steps, one after the other.
 
-An attempt always runs the same chain. Play is only asked for once the output is ready, and any failure goes straight to cleanup:
+Those steps are always the same. Play is only asked for once the output is ready, and any failure goes straight to cleanup:
 
 ```mermaid
 flowchart LR
@@ -96,6 +96,8 @@ flowchart LR
     class page,device outside
 ```
 
+A DLNA speaker that advertises ADTS or WAV and no video format receives only audio. Castor prefers AAC in ADTS and uses 16-bit PCM for WAV. It announces the speaker's MIME type in both the HTTP response and the audio item's metadata.
+
 ### Ranking
 
 Pages often offer several links, some of them decoys. Castor probes each one:
@@ -119,9 +121,13 @@ A TV handed a continuous stream is followed this way. A TV handed a playlist is 
 
 ### Seeking
 
-A client seeks any cast through the API. Castor ends the attempt playing and starts the next one from the position asked, on the same link, so the TV reloads for a moment.
+A client seek normally starts a new attempt on the same link. A DLNA TV can also request a position on the existing URL when Castor serves a seekable MPEG-TS stream. This requires a known duration and a stable source clock.
 
-A DLNA TV can also seek by itself when castor serves it a single MPEG-TS stream, from a source with a known duration and no generated captions. Castor then reads the source again from the new position, at the same quality and rate, and serves it on the same URL.
+Samsung TVs get matching seek information in the metadata and the HTTP headers. For a client seek, Castor asks the TV to seek within the current stream. The TV's request for that position confirms the move, however long Castor then takes to serve it. Without one, Castor tries to stop the TV before reloading at that position.
+
+When a Samsung TV resumes or seeks, Castor reuses the buffered source if it has finished or contains at least 20 seconds beyond the requested position. Playback begins at the preceding keyframe. A transcode can restart from that buffer without fetching the source again.
+
+When a renderer explicitly reports that Pause is unsupported, Castor can pause a finite recording by stopping playback and saving the position. A refused Stop leaves the attempt active, while a TV that does not answer is taken to have stopped. The position is the last one the TV gave, or how long it has played for one that never gives any. While paused, seeks update the saved position and Resume starts a new attempt. Live streams require native pause support.
 
 ### Changing the stream mid-play
 

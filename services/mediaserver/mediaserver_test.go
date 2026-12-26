@@ -486,7 +486,7 @@ func TestWhatTheServerServesTheDeviceFetchesFromTheServerItself(t *testing.T) {
 			return err
 		}
 		defer pub.Close()
-		if h := lent.Capabilities().Served(media.MPEGTS); h["transferMode.dlna.org"] != "Streaming" {
+		if format, ok := lent.Capabilities().Format(media.MPEGTS); !ok || format.ServedHeaders["transferMode.dlna.org"] != "Streaming" {
 			return errors.New("the device's served headers did not reach the media server")
 		}
 		stream := pub.URL("stream.ts")

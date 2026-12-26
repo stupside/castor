@@ -56,6 +56,8 @@ func (s *scanner) Scan(p []byte, found func(splice.Event)) {
 	s.partial = append(s.partial[:0], data...)
 }
 
+func (*scanner) Nearest(pts, reference time.Duration) time.Duration { return nearest(pts, reference) }
+
 func (s *scanner) packet(pkt []byte, found func(splice.Event)) {
 	pid := int(pkt[1]&0x1f)<<8 | int(pkt[2])
 	start := pkt[1]&0x40 != 0
@@ -65,11 +67,17 @@ func (s *scanner) packet(pkt []byte, found func(splice.Event)) {
 		s.pmt = programMapPID(pkt)
 	case pid == s.pmt && start:
 		s.table = slices.Clone(pkt)
-		s.video = streamPID(pkt, videoStreams)
-		s.sound = streamPID(pkt, soundStreams)
+		s.video = streamPID(pkt, isVideo)
+		s.sound = streamPID(pkt, isSound)
 	case pid == s.sound && start:
-		if pts, ok := presentation(pkt); ok {
-			found(splice.Event{Kind: splice.Sound, Offset: s.read, PTS: pts})
+		pts, ok := presentation(pkt)
+		if !ok {
+			return
+		}
+		found(splice.Event{Kind: splice.Sound, Offset: s.read, PTS: pts})
+		// With no picture to cut at, a reader can start at any frame of sound.
+		if s.video < 0 && s.pat != nil && s.table != nil {
+			found(splice.Event{Kind: splice.Keyframe, Offset: s.read, PTS: pts, Tables: slices.Concat(s.pat, s.table)})
 		}
 	case pid == s.video && start:
 		pts, ok := presentation(pkt)

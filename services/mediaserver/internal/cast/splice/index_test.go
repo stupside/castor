@@ -24,6 +24,8 @@ func (s *bytesScanner) Scan(p []byte, found func(Event)) {
 	}
 }
 
+func (*bytesScanner) Nearest(pts, _ time.Duration) time.Duration { return pts }
+
 func TestAnIndexListsWhatAnyFramingReports(t *testing.T) {
 	x := NewIndex(&bytesScanner{})
 	_, _ = x.Write([]byte("Kpp"))
@@ -59,5 +61,25 @@ func TestAnIndexOfAStreamThatEndsWithoutACutSaysSo(t *testing.T) {
 	x.Close()
 	if _, err := x.Wait(t.Context(), 0); !errors.Is(err, ErrNoCut) {
 		t.Errorf("wait = %v, want ErrNoCut", err)
+	}
+}
+
+func TestBufferedCutRequiresCoverageThroughReserve(t *testing.T) {
+	x := NewIndex(&bytesScanner{})
+	_, _ = x.Write([]byte("ppKppKpp"))
+	for _, tt := range []struct {
+		at, reserve time.Duration
+		want        int64 // -1 when the read cannot serve this request
+	}{
+		{time.Second, 0, -1},
+		{4 * time.Second, 3 * time.Second, 2},
+		{4 * time.Second, 4 * time.Second, -1},
+		{7 * time.Second, 0, 5},
+		{8 * time.Second, 0, -1},
+	} {
+		cut, ok := x.Buffered(tt.at, tt.reserve)
+		if ok != (tt.want >= 0) || ok && cut.Offset != tt.want {
+			t.Errorf("Buffered(%v, %v) = %d, %t, want offset %d", tt.at, tt.reserve, cut.Offset, ok, tt.want)
+		}
 	}
 }
