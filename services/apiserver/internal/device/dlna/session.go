@@ -158,10 +158,19 @@ func (s *session) Pause(ctx context.Context) error {
 
 // Seek moves the renderer within the stream it plays, counted from that stream's own start.
 func (s *session) Seek(ctx context.Context, at time.Duration) error {
-	if err := s.action(ctx, "Seek", &struct{ InstanceID, Unit, Target string }{"0", "REL_TIME", clock(at.Truncate(time.Second))}); err != nil {
-		return fmt.Errorf("seeking playback: %w", err)
+	loading, cancel := context.WithTimeout(ctx, playTransitionTimeout)
+	defer cancel()
+	for attempt := 1; ; attempt++ {
+		err := s.action(ctx, "Seek", &struct{ InstanceID, Unit, Target string }{"0", "REL_TIME", clock(at.Truncate(time.Second))})
+		if err == nil {
+			return nil
+		}
+		// A Samsung refuses a seek while it still loads from the one before.
+		if !upnpError(err, transitionUnavailable) || attempt == playTransitionLimit || !s.awaitLoaded(loading) {
+			return fmt.Errorf("seeking playback: %w", err)
+		}
+		slog.DebugContext(ctx, "the renderer refused a seek it may take now, asking again", "attempt", attempt+1)
 	}
-	return nil
 }
 
 func (s *session) Resume(ctx context.Context) error {

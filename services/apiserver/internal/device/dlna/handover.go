@@ -95,6 +95,24 @@ func (s *session) awaitPlayTransition(ctx context.Context, target *url.URL) (boo
 	}
 }
 
+// awaitLoaded waits for the renderer to play or hold its stream, false where it does neither in time.
+func (s *session) awaitLoaded(ctx context.Context) bool {
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(playTransitionPoll):
+		}
+		info, err := s.transportInfo(ctx)
+		if err != nil {
+			return false
+		}
+		if state := info.CurrentTransportState; state != stateTransitioning {
+			return state == statePlaying || state == statePaused
+		}
+	}
+}
+
 // playState verifies the URI before accepting playback or resending Play.
 // If either query is locked, fetch both again since the state can change.
 func (s *session) playState(ctx context.Context, target *url.URL, mayRetry bool) (transportState, error) {
