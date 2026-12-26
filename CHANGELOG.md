@@ -1,5 +1,87 @@
 # Changelog
 
+## [2.7.0](https://github.com/stupside/castor/compare/v2.6.1...v2.7.0) (2026-12-26)
+
+
+### Features
+
+* **cast:** try receiver seeking before reloading the stream ([17b19f7](https://github.com/stupside/castor/commit/17b19f790af4dced397a3ff5e56bab6d45b9a94e))
+* **dlna:** cast audio tracks to ADTS and WAV speakers ([c30acde](https://github.com/stupside/castor/commit/c30acde96cbf8b20aece800ffd57881137bebf94))
+* **media:** extend the device contract for DLNA controls and audio ([ccbae4d](https://github.com/stupside/castor/commit/ccbae4dfaaf584a2b26e8bcdad08d675c60b2a10))
+
+
+### Bug Fixes
+
+* **app:** drop a slider move that is interrupted instead of seeking or sticking ([0920a92](https://github.com/stupside/castor/commit/0920a924c6a6cae4fe4b403306d364605bc3c9df))
+* **app:** keep a sheet open when a text selection ends outside it ([6b2bd70](https://github.com/stupside/castor/commit/6b2bd709cb8d38d4aed2a352c4f8594722bec080))
+* **app:** keep quiet status streams open past fetch's five minute limit ([4f5158c](https://github.com/stupside/castor/commit/4f5158cfe706b7e0f5f822a81661a834aa73167a))
+* **app:** keep the cast form's choices when a cast is refused ([634151e](https://github.com/stupside/castor/commit/634151ef5566ed528cc51a28e831d7791fcd6f95))
+* **app:** keep the picked and pressed looks under the pointer ([d389089](https://github.com/stupside/castor/commit/d389089767ef3a875ea54ea68b8c27d6887f0c43))
+* **app:** leave playback alone while a sheet covers it ([3f29ece](https://github.com/stupside/castor/commit/3f29ece03d574228d2d4bb51e6026a8935259d6f))
+* **app:** say a forgotten cast is gone instead of offering to reconnect ([cc1dbbd](https://github.com/stupside/castor/commit/cc1dbbd9f68894a0c1a4dde32ef5958fd2c409f8))
+* **app:** send seeks in whole milliseconds ([a414979](https://github.com/stupside/castor/commit/a414979d7f56f237952ebaeb20f3aeee99de2670))
+* **app:** show which control has the keyboard focus ([5fca697](https://github.com/stupside/castor/commit/5fca6976dcadba12f5355eb4b7e5d0389a638cf1))
+* **app:** stop page and row transitions when motion is reduced ([23094d2](https://github.com/stupside/castor/commit/23094d26bc030169929bbb4c2b7af4f8b5f79000))
+* **browse:** clear the filter when the seasons or episodes shown change ([5befcd1](https://github.com/stupside/castor/commit/5befcd1f3a5727ca85a90525d6ef951a9d8a4b0a))
+* **captions:** bound how long broken caption tracks hold up a cast ([6f2271b](https://github.com/stupside/castor/commit/6f2271b9a160dc928ab423361200c61105cfa0a9))
+* **captions:** read a caption playlist as the HLS reader reads any other ([53193fa](https://github.com/stupside/castor/commit/53193fa02a0df556e21cfe22c4b53e0d9c4e4a6c))
+* **captions:** read a film's segments several at once, within one deadline ([3c9a6e5](https://github.com/stupside/castor/commit/3c9a6e55e7d813ed6782ab2d0a6c2e73ad10798e))
+* **cast:** give the device to the newest cast that asked for it ([51355f2](https://github.com/stupside/castor/commit/51355f261b1fdb115b78f627145e6a6c63290179))
+* **cast:** keep playback and controls in sync across seeks and recovery ([7c4c43f](https://github.com/stupside/castor/commit/7c4c43ff44d8c1a85aa3829db16c39938ced224f))
+* **cast:** let casts find their device while page resolutions fill their gate ([9e0584c](https://github.com/stupside/castor/commit/9e0584c31835379723571c9bfba1908698f31cb0))
+* **cast:** resume from the saved position when pause is unsupported ([6ba78cf](https://github.com/stupside/castor/commit/6ba78cff6adcb7a1d0e27d99f4ad146dbbc754e9))
+* **chromecast:** accept a load only when the answer names its stream ([9ffe234](https://github.com/stupside/castor/commit/9ffe2347966bd96fe2cafe00f6f4a1ae189b27e0))
+* **chromecast:** ask again for captions the receiver refused to show ([aebe3ba](https://github.com/stupside/castor/commit/aebe3babc3df23cfc6c16c5c73cd6f24787f4218))
+* **chromecast:** end the connection a write failed on ([5e5954b](https://github.com/stupside/castor/commit/5e5954b150314e4619cb957b9700d12ad0555959))
+* **chromecast:** stop a load the receiver has not answered ([482d915](https://github.com/stupside/castor/commit/482d9157c954dceb446f2c0ff708eac8644c2fe4))
+* **dash:** read a representation published as one file from the file ([df64ca9](https://github.com/stupside/castor/commit/df64ca974478664b56b781fe44a0ad82fe427097))
+* **device:** end device watches when the server shuts down ([a12ef51](https://github.com/stupside/castor/commit/a12ef51d87e78baea3165a1d801b08aef420c211))
+* **device:** give a device that moved its own time to be found again ([d47c87e](https://github.com/stupside/castor/commit/d47c87e1222d82a6bee44b9d3e175d7a8e317d60))
+* **device:** report the stop a device refused when its cast ends ([cb428e1](https://github.com/stupside/castor/commit/cb428e184da351d186ddba075d6a3fdbf0f7b9ae))
+* **device:** say discovery failed rather than list no device when no family could ask ([22340e1](https://github.com/stupside/castor/commit/22340e1b1519e7cbb386d98ca80a9eb11dcb9846))
+* **dlna:** advertise Samsung time ranges and track each fetch consistently ([18217ed](https://github.com/stupside/castor/commit/18217ed26f4db3db2162599731ea51a5076d4ff4))
+* **dlna:** allow Play to wait for viewer confirmation ([63397d5](https://github.com/stupside/castor/commit/63397d593c7c083508883fa153352206086605d2))
+* **execute:** free the buffers a seek or a change of rung leaves behind ([89c6dc3](https://github.com/stupside/castor/commit/89c6dc311368cfc407abcd83cbe9cba8452b5e90))
+* **execute:** seek to the right place across a source clock that starts over ([fca684d](https://github.com/stupside/castor/commit/fca684d0fffa83cb3a2aa9b73bf433e1c764e1c3))
+* **extract:** keep driving the page past an advertisement's master playlist ([6317c8a](https://github.com/stupside/castor/commit/6317c8aec89d52ce127b8c7c9ed9a9ac03c7eb07))
+* **follow:** bound reading ahead by segments and bytes, not duration alone ([9ea5cbf](https://github.com/stupside/castor/commit/9ea5cbf67d49def09d01c285d859a94561c22d63))
+* **follow:** know a segment again when a redirect moves its playlist ([ac953ea](https://github.com/stupside/castor/commit/ac953eabc510395aef245e7e15845d78c68ce9c0))
+* **follow:** read every live track's opening window whoever asked for it ([8589334](https://github.com/stupside/castor/commit/85893341de4c5db8fa0be9ed95f5b6dac70a7f60))
+* **health:** leave paused time out of how long a rate has stood ([a0f5215](https://github.com/stupside/castor/commit/a0f52157dacf26c4fb8157195bb0ebd365ab0673))
+* **hls:** keep a preferred audio language that is muxed into the variant ([1e27972](https://github.com/stupside/castor/commit/1e27972c94924dc4527098ef7193927bae64d963))
+* **hls:** read a segment duration with spaces around it ([83950f2](https://github.com/stupside/castor/commit/83950f2d8fcab1fde0b5abb3411f169f0d0821fc))
+* **lend:** undo a pause of castor's whose answer was lost ([f282b60](https://github.com/stupside/castor/commit/f282b60eb43075d28b77e28a28c29aa21f83022f))
+* **output:** give an HLS stream room for its fragments at UHD rates ([b7661ee](https://github.com/stupside/castor/commit/b7661ee7ecf5f2198c281c3df186aeaa29b33687))
+* **roku:** give the channel install its own minute rather than the connect budget ([cfb194e](https://github.com/stupside/castor/commit/cfb194e32d13ed7a9e434284c77770a003ccb182))
+* **source:** keep a link's credentials on its own site ([c434882](https://github.com/stupside/castor/commit/c434882d2caaa5f14a00fa774b0420399beb4859))
+* **splice:** carry time on past where an MPEG-TS clock starts over ([2c22223](https://github.com/stupside/castor/commit/2c22223606b10be2f17a10dc79d5fb42fe2b1163))
+* **splice:** find Opus, DTS and TrueHD sound in a buffer ([a80af77](https://github.com/stupside/castor/commit/a80af772dc466f5be115f8aa5b765098a25e58b9))
+
+
+### Performance
+
+* **cast:** reuse buffered media across receiver seeks ([edd1fff](https://github.com/stupside/castor/commit/edd1fff8fd7203b2ff39dfa45c0f7f56e9572a01))
+
+
+### Refactors
+
+* **app:** name devices in the devices feature ([2798599](https://github.com/stupside/castor/commit/2798599f67f9a9fcdfdeae811d8235620f28e6ac))
+* **app:** split watching a cast and its controls out of the watch page ([38539a9](https://github.com/stupside/castor/commit/38539a992ef1d23471b0d0cd2792bbac2dffe991))
+* **cast:** drop the failure codes no cancel cause carries ([918785b](https://github.com/stupside/castor/commit/918785be782912bbf63023023f6934854e34c4ec))
+* **execute:** give each read of a rung a scope of its own ([0e058c2](https://github.com/stupside/castor/commit/0e058c29f8f514bb866c0751d241daa4315f5782))
+* **execute:** give the cast one current read and one way to cut ([95daa69](https://github.com/stupside/castor/commit/95daa69734bbd5fe898e92f0042e9b77cf78571d))
+* **execute:** keep the watches of the playing phase together ([0299bf7](https://github.com/stupside/castor/commit/0299bf75b4caae0eb94d0893125aa3a37d21abde))
+* **execute:** run an attempt as plain steps and watch only while it plays ([ef3ab3d](https://github.com/stupside/castor/commit/ef3ab3d33286ac79917f2d990efc159c81a8e737))
+* **follow:** give reading ahead its own type and lock ([734bec4](https://github.com/stupside/castor/commit/734bec4b42fee9a0354a9661f96489fa67e5ddf3))
+* **health:** measure what is made, taken and played apart ([a5ca035](https://github.com/stupside/castor/commit/a5ca035013b1f1e9c897c348c8bd122c32dba5f6))
+* **health:** read each port of a watch on its own ([28c5757](https://github.com/stupside/castor/commit/28c57574d7eef57c449f4a25d8315d77c79a303b))
+* **lend:** let the device alone keep who holds it and where it plays ([eb2a7f5](https://github.com/stupside/castor/commit/eb2a7f5969af22c25943a483d120ff98a874f1c7))
+
+
+### Build System
+
+* **deps:** bump semver ([#106](https://github.com/stupside/castor/issues/106)) ([d50e7e7](https://github.com/stupside/castor/commit/d50e7e7d76845c1b9f117ad130027c85a4c404b9))
+
 ## [2.6.1](https://github.com/stupside/castor/compare/v2.6.0...v2.6.1) (2026-12-14)
 
 
