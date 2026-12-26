@@ -307,3 +307,114 @@ func TestCancelledSeekPreservesIndependentCleanupFailure(t *testing.T) {
 		t.Error("cancelled seek replaced the playing stream")
 	}
 }
+
+func TestSamsungReusesReadForOpeningAndBufferedSeeks(t *testing.T) {
+	for name, caps := range map[string]media.Capabilities{"relay": dlnaLike(), "transcode": ac3Only()} {
+		t.Run(name, func(t *testing.T) {
+			_, probe := requireFFmpegTools(t)
+			caps.Formats[0].TimeSeek = &media.TimeSeek{Headers: map[string]string{"contentFeatures.dlna.org": "DLNA.ORG_OP=10"}}
+			p, ctx := seekable(t, caps)
+			a := p.local().rate.(*adjustable)
+			original := a.read.current()
+			d := &fakeDevice{caps: caps}
+			if err := p.hand(ctx, d); err != nil || d.handed.Seeks == nil {
+				t.Fatalf("no native seek support: %v", err)
+			}
+			resp, head := fetchFrom(t, ctx, p.target.String(), "npt=0-", 200<<10)
+			if resp.Header.Get("contentFeatures.dlna.org") != "DLNA.ORG_OP=10" || a.read.current() != original {
+				t.Fatal("opening at zero replaced the read or omitted the features")
+			}
+			select {
+			case <-original.done:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			start := firstPicture(t, probe, head)
+			for _, at := range []time.Duration{30 * time.Second, 10 * time.Second, 50 * time.Second} {
+				confirmed, forget := d.handed.Seeks.Expect(at)
+				resp, body := fetchFrom(t, ctx, p.target.String(), fmt.Sprintf("npt=%.3f-", at.Seconds()), 200<<10)
+				select {
+				case <-confirmed:
+				default:
+					t.Fatal("seek was not confirmed")
+				}
+				forget()
+				if resp.StatusCode != http.StatusOK || a.read.current() != original {
+					t.Fatalf("seek to %v restarted the read or failed: %s", at, resp.Status)
+				}
+				if got := firstPicture(t, probe, body) - start; got < at.Seconds()-1 || got > at.Seconds()+0.1 {
+					t.Fatalf("seek to %s started at %.3f", at, got)
+				}
+			}
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			if err := a.Seek(cancelled, 0); !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancelled seek: %v", err)
+			}
+		})
+	}
+}
+
+// A TV refused its seek stops, which must not pass for the end of the program.
+func TestADeviceThatEndsOnARefusedSeekHasNotPlayedTheProgramOut(t *testing.T) {
+	for name, playsOn := range map[string]bool{"it stops there": false, "it goes on with the stream it had": true} {
+		t.Run(name, func(t *testing.T) {
+			ffmpegPath, _ := requireFFmpegTools(t)
+			origin := serveHeavy(t, ffmpegPath)
+			p, ctx := seekableFrom(t, dlnaLike(), origin)
+			dev := &startedDevice{caps: dlnaLike()}
+			dev.start = func(context.Context) error { return nil }
+			dev.wait = func(ctx context.Context) error {
+				origin.server.CloseClientConnections()
+				origin.server.Close()
+				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.target.String(), nil)
+				req.Header.Set("TimeSeekRange.dlna.org", "npt=30-")
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Error(err)
+					return nil
+				}
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusServiceUnavailable {
+					t.Errorf("a seek into a source that is gone got %s, want 503", resp.Status)
+				}
+				if playsOn {
+					fetchFrom(t, ctx, p.target.String(), "", 200<<10)
+				}
+				return nil
+			}
+			// The read is over, so only the seek needs the source.
+			select {
+			case <-p.local().rate.(*adjustable).read.current().done:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			_, err := newPlayer(ctx, Cast{Device: dev}, recovery.Attempt{}, p).play()
+			if (err == nil) != playsOn {
+				t.Errorf("the attempt ended with %v, want a failure: %t", err, !playsOn)
+			}
+		})
+	}
+}
+
+// Reading the source again takes longer than a seek waits for the device to ask.
+func TestASeekIsConfirmedBeforeItsStreamIsReady(t *testing.T) {
+	caps := dlnaLike()
+	caps.Formats[0].TimeSeek = &media.TimeSeek{}
+	p, ctx := seekable(t, caps)
+	a := p.local().rate.(*adjustable)
+	asked, forget := a.seeks.Expect(30 * time.Second)
+	defer forget()
+	a.changing.Lock()
+	served := make(chan error, 1)
+	go func() { served <- a.Seek(ctx, 30*time.Second) }()
+	select {
+	case <-asked:
+	case <-time.After(5 * time.Second):
+		t.Error("the seek waited for the stream to be made")
+	}
+	a.changing.Unlock()
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+}

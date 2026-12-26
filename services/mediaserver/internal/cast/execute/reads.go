@@ -47,6 +47,11 @@ func (r *programRead) at(pts time.Duration) time.Duration {
 	return max(0, r.first.programAt(pts)-r.first.begins)
 }
 
+// clockAt is what the reads' clock says when the program is at past where the cast began, the inverse of at.
+func (r *programRead) clockAt(at time.Duration) time.Duration {
+	return r.first.clockAt(r.first.begins + at)
+}
+
 // Progress is what the read made, its position counted from where the cast began.
 func (r *programRead) Progress() media.Progress {
 	r.mu.Lock()

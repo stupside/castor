@@ -37,6 +37,9 @@ type delivery struct {
 	rate switchable
 	// sought hears each time the device asked for the stream from elsewhere, nil for a stream served from its start only.
 	sought <-chan struct{}
+	seeks  *playback.SeekConfirmation
+	// unserved is why the device was refused the position it last asked for, nil for a delivery that cannot change.
+	unserved func() error
 }
 
 // switchable is a delivery whose rate can change while the device plays it.
@@ -233,14 +236,16 @@ func (s *preparation) relay(sink output.Output, reader *programRead, dir string,
 func (s *preparation) publishAdjustable(sink output.Output, a *adjustable) (delivery, error) {
 	var sought <-chan struct{}
 	if runtime := s.attempt.Timeline().Length(); runtime != 0 && a.read.first.timeline {
-		a.stream.SeekWith(runtime, a.Seek)
 		sought = a.sought
+		if a.stream.SeekWith(runtime, a.Seek) {
+			a.seeks = new(playback.SeekConfirmation)
+		}
 	}
 	pub, err := s.publish(sink)
 	if err != nil {
 		return delivery{}, err
 	}
-	return delivery{sink: sink, output: a, pub: pub, rate: a, sought: sought}, nil
+	return delivery{sink: sink, output: a, pub: pub, rate: a, sought: sought, seeks: a.seeks, unserved: a.Unserved}, nil
 }
 
 func (d delivery) URL() *url.URL { return d.pub.URL(d.sink.Path()) }

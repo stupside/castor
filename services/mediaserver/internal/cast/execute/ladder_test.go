@@ -441,3 +441,29 @@ func TestAMoveThatIsReplacedBeforeItIsMadeFreesTheRungItRead(t *testing.T) {
 		}
 	}
 }
+
+// Seeking into the rung a move waits to take up leaves nothing to play the one before.
+func TestASeekWhileAMoveWaitsFreesTheRungItLeaves(t *testing.T) {
+	ctx, a, chain := movingToALighterRung(t)
+	freed := make(chan struct{})
+	left := chain.current().src
+	left.own = a.now().run.Child()
+	left.own.Push(func() error { close(freed); return nil })
+	to := a.read.current()
+	pts, ok := to.index.First()
+	if !ok {
+		t.Fatal("the rung the move goes to has nothing buffered")
+	}
+	cut, ok := to.index.Buffered(pts+4*time.Second, 0)
+	if !ok {
+		t.Fatal("the rung the move goes to has no keyframe to start from")
+	}
+	if err := a.restart(ctx, a.now().run, to, cut); err != nil {
+		t.Fatalf("seeking: %v", err)
+	}
+	select {
+	case <-freed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the rung nothing plays any more is still held")
+	}
+}

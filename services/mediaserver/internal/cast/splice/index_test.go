@@ -63,3 +63,23 @@ func TestAnIndexOfAStreamThatEndsWithoutACutSaysSo(t *testing.T) {
 		t.Errorf("wait = %v, want ErrNoCut", err)
 	}
 }
+
+func TestBufferedCutRequiresCoverageThroughReserve(t *testing.T) {
+	x := NewIndex(&bytesScanner{})
+	_, _ = x.Write([]byte("ppKppKpp"))
+	for _, tt := range []struct {
+		at, reserve time.Duration
+		want        int64 // -1 when the read cannot serve this request
+	}{
+		{time.Second, 0, -1},
+		{4 * time.Second, 3 * time.Second, 2},
+		{4 * time.Second, 4 * time.Second, -1},
+		{7 * time.Second, 0, 5},
+		{8 * time.Second, 0, -1},
+	} {
+		cut, ok := x.Buffered(tt.at, tt.reserve)
+		if ok != (tt.want >= 0) || ok && cut.Offset != tt.want {
+			t.Errorf("Buffered(%v, %v) = %d, %t, want offset %d", tt.at, tt.reserve, cut.Offset, ok, tt.want)
+		}
+	}
+}

@@ -77,7 +77,7 @@ type stages struct {
 	// handed is the bytes of the stream as served that the device took.
 	handed func() int64
 	done   chan struct{}
-	stop   func()
+	scope  *teardown.Scope
 	err    error
 
 	mu        sync.Mutex
@@ -105,7 +105,8 @@ func startStages(
 	ctx, cancel := context.WithCancel(parent)
 	f := &stages{ctx: ctx, read: read, from: from, after: after, handed: handed, cur: first, done: make(chan struct{})}
 	f.out = first.opts.Format.Cuts.Joiner(first.out)
-	f.stop = func() {
+	f.scope = run.Child()
+	stop := func() {
 		cancel()
 		f.killAll()
 	}
@@ -121,7 +122,7 @@ func startStages(
 		f.release()
 		f.err = errors.Join(teardown.Failures(ctx, packaging), f.results())
 	}()
-	run.Worker(f.stop, func() error {
+	f.scope.Worker(stop, func() error {
 		<-f.done
 		return f.err
 	})

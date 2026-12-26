@@ -2,7 +2,7 @@ package execute
 
 import (
 	"context"
-	"errors"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/teardown"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -30,13 +30,20 @@ type adjustable struct {
 	audience health.Audience
 	read     *programRead
 	sought   chan struct{}
+	seeks    *playback.SeekConfirmation
 
 	// changing serializes changes of rate and of position; mu guards what follows.
 	changing sync.Mutex
 	mu       sync.Mutex
 	current  making
 	ceiling  media.Bitrate
-	files    int
+	unserved unserved
+}
+
+// unserved is why the last position the device asked for could not be served, and when it was told so.
+type unserved struct {
+	err error
+	at  time.Time
 }
 
 // making is what makes the stream since the device last sought, or since it began.
@@ -198,92 +205,18 @@ func (a *adjustable) startEncoding(ctx context.Context, ceiling media.Bitrate) (
 
 // encodeInto runs encoders from first into out, carrying the stream on from after, both released with run.
 func (a *adjustable) encodeInto(run *teardown.Scope, first *stage, out *storage.Spool, after splice.Cut) *stages {
-	run.Push(out.Close)
-	return startStages(a.reads.ctx, run, a.read, first, a.read.at(after.PTS), after.Offset, a.handed, func(ctx context.Context, from io.Reader) error {
+	chain := startStages(a.reads.ctx, run, a.read, first, a.read.at(after.PTS), after.Offset, a.handed, func(ctx context.Context, from io.Reader) error {
 		_, err := io.Copy(out, from)
 		out.CloseWrite(err)
 		return err
 	})
-}
-
-// Seek makes the stream again from at, a position in the attempt's program, for a device that asked for it there, and has the output serve it.
-func (a *adjustable) Seek(ctx context.Context, at time.Duration) (err error) {
-	a.changing.Lock()
-	defer a.changing.Unlock()
-	// A device that gave up on a seek while a change held the delivery has asked again since.
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	next := making{run: a.attempt.Child()}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, next.run.Release())
-		}
-	}()
-	read, first, err := a.readFrom(ctx, next.run, at)
-	if err != nil {
-		return err
-	}
-	out := read.spool
-	if a.now().chain != nil {
-		if out, next.chain, err = a.encodeFrom(ctx, next.run, read, first); err != nil {
-			return err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	began := a.read.at(first.PTS)
-	left := a.become(next)
-	// The output moves on before what it leaves stops, so no client takes that end for the stream's.
-	a.stream.Restart(began, out)
-	a.read.seekTo(read)
-	left.run.Retire()
-	select {
-	case a.sought <- struct{}{}:
-	default:
-	}
-	slog.InfoContext(ctx, "the device is served the stream from where it asked", "asked", at, "at", began.Round(time.Millisecond), "encoded", next.chain != nil, "ceiling", a.Ceiling().String())
-	return nil
-}
-
-// readFrom starts reading the rung the cast reads now from at, and waits for its first keyframe.
-func (a *adjustable) readFrom(ctx context.Context, run *teardown.Scope, at time.Duration) (*pull, splice.Cut, error) {
-	from, program := a.read.current(), a.reads.attempt.Program
-	if a.spec.ladder != nil {
-		var err error
-		if program, err = a.spec.ladder.program(ctx, from.rung); err != nil {
-			return nil, splice.Cut{}, err
-		}
-	}
-	return a.reads.at(ctx, run, program, from.rung, a.reads.attempt.Program.Start+at, from, a.file("seek", encoding.SpoolFormat.Extension), &from.probe)
-}
-
-// encodeFrom starts encoders over read from first at the rate asked now, making a stream of their own.
-func (a *adjustable) encodeFrom(ctx context.Context, run *teardown.Scope, read *pull, first splice.Cut) (*storage.Spool, *stages, error) {
-	ceiling := a.Ceiling()
-	opts, err := a.spec.plan(read, ceiling)
-	if err != nil {
-		return nil, nil, fmt.Errorf("planning the cast for %s: %w", ceiling, err)
-	}
-	st, err := cutStage(ctx, a.reads.ctx, read, a.spec, opts, first, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	out, err := a.newSpool(opts.Format.Extension)
-	if err != nil {
-		st.close()
-		return nil, nil, err
-	}
-	return out, a.encodeInto(run, st, out, splice.Cut{PTS: first.PTS}), nil
+	chain.scope.Push(out.Close)
+	return chain
 }
 
 // file names a new file of the delivery's.
 func (a *adjustable) file(kind, extension string) string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.files++
-	return filepath.Join(a.dir, fmt.Sprintf("%s-%d%s", kind, a.files, extension))
+	return filepath.Join(a.dir, kind+"-"+rand.Text()+extension)
 }
 
 // newSpool opens a buffer owned by the caller until encodeInto takes it.

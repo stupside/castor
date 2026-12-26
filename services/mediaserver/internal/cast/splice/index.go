@@ -135,6 +135,22 @@ func (x *Index) First() (time.Duration, bool) {
 	return x.cuts[0].PTS, true
 }
 
+// Buffered finds the last cut at or before pts if the index covers pts and
+// at least reserve of media beyond it. Both checks use the same snapshot.
+func (x *Index) Buffered(pts, reserve time.Duration) (Cut, bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.latest-pts < reserve {
+		return Cut{}, false
+	}
+	for _, v := range slices.Backward(x.cuts) {
+		if v.PTS <= pts {
+			return v, true
+		}
+	}
+	return Cut{}, false
+}
+
 // After is the first cut at or past offset, if the stream has reached one.
 func (x *Index) After(offset int64) (Cut, bool) {
 	x.mu.Lock()

@@ -125,6 +125,8 @@ A client seek normally starts a new attempt on the same link. A DLNA TV can also
 
 Samsung TVs get matching seek information in the metadata and the HTTP headers.
 
+When a Samsung TV resumes or seeks, Castor reuses the buffered source if it has finished or contains at least 20 seconds beyond the requested position. Playback begins at the preceding keyframe. A transcode can restart from that buffer without fetching the source again.
+
 ### Changing the stream mid-play
 
 - A change is a cut at a keyframe: the running encoder stops and a new one starts there, so the TV sees one continuous stream.

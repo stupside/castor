@@ -3,6 +3,7 @@ package execute
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -149,6 +150,12 @@ func (p *player) outcome(last *watch, starvation error) error {
 	d := p.shown.local()
 	if err != nil || d == nil {
 		return err
+	}
+	if d.unserved != nil {
+		// A device refused its seek stops, which says nothing of the program having ended.
+		if err := d.unserved(); err != nil {
+			return fmt.Errorf("serving the position the device asked for: %w", err)
+		}
 	}
 	// Only the delivery as made last counts, however the device's end raced it.
 	if p.settling != nil && p.settling.err == nil {
