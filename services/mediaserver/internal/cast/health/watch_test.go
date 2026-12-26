@@ -631,6 +631,73 @@ func TestADeviceSlowToStartPlayingIsLeftAlone(t *testing.T) {
 	})
 }
 
+// stoppingNetwork carries a cast at full pace but for a while, when it carries a share of it.
+type stoppingNetwork struct {
+	start        time.Time
+	from, length time.Duration
+}
+
+// carried is how much of the cast has come through where share of it still does meanwhile.
+func (n *stoppingNetwork) carried(share float64) time.Duration {
+	up := time.Since(n.start)
+	down := max(0, min(up-n.from, n.length))
+	return up - down + time.Duration(share*float64(down))
+}
+
+// bufferingDevice plays what it takes, five seconds after it, and stops where that runs out.
+type bufferingDevice struct {
+	*stoppingNetwork
+	// share of the cast still reaches it while the network is down.
+	share float64
+}
+
+func (d bufferingDevice) taken() time.Duration { return d.carried(d.share) }
+
+func (d bufferingDevice) Transfer() Transfer {
+	return Transfer{Bytes: int64(d.taken().Seconds() * weight), Last: time.Now()}
+}
+
+func (d bufferingDevice) Playback() Playback {
+	return Playback{At: max(0, min(time.Since(d.start)-5*time.Second, d.taken())), Asked: time.Now()}
+}
+
+// A network that stops for the read too says nothing of the device's link, and the rate it would cost takes minutes to win back.
+func TestOnlyALinkThatFallsShortByItselfLightensTheCast(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// readToo is the network down for the read as well.
+		readToo bool
+		length  time.Duration
+		share   float64
+		want    bool
+	}{
+		{"down for both", true, 22 * time.Second, 0.17, false},
+		{"down for both for longer than a device is measured", true, 45 * time.Second, 0.17, false},
+		{"down for both, with half still reaching the device", true, 45 * time.Second, 0.5, false},
+		{"down for the device alone", false, 22 * time.Second, 0.17, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				network := &stoppingNetwork{start: time.Now(), from: 40 * time.Second, length: tt.length}
+				dev := bufferingDevice{network, tt.share}
+				w := newWeighing(network.start, dev, weight)
+				w.made = func(up time.Duration) time.Duration {
+					if tt.readToo {
+						up = network.carried(0)
+					}
+					return up + 30*time.Second
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+				defer cancel()
+				asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Player: dev, Switchable: true}, w, nil)
+				if lightened := slices.ContainsFunc(asked, func(r rated) bool { return r.move == rateLightened }); lightened != tt.want {
+					t.Errorf("asked %+v, want lightened %t", asked, tt.want)
+				}
+			})
+		})
+	}
+}
+
 // Only a delivery that can change while the device plays it is asked to.
 func TestADeliveryThatCannotChangeIsLeftToPlay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

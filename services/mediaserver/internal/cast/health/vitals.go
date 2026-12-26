@@ -54,8 +54,9 @@ func (h Vitals) WithHead(at time.Duration) Vitals {
 }
 
 // choking is a device whose link is short of the cast: by its own playhead where it reports one, else by the bytes it took.
+// While the read is cut off as well, it may be the network both share that is down.
 func (h Vitals) choking() bool {
-	if !h.switchable || h.sinceChange < settle {
+	if !h.switchable || h.sinceChange < settle || h.cutOff {
 		return false
 	}
 	if h.paceKnown {
@@ -164,6 +165,9 @@ const (
 
 	// intakeSpan is how far back the rate a device takes the cast at is measured, long enough to ride out reads in bursts.
 	intakeSpan = 20 * time.Second
+
+	// quietSpan is longer than a paced read waits between the ten-second segments of a live program.
+	quietSpan = 8 * time.Second
 
 	// chokedBelow is the share of playback a device must take for its link to count as carrying the cast.
 	chokedBelow = 0.9

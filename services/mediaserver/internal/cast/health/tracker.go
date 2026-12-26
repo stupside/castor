@@ -60,6 +60,12 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 	if h.production, err = t.production.read(t.m, now); err != nil {
 		return h, err
 	}
+	if h.back {
+		// What the device took and played while the network was down says nothing of its link.
+		slog.InfoContext(ctx, "the read goes on after it brought nothing, so the device is measured afresh", "gate", t.m.Subject)
+		t.uptake.skipHold()
+		t.viewing.trail = newPlayTrail()
+	}
 	if l := t.m.Lead; l != nil {
 		h.burnIn = burnIn{subtitles: true, lead: l.LatestEnd(), leadDone: l.Done()}
 	}
