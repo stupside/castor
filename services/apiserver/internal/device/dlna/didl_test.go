@@ -117,7 +117,7 @@ func TestSelectedMovieDetailsAreAnnouncedToDLNAReceiver(t *testing.T) {
 }
 
 func TestClock(t *testing.T) {
-	for d, want := range map[time.Duration]string{0: "", 90 * time.Minute: "1:30:00", 7325*time.Second + 400*time.Millisecond: "2:02:05"} {
+	for d, want := range map[time.Duration]string{0: "0:00:00", 90 * time.Minute: "1:30:00", 7325*time.Second + 400*time.Millisecond: "2:02:05"} {
 		if got := clock(d); got != want {
 			t.Errorf("clock(%v) = %q, want %q", d, got, want)
 		}

@@ -72,6 +72,9 @@ type Preparer interface {
 
 var ErrNoPosition = errors.New("the device does not report its position")
 
+// ErrUnsupported is a control the device does not have.
+var ErrUnsupported = errors.New("the device does not have this control")
+
 type Playhead struct {
 	At     time.Duration
 	Paused bool

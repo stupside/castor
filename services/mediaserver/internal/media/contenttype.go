@@ -13,6 +13,9 @@ const (
 	MPEGTS = "video/mp2t"
 	// FLV is here because ffprobe reports it for real sources: castor cannot produce it, only read it.
 	FLV = "video/x-flv"
+	// ADTS and WAV carry sound alone, for a device that plays no picture.
+	ADTS = "audio/aac"
+	WAV  = "audio/wav"
 )
 
 func IsSegmented(contentType string) bool { return contentType == HLS || contentType == DASH }

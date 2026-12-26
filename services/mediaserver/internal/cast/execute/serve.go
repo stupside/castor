@@ -86,11 +86,12 @@ func (f feed) live() bool {
 }
 
 func (opts encodePlan) opening(f feed) output.Opening {
+	format, _ := opts.delivery.Capabilities.Format(opts.Format.ContentType)
 	return output.Opening{
 		Live:          f.live(),
 		Sidecars:      opts.sidecars,
 		Format:        opts.Format,
-		Headers:       opts.delivery.Capabilities.Served(opts.Format.ContentType),
+		Headers:       format.ServedHeaders,
 		IdleGrace:     idleGrace,
 		WriteDeadline: writeDeadline,
 	}

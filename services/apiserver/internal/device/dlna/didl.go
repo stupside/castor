@@ -108,9 +108,11 @@ func buildDIDLMetadata(entry sinkEntry, playback device.Playback, samsung bool) 
 			Res: []didlRes{{
 				ProtocolInfo: fmt.Sprintf("http-get:*:%s:%s", entry.mime, stated(entry, playback.Play)),
 				Value:        playback.URL.String(),
-				Duration:     clock(announcedLength(playback)),
 			}},
 		},
+	}
+	if length := announcedLength(playback); length > 0 {
+		item.Item.Res[0].Duration = clock(length)
 	}
 	if caption := shownCaption(playback.Play.GetCaptions()); caption != nil {
 		item.Item.Res = append(item.Item.Res, didlRes{
@@ -141,10 +143,8 @@ func announcedLength(playback device.Playback) time.Duration {
 	return playback.Duration()
 }
 
+// clock is d as UPnP writes a time, H:MM:SS.
 func clock(d time.Duration) string {
-	if d <= 0 {
-		return ""
-	}
 	s := int(d.Round(time.Second).Seconds())
 	return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -52,7 +53,10 @@ func (s *session) name() string {
 	return cmp.Or(friendly, location, "DLNA device")
 }
 
-var _ device.Device = (*session)(nil)
+var (
+	_ device.Device = (*session)(nil)
+	_ device.Seeker = (*session)(nil)
+)
 
 const (
 	transportLockedAttempts = 5
@@ -142,8 +146,20 @@ func shownCaption(captions []*mediav1.DeviceCommand_Caption) *mediav1.DeviceComm
 }
 
 func (s *session) Pause(ctx context.Context) error {
-	if err := s.action(ctx, "Pause", &struct{ InstanceID string }{"0"}); err != nil {
+	err := s.action(ctx, "Pause", &struct{ InstanceID string }{"0"})
+	if upnpError(err, invalidAction, optionalActionNotImplemented) {
+		err = fmt.Errorf("%w: %w", device.ErrUnsupported, err)
+	}
+	if err != nil {
 		return fmt.Errorf("pausing playback: %w", err)
+	}
+	return nil
+}
+
+// Seek moves the renderer within the stream it plays, counted from that stream's own start.
+func (s *session) Seek(ctx context.Context, at time.Duration) error {
+	if err := s.action(ctx, "Seek", &struct{ InstanceID, Unit, Target string }{"0", "REL_TIME", clock(at.Truncate(time.Second))}); err != nil {
+		return fmt.Errorf("seeking playback: %w", err)
 	}
 	return nil
 }
@@ -176,13 +192,16 @@ func retryTransportLocked(ctx context.Context, do func() error) error {
 
 // AVTransport error codes.
 const (
-	transitionUnavailable = 701
-	transportLocked       = 705
+	invalidAction                = 401
+	optionalActionNotImplemented = 602
+	transitionUnavailable        = 701
+	transportLocked              = 705
 )
 
-func upnpError(err error, code int) bool {
+// upnpError is whether the device refused an action with one of codes.
+func upnpError(err error, codes ...int) bool {
 	fault, ok := errors.AsType[*soap.SOAPFaultError](err)
-	return ok && fault.Detail.UPnPError.Errorcode == code
+	return ok && slices.Contains(codes, fault.Detail.UPnPError.Errorcode)
 }
 
 // action performs a SOAP action namespaced to the service version the device published.
