@@ -189,6 +189,11 @@ func upnpError(err error, code int) bool {
 func (s *session) action(ctx context.Context, name string, request any) error {
 	ctx, cancel := context.WithTimeout(ctx, actionTimeout)
 	defer cancel()
+	return s.perform(ctx, name, request)
+}
+
+// perform sends one action for as long as ctx allows.
+func (s *session) perform(ctx context.Context, name string, request any) error {
 	err := s.transport.SOAPClient.PerformActionCtx(
 		ctx, s.transport.Service.ServiceType, name, request, nil)
 	// goupnp formats HTTP errors with %v, so preserve the context cause structurally.
