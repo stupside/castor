@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/container"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
@@ -42,11 +43,11 @@ func TestStreamFlushesThroughResponseWrappersAndStopsOnFlushFailure(t *testing.T
 			if err := s.respond(wrapped, sv); (err != nil) != fail {
 				t.Fatalf("flushing headers: %v", err)
 			}
-			complete := s.send(t.Context(), wrapped, httptest.NewRequest(http.MethodGet, "/", nil), sv, strings.NewReader("media"), 0)
+			complete := s.send(t.Context(), wrapped, httptest.NewRequest(http.MethodGet, "/", nil), sv, strings.NewReader("media"), health.Fetch{})
 			if complete == fail {
 				t.Fatalf("completed=%t despite flush failure=%t", complete, fail)
 			}
-			held, _ := s.Handed()
+			held := s.Transfer().Bytes
 			if fail && held != 0 {
 				t.Fatalf("credited %d bytes after a failed flush", held)
 			}
@@ -64,8 +65,8 @@ func TestHandedIsTheMostAnyOneClientTook(t *testing.T) {
 		srv := spooled(t, testOpening{}, payload(size))
 
 		head(t, srv)
-		if handed, last := srv.Handed(); handed != 0 || !last.IsZero() {
-			t.Fatalf("a HEAD probe was credited with %d bytes at %v", handed, last)
+		if x := srv.Transfer(); x.Bytes != 0 || !x.Last.IsZero() {
+			t.Fatalf("a HEAD probe was credited with %d bytes at %v", x.Bytes, x.Last)
 		}
 
 		// Read to EOF: the in-memory pipe has no socket buffer to absorb the chunked trailer.
@@ -76,8 +77,8 @@ func TestHandedIsTheMostAnyOneClientTook(t *testing.T) {
 		read(t, partial, 1)
 		_ = partial.Body.Close()
 		settled(t, srv)
-		if handed, last := srv.Handed(); handed != size || last.IsZero() {
-			t.Errorf("handed = %d at %v, want the %d bytes one client took", handed, last, size)
+		if x := srv.Transfer(); x.Bytes != size || x.Last.IsZero() {
+			t.Errorf("handed = %d at %v, want the %d bytes one client took", x.Bytes, x.Last, size)
 		}
 	})
 }
@@ -118,7 +119,7 @@ func TestARangeResumesFromTheByteAsked(t *testing.T) {
 					return
 				}
 				settled(t, srv)
-				if handed, _ := srv.Handed(); handed != total {
+				if handed := srv.Transfer().Bytes; handed != total {
 					t.Errorf("handed = %d, want the whole %d the resumed client holds", handed, total)
 				}
 			})

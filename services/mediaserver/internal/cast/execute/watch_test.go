@@ -70,9 +70,7 @@ type stoppedDevice struct {
 	last time.Time
 }
 
-func (stoppedDevice) Began() time.Duration { return 0 }
-
-func (s stoppedDevice) Handed() (int64, time.Time) { return 0, s.last }
+func (s stoppedDevice) Transfer() health.Transfer { return health.Transfer{Bytes: 0, Last: s.last} }
 
 // gateFixture is a buffered read over an empty spool.
 func gateFixture(t *testing.T) *buffered {
@@ -96,12 +94,10 @@ type heldAudience struct {
 	release chan struct{}
 }
 
-func (heldAudience) Began() time.Duration { return 0 }
-
-func (a heldAudience) Handed() (int64, time.Time) {
+func (a heldAudience) Transfer() health.Transfer {
 	close(a.entered)
 	<-a.release
-	return 0, time.Now()
+	return health.Transfer{Bytes: 0, Last: time.Now()}
 }
 
 func TestPlaybackJoinsTheHealthWorkerBeforeReturning(t *testing.T) {
@@ -163,9 +159,9 @@ func (*blockedPlaybackControl) Resume(context.Context) error { return nil }
 
 type fetchingAudience struct{}
 
-func (fetchingAudience) Began() time.Duration { return 0 }
-
-func (fetchingAudience) Handed() (int64, time.Time) { return 1, time.Now() }
+func (fetchingAudience) Transfer() health.Transfer {
+	return health.Transfer{Bytes: 1, Last: time.Now()}
+}
 
 // blockedPauseDevice is a device whose pause takes until released to be undone.
 type blockedPauseDevice struct {
@@ -308,7 +304,7 @@ func TestADeviceThatEndsHavingTakenEverythingTheUnfinishedReadMadeIsStarved(t *t
 	// Receiving the socket's bytes can precede the server recording its completed write.
 	streamed := srv.Audience()
 	deadline := time.Now().Add(time.Second)
-	for handed, _ := streamed.Handed(); handed < madeBytes; handed, _ = streamed.Handed() {
+	for handed := streamed.Transfer().Bytes; handed < madeBytes; handed = streamed.Transfer().Bytes {
 		if time.Now().After(deadline) {
 			t.Fatalf("server recorded %d handed bytes, want %d", handed, madeBytes)
 		}
@@ -338,6 +334,6 @@ type progressProducer struct {
 
 func (p progressProducer) Progress() media.Progress { return p.progress() }
 
-// Expose only the output contract, without progressive's concrete Handed method.
+// Expose only the output contract, without the concrete stream.
 // Starvation detection must use Audience, as any protocol adapter can provide it.
 type audienceOutput struct{ output.Output }

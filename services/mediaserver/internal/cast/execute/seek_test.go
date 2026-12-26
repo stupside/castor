@@ -205,7 +205,7 @@ func TestASeekPastWhereTheSourcesClockStartsOverIsServedFromThere(t *testing.T) 
 	if err := p.local().rate.(*adjustable).Seek(ctx, 40*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	began := p.local().sink.Audience().Began()
+	began := p.local().sink.Audience().Transfer().Fetch.Began
 	if began.Round(time.Second) != 36*time.Second {
 		t.Errorf("a seek to 40s was served from %v, want the segment holding it, at 36s", began)
 	}
@@ -248,7 +248,7 @@ func TestASeekTheDeviceGaveUpOnChangesNothing(t *testing.T) {
 	if err := p.local().rate.(*adjustable).Seek(ctx, 30*time.Second); err == nil {
 		t.Fatal("a seek the device gave up on was made")
 	}
-	if began := p.local().sink.Audience().Began(); began != 0 {
+	if began := p.local().sink.Audience().Transfer().Fetch.Began; began != 0 {
 		t.Errorf("the stream began again at %v for a seek the device gave up on", began)
 	}
 }

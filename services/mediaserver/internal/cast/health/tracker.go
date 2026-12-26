@@ -18,6 +18,8 @@ type tracker struct {
 
 	// pauseRefused is a device that would not be held, and is not asked again.
 	pauseRefused bool
+	// A fresh read needs a few seconds to build its playback cushion.
+	holdAfter time.Time
 
 	reported time.Time
 }
@@ -27,7 +29,7 @@ func newTracker(m Monitor) tracker {
 	player := t.player()
 	t.start = time.Now()
 	t.production = newProductionMeter(t.start)
-	t.uptake = newUptakeMeter(t.start, 0)
+	t.uptake = newUptakeMeter(t.start)
 	t.viewing = newViewingMeter(player, t.start)
 	if m.Audience == nil {
 		// With no audience to say when it began, the device is taken to play from the start.
@@ -61,22 +63,23 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 	if l := t.m.Lead; l != nil {
 		h.burnIn = burnIn{subtitles: true, lead: l.LatestEnd(), leadDone: l.Done()}
 	}
-	from := t.uptake.began
+	from := t.uptake.fetch.Began
 	h.uptake = t.uptake.read(t.m, now)
 	if h.restarted {
 		// What was measured before says nothing of the device now.
-		slog.InfoContext(ctx, "the device asked for the stream from elsewhere", "gate", t.m.Subject, "from", from, "to", t.uptake.began)
+		slog.InfoContext(ctx, "the device asked for the stream from elsewhere", "gate", t.m.Subject, "from", from, "to", t.uptake.fetch.Began)
 		t.production.restart(now)
+		t.holdAfter = now.Add(lowWater)
 		t.viewing = newViewingMeter(player, now)
 	}
 	h.asking = t.asked.asking(now)
 	h.switchable, h.climbAfter = t.m.Switchable, t.m.Climb
 	// Only a device plays, and not before it first fetches: the watch starts as Play returns, which understates the media on hand.
 	if t.m.Phase == Playing {
-		h.viewing = t.viewing.read(player, now, t.uptake.began, h.handed > 0)
+		h.viewing = t.viewing.read(player, now, t.uptake.fetch.Began, h.handed > 0)
 		h.holding = t.viewing.holding(player, now)
 	}
-	h.holdable = t.m.Holdable && !t.pauseRefused
+	h.holdable = t.m.Holdable && !t.pauseRefused && !now.Before(t.holdAfter)
 	return h, nil
 }
 

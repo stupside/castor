@@ -118,8 +118,7 @@ func (a *adjustable) Withheld() bool {
 }
 
 func (a *adjustable) handed() int64 {
-	n, _ := a.audience.Handed()
-	return n
+	return a.audience.Transfer().Bytes
 }
 
 // Switch cuts the delivery over to the plan for ceiling at the next keyframe it is not past; a newer ask replaces a cut still waiting for the device.

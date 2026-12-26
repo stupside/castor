@@ -3,11 +3,22 @@ package progressive
 import (
 	"context"
 	"io"
+	"net/http"
 )
 
-// tailAt reads the current run from offset, across into its successor.
-func (s *Stream) tailAt(ctx context.Context, offset int64) (*joinedTail, error) {
+// tailFor reads the current run from where it begins for a whole response, else from the byte sv starts at.
+func (s *Stream) tailFor(ctx context.Context, sv served) (*joinedTail, error) {
 	r := s.run.Load()
+	if sv.code != http.StatusOK || r.from == 0 {
+		return s.tailAt(ctx, r, sv.start)
+	}
+	t, err := s.tailAt(ctx, r, r.from)
+	t.prefix = r.tables
+	return t, err
+}
+
+// tailAt reads r from offset, across into its successor.
+func (s *Stream) tailAt(ctx context.Context, r *run, offset int64) (*joinedTail, error) {
 	t := &joinedTail{s: s, run: r, ctx: ctx, pos: offset}
 	if r.next != nil && offset >= r.next.at {
 		t.switched = true
@@ -28,17 +39,24 @@ type joinedTail struct {
 	cur      io.ReadCloser
 	pos      int64
 	switched bool
+	// prefix is given before the byte at pos, and not counted in it.
+	prefix []byte
 }
 
 func (t *joinedTail) current() (*run, bool) {
 	r := t.s.run.Load()
-	return r, r.gen == t.run.gen
+	return r, r.fetch == t.run.fetch
 }
 
 func (t *joinedTail) Read(p []byte) (int, error) {
 	r, ok := t.current()
 	if !ok {
 		return 0, errRestarted
+	}
+	if len(t.prefix) > 0 {
+		n := copy(p, t.prefix)
+		t.prefix = t.prefix[n:]
+		return n, nil
 	}
 	if next := r.next; next != nil && !t.switched {
 		if t.pos >= next.at {

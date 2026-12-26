@@ -39,9 +39,7 @@ func (u uptake) Intake() media.Bitrate {
 // uptakeMeter keeps what the device took of its current fetch, and what that held.
 type uptakeMeter struct {
 	start time.Time
-	// began is where in the program the current fetch began.
-	began  time.Duration
-	handed int64
+	fetch Fetch
 
 	// intake is the bytes taken over intakeSpan and its later half; the lower outlasts the burst that fills a device's buffer.
 	intake, laterIntake media.Trail
@@ -51,33 +49,36 @@ type uptakeMeter struct {
 	curve []made
 }
 
-func newUptakeMeter(start time.Time, began time.Duration) uptakeMeter {
-	return uptakeMeter{start: start, began: began, intake: media.Trail{Span: intakeSpan}, laterIntake: media.Trail{Span: intakeSpan / 2}}
+func newUptakeMeter(start time.Time) uptakeMeter {
+	return uptakeMeter{start: start, intake: media.Trail{Span: intakeSpan}, laterIntake: media.Trail{Span: intakeSpan / 2}}
+}
+
+// A replay changes the receiver's pace but bytes still map to the same media.
+func (t *uptakeMeter) restart(f Fetch) {
+	t.skipHold()
+	if f.Buffer != t.fetch.Buffer {
+		t.weights, t.curve = nil, nil
+	}
+	t.fetch = f
 }
 
 func (t *uptakeMeter) read(m Monitor, now time.Time) uptake {
 	var u uptake
 	if m.Audience != nil {
-		handed, last := m.Audience.Handed()
-		// A device that asked for the stream again was handed it afresh, even from where it was.
-		if began := m.Audience.Began(); began != t.began || handed < t.handed {
-			*t = newUptakeMeter(t.start, began)
+		x := m.Audience.Transfer()
+		if x.Fetch != t.fetch {
+			t.restart(x.Fetch)
 			u.restarted = true
 		}
-		t.handed, u.handed = handed, handed
-		if handed > 0 {
-			u.intake, u.intakeKnown = t.intakeRate(now, handed)
+		u.handed = x.Bytes
+		if x.Bytes > 0 {
+			u.intake, u.intakeKnown = t.intakeRate(now, x.Bytes)
 		}
-		// A device that fetched nothing yet is measured from the watch's start, not from the epoch.
-		u.sinceFetch = now.Sub(cmp.Or(last, t.start))
+		u.sinceFetch = now.Sub(cmp.Or(x.Last, t.start))
 	}
 	if m.Served != nil {
 		u.weight = t.weigh(now, m.Served.Progress())
-		u.took = t.mediaAt(u.handed)
-		// Samples behind what the device passed are of no further use.
-		for len(t.curve) > 1 && t.curve[1].bytes <= u.handed {
-			t.curve = t.curve[1:]
-		}
+		u.took = max(t.fetch.Began, t.mediaAt(u.handed))
 	}
 	return u
 }
@@ -106,7 +107,8 @@ type made struct {
 
 // weigh records what the delivery has made and reports the bytes a second of it weighs over the last intakeSpan.
 func (t *uptakeMeter) weigh(now time.Time, progress media.Progress) float64 {
-	if progress.Bytes <= 0 || progress.Position <= t.began {
+	origin := t.fetch.Buffer.Began
+	if progress.Bytes <= 0 || progress.Position <= origin {
 		return 0
 	}
 	sample := made{at: now, bytes: progress.Bytes, position: progress.Position}
@@ -122,13 +124,13 @@ func (t *uptakeMeter) weigh(now time.Time, progress media.Progress) float64 {
 		return float64(sample.bytes-oldest.bytes) / span.Seconds()
 	}
 	// A seek resets the byte count, but positions stay on the cast's clock.
-	return float64(sample.bytes) / (sample.position - t.began).Seconds()
+	return float64(sample.bytes) / (sample.position - origin).Seconds()
 }
 
 // mediaAt is the media a delivery had made by the time it had made bytes, as far as it has been seen to.
 func (t *uptakeMeter) mediaAt(bytes int64) time.Duration {
 	if bytes <= 0 || len(t.curve) == 0 {
-		return t.began
+		return t.fetch.Began
 	}
 	i, found := slices.BinarySearchFunc(t.curve, bytes, func(m made, b int64) int { return cmp.Compare(m.bytes, b) })
 	if found {
@@ -137,10 +139,10 @@ func (t *uptakeMeter) mediaAt(bytes int64) time.Duration {
 	if i == len(t.curve) {
 		return t.curve[i-1].position
 	}
-	if i == 0 {
-		return t.began
+	lo, hi := made{position: t.fetch.Buffer.Began}, t.curve[i]
+	if i > 0 {
+		lo = t.curve[i-1]
 	}
-	lo, hi := t.curve[i-1], t.curve[i]
 	share := float64(bytes-lo.bytes) / float64(hi.bytes-lo.bytes)
 	return lo.position + time.Duration(share*float64(hi.position-lo.position))
 }

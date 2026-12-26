@@ -98,6 +98,7 @@ func (opts encodePlan) opening(f feed) output.Opening {
 		Sidecars:      opts.sidecars,
 		Format:        opts.Format,
 		Headers:       format.ServedHeaders,
+		TimeSeek:      format.TimeSeek,
 		IdleGrace:     idleGrace,
 		WriteDeadline: writeDeadline,
 	}
@@ -276,7 +277,7 @@ func starved(f feed, d delivery) (made media.Progress, sent int64, ok bool) {
 	if d.rate != nil && d.rate.Withheld() {
 		return made, 0, false
 	}
-	sent, _ = audience.Handed()
+	sent = audience.Transfer().Bytes
 	made = d.output.Progress()
 	return made, sent, made.Bytes > 0 && sent >= made.Bytes
 }

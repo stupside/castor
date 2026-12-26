@@ -44,6 +44,7 @@ func negotiateCaps(
 	}
 	if samsungRenderer(loc) {
 		addSamsungCaptions(caps)
+		addSamsungFeatures(caps, sinks)
 	}
 	return caps, sinks, nil
 }
@@ -74,6 +75,25 @@ func addSamsungCaptions(caps *mediav1.Capabilities) {
 			format.Captions = append(format.Captions, srt)
 		}
 	}
+}
+
+// addSamsungFeatures states each stream's features in the response, without which a Samsung refuses to pause it.
+func addSamsungFeatures(caps *mediav1.Capabilities, sinks map[mediav1.Container]sinkEntry) {
+	for _, format := range caps.Formats {
+		p := format.GetProgressive()
+		switch p.GetContainer() {
+		case mediav1.ProgressiveSupport_CONTAINER_MPEGTS:
+			entry := sinks[mediav1.Container_CONTAINER_MPEGTS]
+			p.ServedHeaders = contentFeatures(entry, false)
+			p.TimeSeek = &mediav1.ProgressiveSupport_TimeSeek{Headers: contentFeatures(entry, true)}
+		case mediav1.ProgressiveSupport_CONTAINER_MP4:
+			p.ServedHeaders = contentFeatures(sinks[mediav1.Container_CONTAINER_MP4], false)
+		}
+	}
+}
+
+func contentFeatures(entry sinkEntry, timeSeek bool) map[string]string {
+	return map[string]string{"contentFeatures.dlna.org": streamFeatures(entry, timeSeek)}
 }
 
 // containers names each container the device accepts progressively, in preference order.

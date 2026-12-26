@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"buf.build/go/protovalidate"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/services/apiserver/internal/device"
@@ -169,6 +171,53 @@ func TestAStreamServedFromAnyTimeIsAnnouncedSeekableOverItsRuntime(t *testing.T)
 	for _, want := range []string{`DLNA.ORG_OP=10`, `duration="1:42:00"`} {
 		if !strings.Contains(metadata, want) {
 			t.Errorf("metadata = %s, want %s", metadata, want)
+		}
+	}
+}
+
+func TestAStreamForASamsungIsServedWithTheFeaturesItsMetadataStates(t *testing.T) {
+	const sink = "http-get:*:video/mp2t:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO;DLNA.ORG_OP=01,http-get:*:video/mp4:*"
+	const header = "contentFeatures.dlna.org"
+	caps, _ := parseSinkProtocolInfo(sink)
+	streamed(caps)
+	for _, f := range caps.GetFormats() {
+		if p := f.GetProgressive(); p.GetTimeSeek() != nil || p.GetServedHeaders()[header] != "" {
+			t.Errorf("%v is served with %v to a renderer that is no Samsung", p.GetContainer(), p)
+		}
+	}
+
+	caps, sinks := parseSinkProtocolInfo(sink)
+	addSamsungFeatures(caps, sinks)
+	streamed(caps)
+	if err := protovalidate.Validate(caps); err != nil {
+		t.Fatal(err)
+	}
+	served := map[mediav1.ProgressiveSupport_Container]*mediav1.ProgressiveSupport{}
+	for _, f := range caps.GetFormats() {
+		served[f.GetProgressive().GetContainer()] = f.GetProgressive()
+	}
+	ts, mp4 := served[mediav1.ProgressiveSupport_CONTAINER_MPEGTS], served[mediav1.ProgressiveSupport_CONTAINER_MP4]
+	if ts.GetServedHeaders()["transferMode.dlna.org"] != "Streaming" {
+		t.Errorf("the features replaced the streaming headers: %v", ts.GetServedHeaders())
+	}
+	const playedTS, playedMP4 = mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS, mediav1.DeviceCommand_Play_Progressive_CONTAINER_MP4
+	for name, tt := range map[string]struct {
+		container mediav1.Container
+		play      *mediav1.DeviceCommand_Play
+		features  string
+		op        string
+	}{
+		"sought in time":             {mediav1.Container_CONTAINER_MPEGTS, devicetest.Served(playedTS, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_TIME), ts.GetTimeSeek().GetHeaders()[header], "DLNA.ORG_OP=10"},
+		"served from its start only": {mediav1.Container_CONTAINER_MPEGTS, devicetest.Served(playedTS, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_START), ts.GetServedHeaders()[header], "DLNA.ORG_OP=00"},
+		"live":                       {mediav1.Container_CONTAINER_MPEGTS, devicetest.Live(devicetest.Served(playedTS, 0, 0)), ts.GetServedHeaders()[header], "DLNA.ORG_OP=00"},
+		"MP4":                        {mediav1.Container_CONTAINER_MP4, devicetest.Served(playedMP4, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_START), mp4.GetServedHeaders()[header], "DLNA.ORG_OP=00"},
+	} {
+		metadata, err := buildDIDLMetadata(sinks[tt.container], device.Playback{URL: &url.URL{Scheme: "http", Host: "192.0.2.1"}, Play: tt.play}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(tt.features, tt.op) || !strings.Contains(metadata, ":"+tt.features+`"`) {
+			t.Errorf("%s: served with %q, want %s and what its metadata states: %s", name, tt.features, tt.op, metadata)
 		}
 	}
 }

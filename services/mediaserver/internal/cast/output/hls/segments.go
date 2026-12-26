@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
@@ -15,13 +14,13 @@ import (
 // Segments is a serving view over HLS artifacts. It starts no work and owns no
 // publication or producer; its root is closed after the attempt joins its users.
 type Segments struct {
-	o      output.Opening
-	store  *segmentStore
-	served atomic.Int64
-	// fragmentBytes is what the device fetched of the fragments, and lastFragmentAt when it last fetched one, in unix nanoseconds.
-	fragmentBytes, lastFragmentAt atomic.Int64
-	mu                            sync.Mutex
-	lastRequest                   time.Time
+	o     output.Opening
+	store *segmentStore
+
+	mu          sync.Mutex
+	served      int
+	transfer    health.Transfer
+	lastRequest time.Time
 }
 
 func newSegments(o output.Opening, dir string, captions *output.Captions) (*Segments, error) {
@@ -59,7 +58,11 @@ func (s *Segments) Path() string {
 	return s.o.Format.Tuning.Output
 }
 
-func (s *Segments) Served() int { return int(s.served.Load()) }
+func (s *Segments) Served() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.served
+}
 
 func (s *Segments) Artifact() output.Artifact {
 	artifact := output.Artifact{Path: s.store.playlist, Subject: "the HLS playlist", Landed: s.store.landed}
@@ -84,21 +87,19 @@ func (s *Segments) Close() error { return s.store.Close() }
 // Audience is what the device fetched of the fragments.
 func (s *Segments) Audience() health.Audience { return s }
 
-// Handed is the bytes of fragments the device fetched and when it last fetched one.
-func (s *Segments) Handed() (int64, time.Time) {
-	last := s.lastFragmentAt.Load()
-	if last == 0 {
-		return 0, time.Time{}
-	}
-	return s.fragmentBytes.Load(), time.Unix(0, last)
+// Transfer tracks media fragments across the whole HLS session.
+func (s *Segments) Transfer() health.Transfer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.transfer
 }
 
-// Began is the start of the stream: a player that moves inside the window is not told from one that plays on.
-func (*Segments) Began() time.Duration { return 0 }
-
 func (s *Segments) countFragment(bytes int64) {
-	s.fragmentBytes.Add(bytes)
-	s.lastFragmentAt.Store(time.Now().UnixNano())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.served++
+	s.transfer.Bytes += bytes
+	s.transfer.Last = time.Now()
 }
 
 func (s *Segments) Settled(made media.Progress) error {

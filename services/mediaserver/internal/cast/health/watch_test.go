@@ -176,9 +176,7 @@ func (d *heldDevice) Playback() Playback {
 	return Playback{Stopped: d.held, Castor: d.held}
 }
 
-func (*heldDevice) Began() time.Duration { return 0 }
-
-func (d *heldDevice) Handed() (int64, time.Time) { return 1 << 20, time.Now() }
+func (d *heldDevice) Transfer() Transfer { return Transfer{Bytes: 1 << 20, Last: time.Now()} }
 
 func (d *heldDevice) Pause(context.Context) error {
 	d.mu.Lock()
@@ -206,14 +204,15 @@ func (d *heldDevice) Resume(context.Context) error {
 type askingDevice struct {
 	*heldDevice
 	seekAt time.Time
-	to     time.Duration
+	fetch  Fetch
 }
 
-func (d *askingDevice) Began() time.Duration {
-	if time.Now().Before(d.seekAt) {
-		return 0
+func (d *askingDevice) Transfer() Transfer {
+	x := d.heldDevice.Transfer()
+	if !time.Now().Before(d.seekAt) {
+		x.Fetch = d.fetch
 	}
-	return d.to
+	return x
 }
 
 // The reading that finds the device asked for the stream from elsewhere sees a read that has made nothing yet, which is no reason to hold the device.
@@ -221,7 +220,7 @@ func TestADeviceThatSoughtIsNotHeldOnTheReadingThatFindsItsNewReadEmpty(t *testi
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		to := 29 * time.Minute
-		seek := &askingDevice{heldDevice: &heldDevice{}, seekAt: start.Add(30*time.Second + 50*time.Millisecond), to: to}
+		seek := &askingDevice{heldDevice: &heldDevice{}, seekAt: start.Add(30*time.Second + 50*time.Millisecond), fetch: Fetch{}.Restart(to)}
 		// The new read has made a second when the watch first sees it, and the rest of the minute 100ms later.
 		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
 			switch since := d - 30*time.Second - 50*time.Millisecond; {
@@ -447,10 +446,8 @@ type takingDevice struct {
 	rate  float64
 }
 
-func (*takingDevice) Began() time.Duration { return 0 }
-
-func (d *takingDevice) Handed() (int64, time.Time) {
-	return int64(time.Since(d.start).Seconds() * d.rate), time.Now()
+func (d *takingDevice) Transfer() Transfer {
+	return Transfer{Bytes: int64(time.Since(d.start).Seconds() * d.rate), Last: time.Now()}
 }
 
 // burstingDevice fills its buffer in a burst, then takes what its link carries.
@@ -459,21 +456,19 @@ type burstingDevice struct {
 	burst, rate float64
 }
 
-func (*burstingDevice) Began() time.Duration { return 0 }
-
-func (d *burstingDevice) Handed() (int64, time.Time) {
+func (d *burstingDevice) Transfer() Transfer {
 	t := time.Since(d.start).Seconds()
 	const burstFor = 5.0
 	if t <= burstFor {
-		return int64(t * d.burst), time.Now()
+		return Transfer{Bytes: int64(t * d.burst), Last: time.Now()}
 	}
-	return int64(burstFor*d.burst + (t-burstFor)*d.rate), time.Now()
+	return Transfer{Bytes: int64(burstFor*d.burst + (t-burstFor)*d.rate), Last: time.Now()}
 }
 
 // weighing is a delivery whose media weighs a rate that a switch changes, made a lead ahead of what its device took, as a paced delivery is.
 type weighing struct {
 	pacedProducer
-	dev     interface{ Handed() (int64, time.Time) }
+	dev     Audience
 	mu      sync.Mutex
 	perSec  float64
 	atBytes int64
@@ -483,20 +478,20 @@ type weighing struct {
 
 const deliveryLead = 10 * time.Second
 
-func newWeighing(start time.Time, dev interface{ Handed() (int64, time.Time) }, bytesPerSecond float64) *weighing {
+func newWeighing(start time.Time, dev Audience, bytesPerSecond float64) *weighing {
 	return &weighing{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + 90*time.Second }, dev: dev, perSec: bytesPerSecond}
 }
 
 // took is the media the device has taken, at the rates it was made at.
 func (w *weighing) took() time.Duration {
-	handed, _ := w.dev.Handed()
+	handed := w.dev.Transfer().Bytes
 	return w.atMedia + time.Duration(float64(handed-w.atBytes)/w.perSec*float64(time.Second))
 }
 
 func (w *weighing) Progress() media.Progress {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	handed, _ := w.dev.Handed()
+	handed := w.dev.Transfer().Bytes
 	w.high = max(w.high, handed+int64(deliveryLead.Seconds()*w.perSec))
 	return media.Progress{Position: w.took() + deliveryLead, Bytes: w.high, Speed: 1}
 }
@@ -505,7 +500,7 @@ func (w *weighing) Progress() media.Progress {
 func (w *weighing) switchTo(bytesPerSecond float64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	handed, _ := w.dev.Handed()
+	handed := w.dev.Transfer().Bytes
 	w.atMedia, w.atBytes, w.perSec = w.took(), handed, bytesPerSecond
 }
 
@@ -543,7 +538,8 @@ const weight = 800_000
 func TestWeightAfterSeekCountsOnlyTheMediaServed(t *testing.T) {
 	const began = 20 * time.Minute
 	now := time.Now()
-	meter := newUptakeMeter(now, began)
+	meter := newUptakeMeter(now)
+	meter.restart(Fetch{}.Restart(began))
 	// The encoder finished the last minute before the device started taking it.
 	made := media.Progress{Position: began + time.Minute, Bytes: 60 * weight}
 	for _, at := range []time.Time{now, now.Add(intakeSpan), now.Add(2 * intakeSpan)} {
@@ -727,33 +723,27 @@ func TestAHeavierRateTheLinkCannotCarryIsGivenBackAtOnce(t *testing.T) {
 // seekingDevice takes bytes at a fixed rate of a fetch that began at began, which a seek moves.
 type seekingDevice struct {
 	mu    sync.Mutex
-	began time.Duration
+	fetch Fetch
 	since time.Time
 	rate  float64
 }
 
-func (d *seekingDevice) Began() time.Duration {
+func (d *seekingDevice) Transfer() Transfer {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.began
-}
-
-func (d *seekingDevice) Handed() (int64, time.Time) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return int64(time.Since(d.since).Seconds() * d.rate), time.Now()
+	return Transfer{Bytes: int64(time.Since(d.since).Seconds() * d.rate), Last: time.Now(), Fetch: d.fetch}
 }
 
 func (d *seekingDevice) Playback() Playback {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return Playback{At: d.began + time.Since(d.since), Asked: time.Now()}
+	return Playback{At: d.fetch.Began + time.Since(d.since), Asked: time.Now()}
 }
 
 func (d *seekingDevice) seek(to time.Duration) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.began, d.since = to, time.Now()
+	d.fetch, d.since = d.fetch.Restart(to), time.Now()
 }
 
 // A device that asks for the stream from elsewhere is measured from there: what it took and played before says nothing of it now.
@@ -807,12 +797,10 @@ type pausingDevice struct {
 	handed int64
 }
 
-func (d *pausingDevice) Began() time.Duration { return 0 }
-
-func (d *pausingDevice) Handed() (int64, time.Time) {
+func (d *pausingDevice) Transfer() Transfer {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.handed, time.Now()
+	return Transfer{Bytes: d.handed, Last: time.Now()}
 }
 
 func (d *pausingDevice) Playback() Playback {
@@ -975,8 +963,8 @@ type aheadDevice struct {
 	rate float64
 }
 
-func (d *aheadDevice) Handed() (int64, time.Time) {
-	return int64((d.Playback().At + 10*time.Second).Seconds() * d.rate), time.Now()
+func (d *aheadDevice) Transfer() Transfer {
+	return Transfer{Bytes: int64((d.Playback().At + 10*time.Second).Seconds() * d.rate), Last: time.Now()}
 }
 
 // A heavier rate is tried on a device that plays, so the time its viewer holds it proves nothing either way.
@@ -1017,3 +1005,95 @@ func TestATrialNeitherHoldsNorFailsWhileTheViewerHoldsTheDevice(t *testing.T) {
 		}
 	})
 }
+
+// A viewer who presses Play has a Samsung ask for the stream again: its new read takes seconds to get ahead, which is no reason to hold what they just resumed.
+func TestADeviceThatSoughtIsHeldOnlyOnceItsNewReadHadTimeToGetAhead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pace  float64
+		holds bool
+	}{
+		"a read that gets ahead in three seconds":  {pace: 3},
+		"a read that never gets ahead of playback": {pace: 1, holds: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				const sought = 30 * time.Second
+				to := 29 * time.Minute
+				seek := &askingDevice{heldDevice: &heldDevice{}, seekAt: start.Add(sought), fetch: Fetch{}.Restart(to)}
+				producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
+					if d < sought {
+						return d + readCushion
+					}
+					return to + time.Second + time.Duration(tc.pace*float64(d-sought))
+				}}
+				ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+				defer cancel()
+				go func() {
+					<-ctx.Done()
+					close(producer.done)
+				}()
+				_ = watchFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: seek, Holdable: true}, seek.heldDevice)
+				seek.mu.Lock()
+				defer seek.mu.Unlock()
+				if held := len(seek.holds) > 0; held != tc.holds {
+					t.Errorf("held %t, want %t", held, tc.holds)
+				}
+			})
+		})
+	}
+}
+
+type replayAudience struct{ snapshot Transfer }
+
+func (r *replayAudience) Transfer() Transfer { return r.snapshot }
+
+func TestReplayKeepsMeasurementsOnlyForTheSameBuffer(t *testing.T) {
+	now := time.Now()
+	meter := newUptakeMeter(now)
+	for i := 1; i <= 60; i++ {
+		meter.weigh(now.Add(time.Duration(i)*time.Second), media.Progress{Bytes: int64(i) * weight, Position: time.Duration(i) * time.Second})
+	}
+	audience := &replayAudience{}
+	audience.snapshot.Fetch = audience.snapshot.Fetch.Replay(40 * time.Second)
+	m := Monitor{Audience: audience}
+	if !meter.read(m, now.Add(time.Minute)).restarted || meter.mediaAt(45*weight) != 45*time.Second {
+		t.Fatal("lost the position of bytes in the original buffer")
+	}
+	audience.snapshot.Fetch = audience.snapshot.Fetch.Restart(40 * time.Second)
+	if !meter.read(m, now.Add(2*time.Minute)).restarted || len(meter.curve) != 0 || len(meter.weights) != 0 {
+		t.Fatal("kept measurements from a replaced buffer")
+	}
+}
+
+// A replay goes back behind what the device took, and a watch begun after the read ended saw only its last byte.
+func TestWhatADeviceTookIsKnownAnywhereInTheBuffer(t *testing.T) {
+	const minute = 60
+	for name, seen := range map[string][]int{
+		"the watch saw the buffer made": {1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
+		"the watch saw it only full":    {10},
+	} {
+		now := time.Now()
+		meter := newUptakeMeter(now)
+		audience := &replayAudience{}
+		served := &servedSoFar{}
+		m := Monitor{Audience: audience, Served: served}
+		for i, minutes := range seen {
+			served.progress = media.Progress{Bytes: int64(minutes) * minute * weight, Position: time.Duration(minutes) * time.Minute}
+			audience.snapshot.Bytes = served.progress.Bytes
+			meter.read(m, now.Add(time.Duration(i)*time.Second))
+		}
+		audience.snapshot.Fetch = audience.snapshot.Fetch.Replay(5 * time.Minute)
+		audience.snapshot.Bytes = 5*minute*weight + 30*weight
+		if took := meter.read(m, now.Add(time.Minute)).took; took != 5*time.Minute+30*time.Second {
+			t.Errorf("%s: a device served 30s from 5m on took up to %v, want 5m30s", name, took)
+		}
+	}
+}
+
+type servedSoFar struct {
+	Telemetry
+	progress media.Progress
+}
+
+func (s *servedSoFar) Progress() media.Progress { return s.progress }

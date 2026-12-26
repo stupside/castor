@@ -80,8 +80,39 @@ type Lead interface {
 
 // Audience is what the device took, to tell a pause from a device gone.
 type Audience interface {
-	// Handed is the bytes taken and when the last one moved.
-	Handed() (bytes int64, last time.Time)
-	// Began is where in the program the device's current fetch began; a seek moves it.
-	Began() time.Duration
+	Transfer() Transfer
+}
+
+// Transfer is what the device took of its current fetch, all of one observation.
+type Transfer struct {
+	Bytes int64
+	// Last is when the last byte moved.
+	Last  time.Time
+	Fetch Fetch
+}
+
+// Fetch is one time the device asked for the stream. The zero value is the stream from its start.
+type Fetch struct {
+	// Began is where in the program the fetch begins; a seek moves it.
+	Began time.Duration
+	// Buffer is what its bytes are counted in.
+	Buffer Buffer
+	serial int
+}
+
+// Buffer is one making of the stream.
+type Buffer struct {
+	Began  time.Duration
+	serial int
+}
+
+// Restart is the fetch after f, of a stream made again from at.
+func (f Fetch) Restart(at time.Duration) Fetch {
+	serial := f.serial + 1
+	return Fetch{Began: at, Buffer: Buffer{Began: at, serial: serial}, serial: serial}
+}
+
+// Replay is the fetch after f, from at in the same buffer.
+func (f Fetch) Replay(at time.Duration) Fetch {
+	return Fetch{Began: at, Buffer: f.Buffer, serial: f.serial + 1}
 }

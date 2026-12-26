@@ -45,8 +45,10 @@ type Stream struct {
 type run struct {
 	spool *storage.Spool
 	next  *successor
-	began time.Duration
-	gen   int
+	fetch health.Fetch
+	// from is the byte of spool the run begins at, which a reader needs tables before.
+	from   int64
+	tables []byte
 }
 
 // successor is the buffer the stream carries on with from byte at.
@@ -61,7 +63,8 @@ var errRestarted = errors.New("the stream began again from another position")
 // Continue serves next after byte at, false where a client was written too close to at.
 func (s *Stream) Continue(at int64, next *storage.Spool) bool {
 	r := s.run.Load()
-	if handed, _ := s.audience.handed(); r.next != nil || at < handed+cutMargin {
+	// A replay can start past the last byte sent.
+	if r.next != nil || at < max(s.Transfer().Bytes, r.from)+cutMargin {
 		return false
 	}
 	carried := *r
@@ -70,17 +73,50 @@ func (s *Stream) Continue(at int64, next *storage.Spool) bool {
 }
 
 // SeekWith lets a device ask for the stream from a position within runtime.
-func (s *Stream) SeekWith(runtime time.Duration, seek output.Seeker) {
+func (s *Stream) SeekWith(runtime time.Duration, seek output.Seeker) bool {
 	s.runtime, s.seek = runtime, seek
+	return s.o.TimeSeek != nil
 }
 
 // Began is where in the program the current run begins.
-func (s *Stream) Began() time.Duration { return s.run.Load().began }
+func (s *Stream) Began() time.Duration { return s.run.Load().fetch.Began }
 
 // Restart serves sp, made from began, to every request from now on.
 func (s *Stream) Restart(began time.Duration, sp *storage.Spool) {
-	// The audience moves first, so a client of the run it leaves credits nothing of the next.
-	s.run.Store(&run{spool: sp, began: began, gen: s.audience.restart()})
+	s.serve(run{spool: sp, fetch: s.run.Load().fetch.Restart(began)})
+}
+
+// serve moves the audience and the run together, so a client of the run left credits nothing of the next.
+func (s *Stream) serve(next run) {
+	s.audience.mu.Lock()
+	defer s.audience.mu.Unlock()
+	s.audience.transfer = health.Transfer{Fetch: next.fetch, Last: time.Now()}
+	s.audience.completed = false
+	s.run.Store(&next)
+}
+
+// Reopen serves the current run once more, to a device that asked for where it begins.
+func (s *Stream) Reopen(at time.Duration) bool {
+	r := s.run.Load()
+	if r.fetch.Began != at || r.next != nil || r.spool.Live() {
+		return false
+	}
+	next := *r
+	next.fetch = r.fetch.Replay(at)
+	s.serve(next)
+	return true
+}
+
+// Replay starts a new fetch at a buffered keyframe, prefixed with its MPEG-TS tables.
+func (s *Stream) Replay(began time.Duration, sp *storage.Spool, offset int64, tables []byte) bool {
+	r := s.run.Load()
+	if r.spool != sp || r.next != nil || sp.Live() {
+		return false
+	}
+	next := *r
+	next.fetch, next.from, next.tables = r.fetch.Replay(began), offset, tables
+	s.serve(next)
+	return true
 }
 
 // cutMargin is how far past what any client was written a cut must lie, so no client is mid-write across it.
@@ -135,11 +171,6 @@ func (s *Stream) Handler() http.Handler {
 	return mux
 }
 
-// Handed returns most bytes to any one client and when byte last moved; safe over-count.
-func (s *Stream) Handed() (int64, time.Time) {
-	return s.audience.handed()
-}
-
 func (s *Stream) Artifact() output.Artifact {
 	return output.Artifact{
 		Path:    s.spool.ProbePath(),
@@ -177,8 +208,7 @@ func (s *Stream) Settled(made media.Progress) error {
 	if err := s.Err(); err != nil {
 		return err
 	}
-	handed, _ := s.Handed()
-	return health.Shortfall(handed, made)
+	return health.Shortfall(s.Transfer().Bytes, made)
 }
 
 // streamAudience owns the changing observations of concurrent HTTP readers.
@@ -188,48 +218,35 @@ type streamAudience struct {
 	active         int
 	completed      bool
 	lastDisconnect time.Time
-	sent           int64
-	lastFetch      time.Time
-	// gen is the current run; a client of an earlier one is not credited.
-	gen int
+	transfer       health.Transfer
 }
 
-func (a *streamAudience) joined() func(gen int, reachedEOF bool) {
+func (s *Stream) Transfer() health.Transfer {
+	s.audience.mu.Lock()
+	defer s.audience.mu.Unlock()
+	return s.audience.transfer
+}
+
+func (a *streamAudience) joined() func(health.Fetch, bool) {
 	a.mu.Lock()
 	a.active++
 	a.mu.Unlock()
-	return func(gen int, reachedEOF bool) {
+	return func(fetch health.Fetch, reachedEOF bool) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		a.active--
-		a.completed = a.completed || reachedEOF && gen == a.gen
+		a.completed = a.completed || reachedEOF && fetch == a.transfer.Fetch
 		a.lastDisconnect = time.Now()
 	}
 }
 
-func (a *streamAudience) record(gen int, sent int64, at time.Time) {
+func (a *streamAudience) record(fetch health.Fetch, sent int64, at time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if gen != a.gen {
-		return
+	if fetch == a.transfer.Fetch {
+		a.transfer.Bytes = max(a.transfer.Bytes, sent)
+		a.transfer.Last = at
 	}
-	a.sent = max(a.sent, sent)
-	a.lastFetch = at
-}
-
-// restart begins the next run, forgetting what clients took of the last.
-func (a *streamAudience) restart() int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.gen++
-	a.sent, a.completed, a.lastFetch = 0, false, time.Now()
-	return a.gen
-}
-
-func (a *streamAudience) handed() (int64, time.Time) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.sent, a.lastFetch
 }
 
 func (a *streamAudience) settled(grace time.Duration) bool {

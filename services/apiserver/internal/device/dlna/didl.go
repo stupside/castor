@@ -49,12 +49,17 @@ func stated(entry sinkEntry, play *mediav1.DeviceCommand_Play) string {
 		// No DLNA parameter describes a playlist.
 		return "*"
 	}
+	return streamFeatures(entry, play.GetProgressive().GetRuntime().GetSeek() == mediav1.DeviceCommand_Play_Runtime_SEEK_TIME)
+}
+
+// streamFeatures is shared by DIDL metadata and the response headers.
+func streamFeatures(entry sinkEntry, timeSeek bool) string {
 	var params []string
 	if profile, ok := entry.profile(); ok {
 		params = append(params, profileParam+"="+profile)
 	}
 	op := "DLNA.ORG_OP=00"
-	if play.GetProgressive().GetRuntime().GetSeek() == mediav1.DeviceCommand_Play_Runtime_SEEK_TIME {
+	if timeSeek {
 		op = "DLNA.ORG_OP=10"
 	}
 	return strings.Join(append(params, op, streamingFlags), ";")
