@@ -69,6 +69,8 @@ func (c *Config) backend() func(*mediav1.PlaybackSettings) cast.Caster {
 		Encoders:   encoder.NewPool(ffmpegBinary, declared, families...),
 		Probes:     probe.FFprobe(ffprobeBinary),
 		InputArgs:  formats.InputArgs,
+		// A DLNA TV fed MPEG-TS goes on with one stream when the hardware encoder fails.
+		CarryOn: true,
 	}
 	resolverConfig, whisperConfig := c.Servers.Media.Resolver, c.Servers.Media.Whisper
 	return func(asked *mediav1.PlaybackSettings) cast.Caster {

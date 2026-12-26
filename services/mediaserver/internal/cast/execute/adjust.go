@@ -205,7 +205,7 @@ func (a *adjustable) startEncoding(ctx context.Context, ceiling media.Bitrate) (
 
 // encodeInto runs encoders from first into out, carrying the stream on from after, both released with run.
 func (a *adjustable) encodeInto(run *teardown.Scope, first *stage, out *storage.Spool, after splice.Cut) *stages {
-	chain := startStages(a.reads.ctx, run, a.read, first, a.read.at(after.PTS), after.Offset, a.handed, func(ctx context.Context, from io.Reader) error {
+	chain := startStages(a.reads.ctx, run, a.read, first, a.read.at(after.PTS), after.Offset, a.handed, a.spec, a.Ceiling, func(ctx context.Context, from io.Reader) error {
 		_, err := io.Copy(out, from)
 		out.CloseWrite(err)
 		return err

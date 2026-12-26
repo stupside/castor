@@ -302,26 +302,32 @@ func (s *preparation) stageSpec(opts encodePlan, dir string, reader *pull) *stag
 		rungs = s.ladder()
 	}
 	return &stageSpec{
-		plan: func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error) {
-			facts := s.bufferedFacts(src)
-			decided, err := s.decide(opts.delivery.Capabilities, opts.delivery.Plan.Format(), facts, "", false, ceiling, carried(opts.EncodeOptions))
-			if err != nil {
-				return encoding.EncodeOptions{}, err
-			}
-			return encoding.EncodeOptions{
-				Input:        encoding.FromPipe(opts.delivery.Plan.Pace(false)),
-				Format:       opts.delivery.Plan.EncoderFormat(),
-				Probe:        facts.Probe,
-				Video:        decided.Video,
-				Audio:        decided.Audio,
-				KeepTimeline: true,
-			}, nil
-		},
+		plan:    s.stagePlan(opts),
+		soft:    s.softPlan(opts),
 		probe:   func(src *pull) media.ProbeInfo { return s.bufferedFacts(src).Probe },
 		encoder: production.Encoder{Path: s.FFmpegPath, Dir: dir},
 		pool:    s.Encoders,
 		ladder:  rungs,
 		warm:    &production.Warmup{},
+	}
+}
+
+// stagePlan is what each stage of opts' delivery is to do over a read for a ceiling on the rate.
+func (s *preparation) stagePlan(opts encodePlan) func(*pull, media.Bitrate) (encoding.EncodeOptions, error) {
+	return func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error) {
+		facts := s.bufferedFacts(src)
+		decided, err := s.decide(opts.delivery.Capabilities, opts.delivery.Plan.Format(), facts, "", false, ceiling, carried(opts.EncodeOptions))
+		if err != nil {
+			return encoding.EncodeOptions{}, err
+		}
+		return encoding.EncodeOptions{
+			Input:        encoding.FromPipe(opts.delivery.Plan.Pace(false)),
+			Format:       opts.delivery.Plan.EncoderFormat(),
+			Probe:        facts.Probe,
+			Video:        decided.Video,
+			Audio:        decided.Audio,
+			KeepTimeline: true,
+		}, nil
 	}
 }
 
@@ -350,7 +356,7 @@ func (s *preparation) produceChain(
 	}
 
 	a := newAdjustable(s, spec, dir, stream, prepared.Output.Audience(), reader)
-	a.current.chain = startStages(s.ctx, a.current.run, reader, newStage(proc, in, reader.first, encoderOpts), 0, 0, a.handed, prepared.Write)
+	a.current.chain = startStages(s.ctx, a.current.run, reader, newStage(proc, in, reader.first, encoderOpts), 0, 0, a.handed, a.spec, a.Ceiling, prepared.Write)
 	return s.publishAdjustable(prepared.Output, a)
 }
 
