@@ -127,6 +127,8 @@ Samsung TVs get matching seek information in the metadata and the HTTP headers.
 
 When a Samsung TV resumes or seeks, Castor reuses the buffered source if it has finished or contains at least 20 seconds beyond the requested position. Playback begins at the preceding keyframe. A transcode can restart from that buffer without fetching the source again.
 
+When a renderer explicitly reports that Pause is unsupported, Castor can pause a finite recording by stopping playback and saving the position. A refused Stop leaves the attempt active, while a TV that does not answer is taken to have stopped. The position is the last one the TV gave, or how long it has played for one that never gives any. While paused, seeks update the saved position and Resume starts a new attempt. Live streams require native pause support.
+
 ### Changing the stream mid-play
 
 - A change is a cut at a keyframe: the running encoder stops and a new one starts there, so the TV sees one continuous stream.

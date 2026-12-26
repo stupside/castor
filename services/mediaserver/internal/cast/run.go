@@ -36,24 +36,40 @@ func (c *cast) play(d *lend.Device) error {
 
 // seek moves the cast to at in its media, refused while no attempt plays it.
 func (c *cast) seek(ctx context.Context, at time.Duration) error {
-	if err := ctx.Err(); err != nil {
+	c.steering.Lock()
+	defer c.steering.Unlock()
+	ctx, done := c.whileRunning(ctx)
+	defer done()
+	if c.parked != nil {
+		return c.park(ctx, at)
+	}
+	return c.move(ctx, at, false, (*lend.Device).Leave)
+}
+
+// move has the attempt playing give way to one from at, or to none while held, once the device left its stream.
+func (c *cast) move(ctx context.Context, at time.Duration, held bool, leave func(*lend.Device, context.Context) error) error {
+	if err := context.Cause(ctx); err != nil {
 		return err
 	}
-	if c.ctx.Err() != nil {
-		return errEnded
-	}
 	accepted := make(chan error, 1)
+	leaving := func() error {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		// From here the move is the cast's: a caller that leaves does not have the device half told to stop.
+		return leave(c.device.Load(), c.ctx)
+	}
 	select {
 	// Recovery leaves the device before it starts the next attempt, so that attempt's Play always comes after.
-	case c.seeks <- recovery.Seek{At: at, Accepted: accepted, Leaving: func() { c.device.Load().Reload() }}:
+	case c.seeks <- recovery.Seek{At: at, Hold: held, Accepted: accepted, Leaving: leaving}:
 	default:
 		return lend.ErrNotPlaying
 	}
 	select {
 	case err := <-accepted:
 		return err
-	case <-ctx.Done():
-		return ctx.Err()
+	case <-c.ctx.Done():
+		return errEnded
 	}
 }
 

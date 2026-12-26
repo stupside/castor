@@ -129,6 +129,8 @@ type Device struct {
 	// and a newer accepted reading invalidates earlier ones.
 	requested, accepted uint64
 	begins, runtime     time.Duration
+	// handed is when the device took its stream.
+	handed time.Time
 	// askedAt is the last time anyone asked where the device plays.
 	askedAt time.Time
 	// said is the device's playback since it took its stream.
@@ -161,7 +163,7 @@ func (d *Device) Play(ctx context.Context, p playback.Request) error {
 	defer d.mu.Unlock()
 	d.take(ctx, streamHanded)
 	d.accepted = d.requested
-	d.begins, d.runtime, d.said = p.Begins, p.Stream.Length(), health.Playback{}
+	d.begins, d.runtime, d.said, d.handed = p.Begins, p.Stream.Length(), health.Playback{}, time.Now()
 	return nil
 }
 
@@ -227,11 +229,16 @@ func (d *Device) AwaitEnd(ctx context.Context) error {
 	return err
 }
 
-// Reload leaves the stream the device plays behind until the next Play, as when the viewer moved the cast.
+// Reload leaves the stream the device plays behind until the next Play, as when another attempt begins.
 func (d *Device) Reload() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.take(context.Background(), streamLeft)
+	d.leaveStream(context.Background())
+}
+
+// leaveStream drops the stream and every reading asked of it.
+func (d *Device) leaveStream(ctx context.Context) {
+	d.take(ctx, streamLeft)
 	d.accepted = d.requested
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/lend"
+	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 	"golang.org/x/sync/semaphore"
 )
@@ -91,14 +92,11 @@ func (s *Service) hold(ctx context.Context, id string, held bool) error {
 	if c.ctx.Err() != nil {
 		return connect.NewError(connect.CodeFailedPrecondition, errEnded)
 	}
-	err = lend.ErrNotPlaying
-	if d := c.device.Load(); d != nil {
-		err = d.Hold(ctx, lend.Viewer, held)
-	}
+	err = c.hold(ctx, held)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return ctx.Err()
-	case errors.Is(err, lend.ErrNotPlaying):
+	case errors.Is(err, errEnded), errors.Is(err, lend.ErrNotPlaying), errors.Is(err, media.ErrUnsupported):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case err != nil:
 		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the device did not take it: %w", err))
