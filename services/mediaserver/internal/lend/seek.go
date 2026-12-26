@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	// seekWait is how long a device has to answer a seek, and askWait to ask for the stream from there once it did.
-	seekWait = 5 * time.Second
+	// seekWait is how long a device has to answer a seek, the last one it still loads from included, and askWait to ask for the stream from there once it did.
+	seekWait = 8 * time.Second
 	askWait  = time.Second
 	// parkWait outlasts the actions the API server makes to stop a renderer, each of which it bounds.
 	parkWait = 10 * time.Second
