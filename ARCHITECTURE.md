@@ -123,7 +123,7 @@ A TV handed a continuous stream is followed this way. A TV handed a playlist is 
 
 A client seek normally starts a new attempt on the same link. A DLNA TV can also request a position on the existing URL when Castor serves a seekable MPEG-TS stream. This requires a known duration and a stable source clock.
 
-Samsung TVs get matching seek information in the metadata and the HTTP headers.
+Samsung TVs get matching seek information in the metadata and the HTTP headers. For a client seek, Castor asks the TV to seek within the current stream. The TV's request for that position confirms the move, however long Castor then takes to serve it. Without one, Castor tries to stop the TV before reloading at that position.
 
 When a Samsung TV resumes or seeks, Castor reuses the buffered source if it has finished or contains at least 20 seconds beyond the requested position. Playback begins at the preceding keyframe. A transcode can restart from that buffer without fetching the source again.
 

@@ -134,7 +134,8 @@ type Device struct {
 	// askedAt is the last time anyone asked where the device plays.
 	askedAt time.Time
 	// said is the device's playback since it took its stream.
-	said health.Playback
+	said  health.Playback
+	seeks *playback.SeekConfirmation
 }
 
 var _ playback.Device = (*Device)(nil)
@@ -163,6 +164,7 @@ func (d *Device) Play(ctx context.Context, p playback.Request) error {
 	defer d.mu.Unlock()
 	d.take(ctx, streamHanded)
 	d.accepted = d.requested
+	d.seeks = p.Seeks
 	d.begins, d.runtime, d.said, d.handed = p.Begins, p.Stream.Length(), health.Playback{}, time.Now()
 	return nil
 }

@@ -43,6 +43,9 @@ func (c *cast) seek(ctx context.Context, at time.Duration) error {
 	if c.parked != nil {
 		return c.park(ctx, at)
 	}
+	if d := c.device.Load(); d != nil && c.ctx.Err() == nil && d.Seek(ctx, at) {
+		return nil
+	}
 	return c.move(ctx, at, false, (*lend.Device).Leave)
 }
 

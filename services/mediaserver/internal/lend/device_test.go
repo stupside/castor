@@ -24,6 +24,7 @@ type remote struct {
 	heads       []*castorv1.Playhead
 	paused      bool
 	refusePause bool
+	sought      func()
 	// late, where set, holds where the device says it plays until it is closed.
 	late chan struct{}
 }
@@ -56,6 +57,15 @@ func (r *remote) device(t *testing.T, at time.Duration) *Device {
 			case *mediav1.DeviceCommand_Call_Resume:
 				r.paused = false
 				r.presses = append(r.presses, "resume")
+			case *mediav1.DeviceCommand_Call_Stop:
+				r.presses = append(r.presses, "stop")
+			case *mediav1.DeviceCommand_Call_Seek:
+				r.presses = append(r.presses, "seek "+op.Seek.GetPosition().AsDuration().String())
+				if r.sought == nil {
+					answer.Answer = &mediav1.AnswerRequest_Error{Error: &mediav1.DeviceError{Error: &mediav1.DeviceError_Message{Message: "UPnPError 701"}}}
+				} else {
+					r.sought()
+				}
 			case *mediav1.DeviceCommand_Call_Position:
 				answer.Answer = &mediav1.AnswerRequest_Position_{Position: &mediav1.AnswerRequest_Position{At: durationpb.New(at), Paused: r.paused}}
 				if late := r.late; late != nil {
