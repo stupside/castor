@@ -317,7 +317,7 @@ func TestAChangeToWhatIsAlreadyMadeCutsNothing(t *testing.T) {
 	if _, err := io.ReadFull(resp.Body, make([]byte, 300<<10)); err != nil {
 		t.Fatal(err)
 	}
-	a := p.local().rate.(*adjustable)
+	a := p.local().rate.(*rateChanger)
 	chain := a.now().chain
 	if _, err := a.Switch(ctx, 1_200_000); err != nil {
 		t.Fatal(err)
@@ -351,7 +351,7 @@ func reaped(st *stage) bool {
 // An ask for what the stage makes already withdraws a cut still waiting to replace it, so the device never gets the rate asked before.
 func TestAnAskForWhatIsMadeWithdrawsTheCutWaiting(t *testing.T) {
 	p, ctx := prepared(t, ac3Only())
-	a := p.local().rate.(*adjustable)
+	a := p.local().rate.(*rateChanger)
 	chain, asked := a.now().chain, a.Ceiling()
 	if _, err := a.Switch(ctx, 1_500_000); err != nil {
 		t.Fatalf("switching lighter: %v", err)
@@ -401,7 +401,7 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := p.local().rate.(*adjustable)
+	a := p.local().rate.(*rateChanger)
 	chain := a.now().chain
 
 	// The device has read nothing, so the first cut is still waiting when the second is asked for.
@@ -451,7 +451,7 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 // A delivery runs ahead of a device on a slow link by the lead of what the device takes, not of what the stream weighs.
 func TestADeliveryRunsAheadOfASlowDeviceByWhatItTakesNotWhatTheStreamWeighs(t *testing.T) {
 	p, ctx := prepared(t, ac3Only())
-	chain := p.local().rate.(*adjustable).now().chain
+	chain := p.local().rate.(*rateChanger).now().chain
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.target.String(), nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

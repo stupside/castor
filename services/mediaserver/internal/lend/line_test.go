@@ -1,11 +1,12 @@
 package lend
 
 import (
-	"buf.build/go/protovalidate"
 	"context"
 	"errors"
 	"testing"
 	"testing/synctest"
+
+	"buf.build/go/protovalidate"
 
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 )

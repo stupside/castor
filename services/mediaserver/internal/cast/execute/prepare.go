@@ -138,7 +138,7 @@ func (s *preparation) present() (presentation, error) {
 		return p, err
 	}
 	p.target = d.URL()
-	d.validated = opts.delivery.Plan.Stream(s.attempt.Timeline(), d.sought != nil)
+	d.validated = opts.delivery.Plan.Stream(s.attempt.Timeline(), d.seeks != nil)
 	return p, nil
 }
 
@@ -175,7 +175,7 @@ func (s *preparation) prepare() (string, media.Program, error) {
 		return "", media.Program{}, fmt.Errorf("creating work directory: %w", err)
 	}
 	s.scope.Push(func() error { return os.RemoveAll(work) })
-	program, unfollow, err := s.follow(s.attempt.Program)
+	program, unfollow, err := s.follow(s.ctx, s.attempt.Program)
 	if err != nil {
 		return "", media.Program{}, err
 	}

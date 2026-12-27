@@ -345,12 +345,12 @@ func TestAPlayingCastWhoseSourceGaveOutResumesOnTheNextLinkWhereItGotTo(t *testi
 
 func TestASeekRunsTheNextAttemptFromWhereTheViewerMovedTheCast(t *testing.T) {
 	head := link(t, "https://cdn.example/one.m3u8")
-	seeks := make(chan Seek)
-	in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Seeks: seeks}
-	var seen []Attempt
 	var mu sync.Mutex
 	var turns []string
 	turn := func(name string) { mu.Lock(); turns = append(turns, name); mu.Unlock() }
+	helm := NewHelm(leftDevice{left: func() { turn("left") }})
+	in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Helm: helm}
+	var seen []Attempt
 	run := runnerFunc(func(ctx context.Context, a Attempt) Outcome {
 		seen = append(seen, a)
 		turn("attempt")
@@ -361,17 +361,13 @@ func TestASeekRunsTheNextAttemptFromWhereTheViewerMovedTheCast(t *testing.T) {
 		<-ctx.Done()
 		return Outcome{Err: context.Cause(ctx), Evidence: Evidence{Reached: health.Playing, Cancelled: true}}
 	})
-	leaving := func() error { turn("left"); return nil }
 	cast := make(chan error, 1)
 	go func() { cast <- Cast(t.Context(), in, run, publishing(head, ladder(), source.Rendition{})) }()
 
-	accepted := make(chan error, 1)
-	seeks <- Seek{At: 3 * time.Hour, Accepted: accepted, Leaving: leaving}
-	if err := <-accepted; !errors.Is(err, ErrNoPosition) {
+	if err := asked(t, helm, SeekTo{At: 3 * time.Hour}); !errors.Is(err, ErrNoPosition) {
 		t.Errorf("seeking past the two hours of media: %v, want no such position", err)
 	}
-	seeks <- Seek{At: 40 * time.Minute, Accepted: accepted, Leaving: leaving}
-	if err := <-accepted; err != nil {
+	if err := asked(t, helm, SeekTo{At: 40 * time.Minute}); err != nil {
 		t.Fatalf("seeking within the media: %v", err)
 	}
 	if err := <-cast; err != nil {
@@ -532,6 +528,50 @@ type unheard struct{}
 func (unheard) Attempting(int) {}
 
 func (unheard) Revising(Action, string) {}
+
+func (unheard) Parked(time.Duration) {}
+
+func (unheard) Resumed() {}
+
+// leftDevice makes no seek, tells left each time it is told to leave its stream, and parks at once.
+type leftDevice struct{ left func() }
+
+func (d leftDevice) Leave(context.Context) {
+	if d.left != nil {
+		d.left()
+	}
+}
+
+func (leftDevice) Seek(context.Context, time.Duration) bool { return false }
+
+func (leftDevice) ViewerHolds() bool { return false }
+
+func (leftDevice) Park(context.Context) error { return nil }
+
+// parkedDevice counts the times it was stopped, and refuses with refusal.
+type parkedDevice struct {
+	leftDevice
+	refusal error
+	parked  int
+}
+
+func (d *parkedDevice) Park(context.Context) error {
+	if d.refusal == nil {
+		d.parked++
+	}
+	return d.refusal
+}
+
+// asked has the loop take c, once an attempt is there to take it.
+func asked(t *testing.T, h *Helm, c Command) error {
+	t.Helper()
+	for {
+		if err := h.Ask(t.Context(), c); !errors.Is(err, ErrIdle) {
+			return err
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
 
 // A resolver can finish after cancellation; recovery must not start another
 // resolver or an attempt using a late successful result.
@@ -821,8 +861,8 @@ func TestACastResumesFromWhereItsPlaybackReallyBegan(t *testing.T) {
 func TestARunOfSeeksMovesTheCastOnceToTheLast(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		head := link(t, "https://cdn.example/one.m3u8")
-		seeks := make(chan Seek)
-		in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Seeks: seeks}
+		helm := NewHelm(leftDevice{})
+		in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Helm: helm}
 		finish := make(chan struct{})
 		var seen []Attempt
 		run := runnerFunc(func(ctx context.Context, a Attempt) Outcome {
@@ -837,10 +877,8 @@ func TestARunOfSeeksMovesTheCastOnceToTheLast(t *testing.T) {
 		cast := make(chan error, 1)
 		go func() { cast <- Cast(t.Context(), in, run, publishing(head, ladder(), source.Rendition{})) }()
 
-		accepted := make(chan error, 1)
 		for _, at := range []time.Duration{81 * time.Second, 102 * time.Second, 82 * time.Second, 162 * time.Second} {
-			seeks <- Seek{At: at, Accepted: accepted, Leaving: func() error { return nil }}
-			if err := <-accepted; err != nil {
+			if err := asked(t, helm, SeekTo{At: at}); err != nil {
 				t.Fatalf("seek to %s: %v", at, err)
 			}
 			time.Sleep(300 * time.Millisecond)
@@ -860,11 +898,40 @@ func TestARunOfSeeksMovesTheCastOnceToTheLast(t *testing.T) {
 	})
 }
 
-func TestAHeldSeekStartsNoAttemptUntilASeekThatDoesNotHold(t *testing.T) {
+func TestACommandWaitsForTheOneBeforeItAndIsIdleOnlyWithNoAttempt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		helm := NewHelm(leftDevice{left: func() { time.Sleep(time.Second) }})
+		run := runnerFunc(func(ctx context.Context, _ Attempt) Outcome { <-ctx.Done(); return Outcome{Err: context.Cause(ctx)} })
+		if err := helm.Ask(t.Context(), SeekTo{}); !errors.Is(err, ErrIdle) {
+			t.Errorf("a command before any attempt: %v, want %v", err, ErrIdle)
+		}
+		done := make(chan *Attempt, 1)
+		go func() {
+			_, next, _ := steer(t.Context(), run, Attempt{Origin: source.Origin{Duration: time.Hour}}, Intent{Turns: unheard{}, Helm: helm})
+			done <- next
+		}()
+		synctest.Wait()
+		go func() { _ = helm.Ask(t.Context(), SeekTo{At: time.Minute}) }()
+		synctest.Wait()
+		if err := helm.Ask(t.Context(), SeekTo{At: 2 * time.Minute}); err != nil {
+			t.Errorf("a command given while the device obeys another: %v", err)
+		}
+		if next := <-done; next == nil || next.Program.Start != 2*time.Minute {
+			t.Errorf("next attempt %v, want one from 2m", next)
+		}
+		if err := helm.Ask(t.Context(), SeekTo{}); !errors.Is(err, ErrIdle) {
+			t.Errorf("a command after the attempt: %v, want %v", err, ErrIdle)
+		}
+	})
+}
+
+func TestAParkedCastStartsNoAttemptUntilItIsResumed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		head := link(t, "https://cdn.example/one.m3u8")
-		seeks := make(chan Seek)
-		in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Seeks: seeks}
+		refused := errors.New("stop refused")
+		device := &parkedDevice{refusal: refused}
+		helm := NewHelm(device)
+		in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Helm: helm}
 		var seen []Attempt
 		run := runnerFunc(func(ctx context.Context, a Attempt) Outcome {
 			seen = append(seen, a)
@@ -877,26 +944,25 @@ func TestAHeldSeekStartsNoAttemptUntilASeekThatDoesNotHold(t *testing.T) {
 		cast := make(chan error, 1)
 		go func() { cast <- Cast(t.Context(), in, run, publishing(head, ladder(), source.Rendition{})) }()
 
-		accepted := make(chan error, 1)
-		seek := func(at time.Duration, hold bool) {
-			seeks <- Seek{At: at, Hold: hold, Accepted: accepted, Leaving: func() error { return nil }}
-			if err := <-accepted; err != nil {
-				t.Fatalf("seek to %s: %v", at, err)
+		if err := asked(t, helm, Resume{}); !errors.Is(err, ErrNotParked) {
+			t.Fatalf("resumed a cast that plays: %v", err)
+		}
+		if err := asked(t, helm, Park{At: time.Minute}); !errors.Is(err, refused) {
+			t.Fatalf("parked despite failed stop: %v", err)
+		}
+		device.refusal = nil
+		for _, step := range []Command{Park{At: 10 * time.Minute}, Park{At: 11 * time.Minute}, SeekTo{At: 12 * time.Minute}} {
+			if err := asked(t, helm, step); err != nil {
+				t.Fatalf("%#v: %v", step, err)
 			}
+			time.Sleep(time.Minute)
 		}
-		refused := errors.New("stop refused")
-		seeks <- Seek{At: time.Minute, Hold: true, Accepted: accepted, Leaving: func() error { return refused }}
-		if err := <-accepted; !errors.Is(err, refused) {
-			t.Fatalf("held despite failed stop: %v", err)
+		if len(seen) != 1 || device.parked != 1 {
+			t.Fatalf("ran %d attempts and stopped the device %d times while the cast was parked, want the one attempt and one stop", len(seen), device.parked)
 		}
-		seek(10*time.Minute, true)
-		time.Sleep(time.Minute)
-		seek(12*time.Minute, true)
-		time.Sleep(time.Minute)
-		if len(seen) != 1 {
-			t.Fatalf("ran %d attempts while the viewer held the cast, want only the one they paused", len(seen))
+		if err := asked(t, helm, Resume{}); err != nil {
+			t.Fatal(err)
 		}
-		seek(12*time.Minute, false)
 		if err := <-cast; err != nil {
 			t.Fatalf("cast: %v", err)
 		}
@@ -916,13 +982,12 @@ func TestSeekSettlementJoinsTheAttemptAndHonorsCancellation(t *testing.T) {
 			<-release
 			return Outcome{Err: context.Cause(ctx)}
 		})
-		seeks := make(chan Seek)
+		helm := NewHelm(leftDevice{})
 		done := make(chan *Attempt, 1)
 		go func() {
-			_, next := steer(ctx, run, Attempt{Origin: source.Origin{Duration: time.Hour}}, seeks)
+			_, next, _ := steer(ctx, run, Attempt{Origin: source.Origin{Duration: time.Hour}}, Intent{Turns: unheard{}, Helm: helm})
 			done <- next
 		}()
-		accepted := make(chan error, 1)
 		for _, step := range []struct {
 			at   time.Duration
 			want error
@@ -932,8 +997,7 @@ func TestSeekSettlementJoinsTheAttemptAndHonorsCancellation(t *testing.T) {
 			{2 * time.Minute, nil, 0},
 			{time.Hour, ErrNoPosition, 0},
 		} {
-			seeks <- Seek{At: step.at, Accepted: accepted, Leaving: func() error { return nil }}
-			if err := <-accepted; !errors.Is(err, step.want) {
+			if err := asked(t, helm, SeekTo{At: step.at}); !errors.Is(err, step.want) {
 				t.Fatalf("seek to %v: got %v, want %v", step.at, err, step.want)
 			}
 			time.Sleep(step.wait)
@@ -972,8 +1036,8 @@ func TestSeekPreservesIndependentCleanupFailures(t *testing.T) {
 				ctx, cancel := context.WithCancelCause(t.Context())
 				defer cancel(nil)
 				head := link(t, "https://cdn.example/one.m3u8")
-				seeks := make(chan Seek)
-				in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Seeks: seeks}
+				helm := NewHelm(leftDevice{})
+				in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Helm: helm}
 				calls := 0
 				run := runnerFunc(func(ctx context.Context, _ Attempt) Outcome {
 					calls++
@@ -988,9 +1052,7 @@ func TestSeekPreservesIndependentCleanupFailures(t *testing.T) {
 				})
 				done := make(chan error, 1)
 				go func() { done <- Cast(ctx, in, run, publishing(head, ladder(), source.Rendition{})) }()
-				accepted := make(chan error, 1)
-				seeks <- Seek{At: time.Minute, Accepted: accepted, Leaving: func() error { return nil }}
-				if err := <-accepted; err != nil {
+				if err := asked(t, helm, SeekTo{At: time.Minute}); err != nil {
 					t.Fatal(err)
 				}
 				err := <-done

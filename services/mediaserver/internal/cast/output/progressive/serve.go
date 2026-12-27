@@ -40,8 +40,12 @@ func (s *Stream) handleStream(w http.ResponseWriter, r *http.Request) {
 
 	var sv served
 	if asked := r.Header.Get(timeSeekHeader); asked != "" {
+		if s.seeks == nil {
+			http.Error(w, "this stream is served from its start only", http.StatusNotAcceptable)
+			return
+		}
 		var ok bool
-		if sv, ok = s.seekTo(ctx, w, r, asked); !ok {
+		if sv, ok = s.seeks.seekTo(ctx, w, r, asked); !ok {
 			return
 		}
 	} else {
@@ -86,8 +90,8 @@ func (s *Stream) writeHeaders(w http.ResponseWriter, r *http.Request) {
 	for k, v := range s.o.Headers {
 		w.Header().Set(k, v)
 	}
-	if s.seek != nil {
-		s.describeSeeks(w, r)
+	if s.seeks != nil {
+		s.seeks.describe(w, r)
 	}
 }
 

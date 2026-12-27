@@ -175,8 +175,9 @@ func (p *pull) run(ctx context.Context) {
 		p.proc.Kill()
 	}
 	// A clean exit is not a complete read: the demuxer skips or truncates media and still exits 0.
-	processErr := p.proc.Wait()
+	processErr := errors.Join(p.proc.Wait(), p.proc.SilentFailure())
 	if p.proc.Evidence().ExitStatus < 0 {
+		// Castor killed it, and nobody waits for the media it was missing any more.
 		processErr = nil
 	}
 	if context.Cause(ctx) == errReplaced {
@@ -184,7 +185,7 @@ func (p *pull) run(ctx context.Context) {
 		p.spool.CloseWrite(nil)
 		return
 	}
-	err = teardown.Failures(ctx, errors.Join(err, processErr, p.proc.SilentFailure()))
+	err = teardown.Failures(ctx, errors.Join(err, processErr))
 	if err != nil {
 		err = fmt.Errorf("upstream pull: %w", err)
 	}

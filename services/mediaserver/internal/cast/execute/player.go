@@ -33,6 +33,9 @@ type player struct {
 	// draining is a device that took the whole stream and plays out what it holds, nil otherwise.
 	draining *watch
 
+	// followed is the device's seeks, as far as the watches were started anew for them.
+	followed followedSeeks
+
 	observer *health.Observer
 }
 
@@ -52,7 +55,11 @@ func (w *watch) ended() <-chan struct{} {
 
 func newPlayer(parent context.Context, c Cast, a recovery.Attempt, shown presentation) *player {
 	ctx, stop := context.WithCancel(parent)
-	return &player{device: c.Device, maxBitrate: c.MaxBitrate, climb: a.Climb, shown: shown, ctx: ctx, stop: stop}
+	p := &player{device: c.Device, maxBitrate: c.MaxBitrate, climb: a.Climb, shown: shown, ctx: ctx, stop: stop}
+	if d := shown.local(); d != nil && d.seeks != nil {
+		p.followed = followSeeks(d.seeks.last)
+	}
+	return p
 }
 
 func (p *player) watch(work func(ctx context.Context) error) *watch {
@@ -151,9 +158,9 @@ func (p *player) outcome(last *watch, starvation error) error {
 	if err != nil || d == nil {
 		return err
 	}
-	if d.unserved != nil {
+	if d.seeks != nil {
 		// A device refused its seek stops, which says nothing of the program having ended.
-		if err := d.unserved(); err != nil {
+		if err := d.seeks.refusal(); err != nil {
 			return fmt.Errorf("serving the position the device asked for: %w", err)
 		}
 	}
@@ -256,15 +263,19 @@ func (p *player) playOut() {
 
 // sought hears the device ask for the stream from elsewhere, once it plays.
 func (p *player) sought() <-chan struct{} {
-	if d := p.shown.local(); d != nil && p.ending != nil {
-		return d.sought
+	if p.ending == nil {
+		return nil
 	}
-	return nil
+	return p.followed.changed
 }
 
 // followSeek watches the delivery made anew from where the device asked, which no longer plays out what it held.
 func (p *player) followSeek() {
 	d := p.shown.local()
+	if !p.followed.moved() {
+		// The seek was refused, so the delivery is the one being watched.
+		return
+	}
 	for _, w := range []*watch{p.encoding, p.reading, p.settling, p.draining} {
 		if w != nil {
 			w.callOff()

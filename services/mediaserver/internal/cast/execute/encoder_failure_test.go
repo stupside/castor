@@ -99,6 +99,10 @@ type revisions struct {
 
 func (*revisions) Attempting(int) {}
 
+func (*revisions) Parked(time.Duration) {}
+
+func (*revisions) Resumed() {}
+
 func (r *revisions) Revising(action recovery.Action, _ string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

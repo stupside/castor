@@ -8,6 +8,8 @@ import (
 
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
+	"golang.org/x/sync/semaphore"
+
 	"github.com/stupside/castor/internal/machine"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
@@ -122,27 +124,21 @@ type Device struct {
 	left  func()
 	heard func(*castorv1.Playhead)
 
-	// mu is held across pause and resume presses, so the viewer's and castor's never interleave.
-	mu    sync.Mutex
-	moves *machine.Machine[deviceState, deviceEvent]
-	// Position calls overlap. A command invalidates all outstanding readings,
-	// and a newer accepted reading invalidates earlier ones.
-	requested, accepted uint64
-	begins, runtime     time.Duration
-	// handed is when the device took its stream.
-	handed time.Time
-	// askedAt is the last time anyone asked where the device plays.
-	askedAt time.Time
-	// said is the device's playback since it took its stream.
-	said  health.Playback
-	seeks *playback.SeekConfirmation
+	// turn is held by whoever presses, seeks or stops the device until it answered, so presses never interleave and none spans two streams.
+	turn *semaphore.Weighted
+
+	// mu guards what follows, and is never held while the device is asked anything.
+	mu     sync.Mutex
+	moves  *machine.Machine[deviceState, deviceEvent]
+	stream handed
+	readings
 }
 
 var _ playback.Device = (*Device)(nil)
 
 // NewDevice plays on the device at the end of line, telling heard where it plays in the whole media.
 func NewDevice(line *Line, caps media.Capabilities, left func(), heard func(*castorv1.Playhead)) *Device {
-	return &Device{line: line, caps: caps, left: left, heard: heard, moves: lentDevice()}
+	return &Device{line: line, caps: caps, left: left, heard: heard, turn: semaphore.NewWeighted(1), moves: lentDevice()}
 }
 
 // Play points the device at a stream, which plays whatever pause came before.
@@ -163,9 +159,10 @@ func (d *Device) Play(ctx context.Context, p playback.Request) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.take(ctx, streamHanded)
-	d.accepted = d.requested
-	d.seeks = p.Seeks
-	d.begins, d.runtime, d.said, d.handed = p.Begins, p.Stream.Length(), health.Playback{}, time.Now()
+	d.drop()
+	d.said = health.Playback{}
+	_, direct := p.Stream.(playback.Source)
+	d.stream = handed{begins: p.Begins, runtime: p.Stream.Length(), at: time.Now(), seeks: p.Seeks, direct: direct}
 	return nil
 }
 
@@ -221,36 +218,57 @@ func played(p playback.Request) (*mediav1.DeviceCommand_Play, error) {
 	return play, nil
 }
 
-// AwaitEnd waits for the device's end; once its lender has left, the cast's deliveries decide it.
+// unsteeredMost is how long past the end of its stream a cast nobody can steer goes on, for a viewer pausing at the device itself.
+const unsteeredMost = 12 * time.Hour
+
+// AwaitEnd waits for the device's end; once its lender has left, the cast's delivery decides it, and a cast without one is ended.
 func (d *Device) AwaitEnd(ctx context.Context) error {
 	err := d.done(ctx, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_AwaitEnd{AwaitEnd: &mediav1.DeviceCommand_AwaitEnd{}}})
 	if errors.Is(err, ErrLenderLeft) {
+		if stream, _ := d.current(); !stream.direct {
+			select {
+			case <-time.After(max(0, time.Until(stream.at.Add(stream.runtime))) + unsteeredMost):
+			case <-ctx.Done():
+			}
+		}
+		d.left()
 		<-ctx.Done()
 		return ctx.Err()
 	}
 	return err
 }
 
-// Reload leaves the stream the device plays behind until the next Play, as when another attempt begins.
-func (d *Device) Reload() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.leaveStream(context.Background())
+// Reload leaves the stream the device plays behind until the next Play, once whatever the device is being told is done.
+func (d *Device) Reload(ctx context.Context) {
+	if d.turn.Acquire(ctx, 1) == nil {
+		defer d.turn.Release(1)
+	}
+	d.leaveStream(ctx)
 }
 
-// leaveStream drops the stream and every reading asked of it.
+// leaveStream drops the stream and every reading asked of it. Its caller holds the turn, so no command is answered on the next stream.
 func (d *Device) leaveStream(ctx context.Context) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.take(ctx, streamLeft)
-	d.accepted = d.requested
+	d.drop()
 }
 
 // take moves the device by event, and counts the time it is held from there.
-func (d *Device) take(ctx context.Context, event deviceEvent) {
-	d.moves.Take(ctx, event)
+func (d *Device) take(ctx context.Context, event deviceEvent) bool {
+	taken := d.moves.Take(ctx, event)
 	state, now := d.moves.State(), time.Now()
 	d.said.Stopped.Set(state.held(), now)
 	d.said.Castor.Set(state.byCastor(), now)
 	d.said.Viewer = state.byViewer()
+	return taken
+}
+
+// move is take for a caller that does not hold mu.
+func (d *Device) move(ctx context.Context, event deviceEvent) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.take(ctx, event)
 }
 
 // Playback is what the device last said of its playback, and how long it was held, since it took its stream.
@@ -259,6 +277,9 @@ func (d *Device) Playback() health.Playback {
 	defer d.mu.Unlock()
 	return d.said
 }
+
+// ViewerHolds says the viewer paused the device, whoever else holds it.
+func (d *Device) ViewerHolds() bool { return d.moves.State().byViewer() }
 
 func (d *Device) streaming() bool { return !d.moves.Is(noStream) }
 
@@ -269,11 +290,10 @@ func (d *Device) Resume(ctx context.Context) error { return d.Hold(ctx, Castor, 
 
 // Hold sets or ends by's pause, pressing the device when that changes whether it should be paused.
 func (d *Device) Hold(ctx context.Context, by Holder, held bool) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
+	if d.turn.Acquire(ctx, 1) != nil {
+		return context.Cause(ctx)
 	}
+	defer d.turn.Release(1)
 	if !d.streaming() {
 		return ErrNotPlaying
 	}
@@ -289,12 +309,17 @@ func (d *Device) Hold(ctx context.Context, by Holder, held bool) error {
 	if pressed {
 		if err := d.press(ctx, held); err != nil {
 			if by == Castor && held {
-				d.take(ctx, castorPauseFailed)
+				d.move(ctx, castorPauseFailed)
 			}
 			return err
 		}
 	}
-	d.take(ctx, event)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.take(ctx, event) {
+		// The device was taken off its stream meanwhile.
+		return ErrNotPlaying
+	}
 	d.publish()
 	return nil
 }
@@ -306,45 +331,68 @@ func (d *Device) press(ctx context.Context, pause bool) error {
 		call = &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Pause{Pause: &mediav1.DeviceCommand_Pause{}}}
 	}
 	err := d.done(ctx, call)
-	d.accepted = d.requested
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.drop()
 	return err
 }
 
 func (d *Device) Position(ctx context.Context) (at time.Duration, paused, ok bool) {
-	d.mu.Lock()
-	d.requested++
-	request := d.requested
-	asked := time.Now()
-	d.askedAt = asked
-	d.mu.Unlock()
+	asked, reading, ok := d.asking(ctx)
+	if !ok {
+		return 0, false, false
+	}
 	a, err := d.line.Call(ctx, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Position{Position: &mediav1.DeviceCommand_Position{}}})
 	p := a.GetPosition()
 	if err != nil || p == nil {
 		return 0, false, false
 	}
-	at, paused = p.GetAt().AsDuration(), p.GetPaused()
+	// A command given since is answered first, as it makes this reading worthless.
+	if d.turn.Acquire(ctx, 1) != nil {
+		return 0, false, false
+	}
+	defer d.turn.Release(1)
+	if !d.accepts(reading) {
+		return 0, false, false
+	}
+	at = p.GetAt().AsDuration()
+	if paused, err = d.reconcile(ctx, p.GetPaused()); err != nil {
+		return 0, false, false
+	}
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if request <= d.accepted || !d.streaming() {
+	if !d.streaming() {
 		return 0, false, false
 	}
-	d.accepted = request
-
-	paused, err = d.reconcile(ctx, paused)
-	if err != nil {
-		return 0, false, false
-	}
-
-	d.said.At, d.said.Asked = at, asked
+	d.place(at, asked)
 	d.publish()
 	return at, paused, true
+}
+
+// asking starts a reading, once whatever the device is being told is done: one asked before says nothing of the device after.
+func (d *Device) asking(ctx context.Context) (asked time.Time, reading uint64, ok bool) {
+	if d.turn.Acquire(ctx, 1) != nil {
+		return time.Time{}, 0, false
+	}
+	defer d.turn.Release(1)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	asked = time.Now()
+	return asked, d.ask(asked), true
+}
+
+func (d *Device) accepts(reading uint64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.streaming() && d.accept(reading)
 }
 
 // reconcile brings who holds the device in line with what it says, and says whether it is paused then.
 // A press that fails leaves the state as it is, so the next reading tries again.
 func (d *Device) reconcile(ctx context.Context, paused bool) (bool, error) {
 	if !paused {
-		d.take(ctx, viewerLetsGo)
+		d.move(ctx, viewerLetsGo)
 	}
 	switch state := d.moves.State(); {
 	case state == pauseUnanswered:
@@ -354,10 +402,10 @@ func (d *Device) reconcile(ctx context.Context, paused bool) (bool, error) {
 				return false, err
 			}
 		}
-		d.take(ctx, castorLetsGo)
+		d.move(ctx, castorLetsGo)
 		return false, nil
 	case paused && state == playing:
-		d.take(ctx, viewerHolds)
+		d.move(ctx, viewerHolds)
 	case !paused && state == heldByCastor:
 		// The viewer resumed, but buffering still requires a pause.
 		return true, d.press(ctx, true)
@@ -396,12 +444,12 @@ func (d *Device) Follow(ctx context.Context) {
 
 // publish tells heard where the device plays in the whole media, once it said.
 func (d *Device) publish() {
-	if !d.streaming() || d.said.Asked.IsZero() {
+	if !d.streaming() || !d.known() {
 		return
 	}
-	head := &castorv1.Playhead{Position: durationpb.New(d.begins + d.said.At), Paused: d.moves.State().held()}
-	if d.runtime > 0 {
-		head.Duration = durationpb.New(d.begins + d.runtime)
+	head := &castorv1.Playhead{Position: durationpb.New(d.stream.begins + d.said.At), Paused: d.moves.State().held()}
+	if d.stream.runtime > 0 {
+		head.Duration = durationpb.New(d.stream.begins + d.stream.runtime)
 	}
 	d.heard(head)
 }

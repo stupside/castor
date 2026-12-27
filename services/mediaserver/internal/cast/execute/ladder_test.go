@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,10 +16,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding/fetch"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
@@ -32,14 +37,23 @@ type ladderOrigin struct {
 	server   *httptest.Server
 	hi, lo   source.Rendition
 	programs map[string]media.Program
+	// held is closed once holdLightRead kept the lighter rung's read waiting.
+	held chan struct{}
 }
 
 func serveLadder(t *testing.T, ffmpegPath string) *ladderOrigin {
 	t.Helper()
+	return serveLadderWithGOPs(t, ffmpegPath, 50, 50)
+}
+
+// serveLadderWithGOPs is serveLadder with a keyframe every so many pictures of each rung.
+func serveLadderWithGOPs(t *testing.T, ffmpegPath string, hiGOP, loGOP int) *ladderOrigin {
+	t.Helper()
 	dir := t.TempDir()
 	for _, rung := range []struct {
 		name, size, rate string
-	}{{"hi", "1280x720", "2400k"}, {"lo", "640x360", "600k"}} {
+		gop              int
+	}{{"hi", "1280x720", "2400k", hiGOP}, {"lo", "640x360", "600k", loGOP}} {
 		if err := os.Mkdir(filepath.Join(dir, rung.name), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +62,7 @@ func serveLadder(t *testing.T, ffmpegPath string) *ladderOrigin {
 			"-f", "lavfi", "-i", "testsrc2=size=" + rung.size + ":rate=25,format=yuv420p",
 			"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
 			"-t", strconv.Itoa(ladderSeconds), "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-b:v", rung.rate, "-maxrate", rung.rate, "-bufsize", rung.rate,
-			"-g", "50", "-keyint_min", "50", "-sc_threshold", "0",
+			"-g", strconv.Itoa(rung.gop), "-keyint_min", strconv.Itoa(rung.gop), "-sc_threshold", "0",
 			"-c:a", "aac", "-ac", "2", "-b:a", "128k",
 			"-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod", "-hls_segment_type", "mpegts",
 			"-hls_segment_filename", filepath.Join(dir, rung.name, "seg%d.ts"), filepath.Join(dir, rung.name, "index.m3u8"),
@@ -68,6 +82,69 @@ func serveLadder(t *testing.T, ffmpegPath string) *ladderOrigin {
 	}
 	l.hi, l.lo = rung("hi", 2_600_000, 720), rung("lo", 800_000, 360)
 	return l
+}
+
+// intercept has answer see each request first, and serve it where it returns true; it is set before anything is read.
+func (l *ladderOrigin) intercept(answer func(w http.ResponseWriter, r *http.Request) bool) {
+	files := l.server.Config.Handler
+	l.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !answer(w, r) {
+			files.ServeHTTP(w, r)
+		}
+	})
+}
+
+// loses has the origin refuse the segments of a rung from its nth on, until its mth.
+func (l *ladderOrigin) loses(rung string, n, m int) {
+	l.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		var segment int
+		if _, err := fmt.Sscanf(r.URL.Path, "/"+rung+"/seg%d.ts", &segment); err != nil || segment < n || segment >= m {
+			return false
+		}
+		http.NotFound(w, r)
+		return true
+	})
+}
+
+// holdLightRead has the origin answer the lighter rung's segments to a probe only, and keep the read opened next waiting.
+func (l *ladderOrigin) holdLightRead() {
+	l.held = make(chan struct{})
+	held := sync.OnceFunc(func() { close(l.held) })
+	var opened atomic.Int32
+	l.intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/lo/index.m3u8" {
+			opened.Add(1)
+		}
+		if !strings.HasPrefix(r.URL.Path, "/lo/seg") || opened.Load() < 2 {
+			return false
+		}
+		held()
+		<-r.Context().Done()
+		return true
+	})
+}
+
+// onHeavyRung prepares a cast of the ladder's heavy rung on caps, within an attempt stopped with parent.
+func (l *ladderOrigin) onHeavyRung(parent context.Context, t *testing.T, caps media.Capabilities) (*lifetime, presentation) {
+	t.Helper()
+	ffmpegPath, ffprobePath := requireFFmpegTools(t)
+	c := realCast(&fakeDevice{caps: caps}, ffmpegPath, ffprobePath)
+	c.Resolver = l
+	program := l.programs[l.hi.URL.String()]
+	attempt := newLifetime(parent)
+	t.Cleanup(func() { _ = attempt.scope.Release() })
+	p, err := newPreparation(attempt, c, recovery.Attempt{
+		Try: 1, Program: program, Fetch: ladderPlan(program),
+		Stream: &source.Stream{URL: l.hi.URL, ContentType: media.HLS},
+		Origin: source.Origin{Duration: ladderSeconds * time.Second, Renditions: []source.Rendition{l.hi, l.lo}}, Rendition: l.hi,
+	}).present()
+	if err != nil {
+		t.Fatalf("preparing: %v", err)
+	}
+	if p.local() == nil || p.local().rate == nil {
+		t.Fatalf("the delivery cannot change: %+v", p.local())
+	}
+	return attempt, p
 }
 
 // plan reads every input of a rung with a burst of a minute, then at playback pace.
@@ -137,31 +214,23 @@ func moved(
 	ceiling media.Bitrate,
 ) (served []byte, ladder *ladderOrigin, p presentation) {
 	t.Helper()
-	ffmpegPath, ffprobePath := requireFFmpegTools(t)
+	ffmpegPath, _ := requireFFmpegTools(t)
 	ladder = serveLadder(t, ffmpegPath)
-	c := realCast(&fakeDevice{caps: caps}, ffmpegPath, ffprobePath)
-	c.Resolver = ladder
-	program := ladder.programs[ladder.hi.URL.String()]
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	t.Cleanup(cancel)
-	s := testPreparation(ctx, c, recovery.Attempt{
-		Try: 1, Program: program, Fetch: ladderPlan(program),
-		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
-	})
-	t.Cleanup(func() { _ = s.scope.Release() })
-	var err error
-	if p, err = s.present(); err != nil {
-		t.Fatalf("preparing: %v", err)
-	}
-	if p.local() == nil || p.local().rate == nil {
-		t.Fatalf("the delivery cannot change: %+v", p.local())
-	}
+	_, p = ladder.onHeavyRung(ctx, t, caps)
+	return switchedMidway(ctx, t, p, head, after, ceiling), ladder, p
+}
+
+// switchedMidway switches p to ceiling once its device has taken head bytes, and is all it was served, with after bytes more.
+func switchedMidway(ctx context.Context, t *testing.T, p presentation, head, after int, ceiling media.Bitrate) []byte {
+	t.Helper()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.target.String(), nil)
 	resp, err := reader.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = resp.Body.Close() })
+	defer resp.Body.Close()
 	first := make([]byte, head)
 	if _, err := io.ReadFull(resp.Body, first); err != nil {
 		t.Fatalf("reading the head of the stream: %v", err)
@@ -176,8 +245,8 @@ func moved(
 	if err != nil {
 		t.Fatalf("reading what follows the switch: %v (%d bytes)", err, n)
 	}
-	served = append(first, rest[:n]...)
-	return served[:len(served)/packet*packet], ladder, p
+	served := append(first, rest[:n]...)
+	return served[:len(served)/packet*packet]
 }
 
 // packet is the size of a transport stream packet.
@@ -217,6 +286,132 @@ func TestAStreamServedAsItIsMovesToALighterRungOfItsSource(t *testing.T) {
 	checkMovedStream(t, served, 640)
 	if p.reached.reader.current() == p.reached.reader.first {
 		t.Error("the read was not carried on by the lighter rung")
+	}
+}
+
+// A rung the stream cannot be carried on from leaves the cast made lighter from the one it reads, and one that does not match is not read again.
+func TestACastThatCannotMoveToALighterRungIsMadeLighterFromTheOneItReads(t *testing.T) {
+	ffmpegPath, _ := requireFFmpegTools(t)
+	for name, tt := range map[string]struct {
+		loGOP int
+		// lost is the first segment of the lighter rung the origin refuses.
+		lost       int
+		readsAgain bool
+	}{
+		"its keyframes fall elsewhere": {loGOP: 37, lost: math.MaxInt},
+		"its origin lost most of it":   {loGOP: 50, lost: 1, readsAgain: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ladder := serveLadderWithGOPs(t, ffmpegPath, 50, tt.loGOP)
+			ladder.loses("lo", tt.lost, math.MaxInt)
+			var asked atomic.Int32
+			ladder.intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+				if strings.HasPrefix(r.URL.Path, "/lo/") {
+					asked.Add(1)
+				}
+				return false
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
+			defer cancel()
+			attempt, p := ladder.onHeavyRung(ctx, t, dlnaLike())
+			// An encoder at this rate makes the heavy rung's picture 960 wide.
+			checkMovedStream(t, switchedMidway(ctx, t, p, 400<<10, 3<<20, 1_200_000), 960)
+			if p.reached.reader.current() != p.reached.reader.first {
+				t.Error("the read was carried on by a rung that does not match it")
+			}
+
+			first := asked.Load()
+			if first == 0 {
+				t.Fatal("the lighter rung was never tried")
+			}
+			if _, err := p.local().rate.Switch(ctx, 1_000_000); err != nil {
+				t.Fatalf("switching lighter still: %v", err)
+			}
+			if again := asked.Load() != first; again != tt.readsAgain {
+				t.Errorf("the lighter rung was read again by the next change: %t, want %t", again, tt.readsAgain)
+			}
+			if err := attempt.end(nil); err != nil {
+				t.Errorf("a cast that played to its end is failed by a rung it never played: %v", err)
+			}
+		})
+	}
+}
+
+// A buffer that has only just begun says nothing against its rung, which a later change still moves to.
+func TestARungThatCouldNotBeMeasuredIsTriedAgain(t *testing.T) {
+	ffmpegPath, _ := requireFFmpegTools(t)
+	for name, unmeasured := range map[string]func(f *inspection.Facts){
+		"its sound has yet to come": func(f *inspection.Facts) { f.Probe.AudioChannels, f.Probe.AudioSampleRate = 0, 0 },
+		"its buffer was not probed": func(f *inspection.Facts) { *f = inspection.Facts{} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
+			defer cancel()
+			_, p := serveLadder(t, ffmpegPath).onHeavyRung(ctx, t, dlnaLike())
+			a := p.local().rate.(*rateChanger)
+			first, measure, early := a.read.current(), a.spec.measure, true
+			a.spec.measure = func(src *pull) inspection.Facts {
+				f := measure(src)
+				if src != first && early {
+					early = false
+					unmeasured(&f)
+				}
+				return f
+			}
+			if _, err := a.Switch(ctx, 1_200_000); err != nil {
+				t.Fatalf("the cast was not made lighter: %v", err)
+			}
+			if early || a.read.current() != first {
+				t.Fatal("the cast moved to a rung nothing was known of")
+			}
+			if _, err := a.Switch(ctx, 1_000_000); err != nil {
+				t.Fatal(err)
+			}
+			if a.read.current() == first {
+				t.Error("a rung that could not be measured once is never moved to")
+			}
+		})
+	}
+}
+
+// A seek ends the attempt too, and the next one starts only where nothing failed to be released.
+func TestASeekIsNotFailedByWhatAReadLostBeforeIt(t *testing.T) {
+	ffmpegPath, _ := requireFFmpegTools(t)
+	for name, tt := range map[string]struct {
+		rung string
+		// from and to are the segments of rung its origin refuses.
+		from, to int
+		// lost returns once the cast found them missing.
+		lost func(ctx context.Context, t *testing.T, p presentation)
+	}{
+		"a rung tried and left": {"lo", 1, math.MaxInt, func(ctx context.Context, t *testing.T, p presentation) {
+			if _, err := p.local().rate.Switch(ctx, 1_200_000); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"a segment the read missed": {"hi", 5, 6, func(ctx context.Context, t *testing.T, p presentation) {
+			for read := p.reached.reader.current(); !read.proc.LostMedia(); time.Sleep(20 * time.Millisecond) {
+				if ctx.Err() != nil {
+					t.Fatal("the read never missed the segment")
+				}
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ladder := serveLadder(t, ffmpegPath)
+			ladder.loses(tt.rung, tt.from, tt.to)
+			ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
+			defer cancel()
+			ctx, move := context.WithCancelCause(ctx)
+			attempt, p := ladder.onHeavyRung(ctx, t, dlnaLike())
+			tt.lost(ctx, t, p)
+			sought := errors.New("the viewer moved the cast")
+			move(sought)
+			interrupted, ok := errors.AsType[*recovery.Interrupted](attempt.end(ctx.Err()))
+			if !ok || interrupted.Cause != sought || interrupted.Failure != nil {
+				t.Errorf("the attempt a seek ended = %v, want it interrupted with nothing failed", interrupted)
+			}
+		})
 	}
 }
 
@@ -361,25 +556,13 @@ func (failingResolver) Resolve(context.Context, *source.Stream, source.Rendition
 }
 
 // movingToALighterRung is a cast whose move to the lighter rung waits for the device to reach the cut.
-func movingToALighterRung(t *testing.T) (context.Context, *adjustable, *stages) {
+func movingToALighterRung(t *testing.T) (context.Context, *rateChanger, *stages) {
 	t.Helper()
-	ffmpegPath, ffprobePath := requireFFmpegTools(t)
-	ladder := serveLadder(t, ffmpegPath)
-	c := realCast(&fakeDevice{caps: ac3Only()}, ffmpegPath, ffprobePath)
-	c.Resolver = ladder
-	program := ladder.programs[ladder.hi.URL.String()]
+	ffmpegPath, _ := requireFFmpegTools(t)
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	t.Cleanup(cancel)
-	s := testPreparation(ctx, c, recovery.Attempt{
-		Try: 1, Program: program, Fetch: ladderPlan(program),
-		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
-	})
-	t.Cleanup(func() { _ = s.scope.Release() })
-	p, err := s.present()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := p.local().rate.(*adjustable)
+	_, p := serveLadder(t, ffmpegPath).onHeavyRung(ctx, t, ac3Only())
+	a := p.local().rate.(*rateChanger)
 	chain := a.now().chain
 	time.Sleep(3 * time.Second)
 	if _, err := a.Switch(ctx, 1_200_000); err != nil {
@@ -458,7 +641,8 @@ func TestASeekWhileAMoveWaitsFreesTheRungItLeaves(t *testing.T) {
 	if !ok {
 		t.Fatal("the rung the move goes to has no keyframe to start from")
 	}
-	if err := a.restart(ctx, a.now().run, to, cut); err != nil {
+	seeks := &seeker{assembly: a.assembly, stream: a.stream.(output.Seekable)}
+	if err := seeks.restart(ctx, a.now().run, to, cut); err != nil {
 		t.Fatalf("seeking: %v", err)
 	}
 	select {

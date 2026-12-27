@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
@@ -57,7 +58,7 @@ func (f *stage) close() {
 // stageSpec is how a delivery makes its stages: what each is to do over a read for a ceiling on the rate, and how it is started on an input.
 type stageSpec struct {
 	plan    func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error)
-	probe   func(src *pull) media.ProbeInfo
+	measure func(src *pull) inspection.Facts
 	encoder production.Encoder
 	pool    Encoders
 	// ladder moves the read between the source's rungs, nil where it has one.

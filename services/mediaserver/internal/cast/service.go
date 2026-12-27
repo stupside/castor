@@ -33,7 +33,7 @@ var errShutdown = errors.New("server shutting down")
 type Caster interface {
 	Rank(ctx context.Context, streams []*source.Stream) ([]*source.Stream, error)
 	Measure(ctx context.Context, stream *source.Stream) (*source.Stream, error)
-	Play(ctx context.Context, device playback.Device, publisher output.Publisher, streams []*source.Stream, start time.Duration, turns recovery.Turns, seeks <-chan recovery.Seek) error
+	Play(ctx context.Context, device playback.Device, publisher output.Publisher, streams []*source.Stream, start time.Duration, turns recovery.Turns, helm *recovery.Helm) error
 }
 
 // Service runs every cast behind the media contract: it starts, stops and follows them, takes the device each is lent, and ranks streams without casting.
@@ -96,7 +96,7 @@ func (s *Service) hold(ctx context.Context, id string, held bool) error {
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return ctx.Err()
-	case errors.Is(err, errEnded), errors.Is(err, lend.ErrNotPlaying), errors.Is(err, media.ErrUnsupported):
+	case errors.Is(err, errEnded), errors.Is(err, recovery.ErrIdle), errors.Is(err, lend.ErrNotPlaying), errors.Is(err, media.ErrUnsupported):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case err != nil:
 		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the device did not take it: %w", err))
@@ -112,7 +112,7 @@ func (s *Service) Seek(ctx context.Context, req *castorv1.SeekRequest) (*castorv
 	switch err := c.seek(ctx, req.GetPosition().AsDuration()); {
 	case errors.Is(err, recovery.ErrNoPosition):
 		return nil, connect.NewError(connect.CodeOutOfRange, err)
-	case errors.Is(err, errEnded), errors.Is(err, lend.ErrNotPlaying):
+	case errors.Is(err, errEnded), errors.Is(err, recovery.ErrIdle), errors.Is(err, lend.ErrNotPlaying):
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	case err != nil:
 		return nil, err

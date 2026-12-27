@@ -83,8 +83,8 @@ func TestADeviceItsViewerHoldsIsNotLetGoWhileHeld(t *testing.T) {
 func TestASeekWhileTheDevicePlaysOutBringsTheCastBackToPlaying(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := took(t, over)
-		sought := make(chan struct{}, 1)
-		d := delivery{sink: &settling{}, output: p.buf.reader, sought: sought}
+		seeks := unsought()
+		d := delivery{sink: &settling{}, output: p.buf.reader, seeks: seeks}
 		// Well past what the device held when it first took the whole stream.
 		const played = drainMost + drainGrace + 2*time.Minute
 		p.dev = observedDevice{wait: func(ctx context.Context) error {
@@ -95,7 +95,7 @@ func TestASeekWhileTheDevicePlaysOutBringsTheCastBackToPlaying(t *testing.T) {
 			return nil
 		}}
 		began := time.Now()
-		time.AfterFunc(time.Minute, func() { sought <- struct{}{} })
+		time.AfterFunc(time.Minute, func() { serveSeek(seeks) })
 		if err := superviseFixture(t.Context(), p.dev, d, feed{buffered: p.buf}); err != nil {
 			// The read never ended, so a device that took all it made is starved.
 			if fault, ok := errors.AsType[*health.Fault](err); !ok || fault.Kind != health.Starved {
@@ -184,13 +184,14 @@ func TestRepeatedSeeksReleaseWhatTheyReplace(t *testing.T) {
 			<-ctx.Done()
 			return ctx.Err()
 		})
-		sought := make(chan struct{})
-		d := delivery{sink: p.mech, output: p.buf.reader, sought: sought}
+		seeks := unsought()
+		d := delivery{sink: p.mech, output: p.buf.reader, seeks: seeks}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() { done <- superviseFixture(ctx, p.dev, d, feed{buffered: p.buf}) }()
 		for range 100 {
-			sought <- struct{}{}
+			serveSeek(seeks)
+			synctest.Wait()
 		}
 		synctest.Wait()
 		if n := waiting.Load(); n != 1 {

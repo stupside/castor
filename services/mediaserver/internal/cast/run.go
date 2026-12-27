@@ -11,16 +11,17 @@ import (
 	"github.com/stupside/castor/internal/settings"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/lend"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // run finds the source's streams, readies them and casts them on d, then ends with how that went.
-func (c *cast) run(d *lend.Device) {
+func (c *cast) run(d *lend.Device, helm *recovery.Helm) {
 	defer awake.Hold()()
 	go d.Follow(c.ctx)
-	c.end(eventEnd, outcome(c.ctx, c.play(d)))
+	c.end(eventEnd, outcome(c.ctx, c.play(d, helm)))
 }
 
-func (c *cast) play(d *lend.Device) error {
+func (c *cast) play(d *lend.Device, helm *recovery.Helm) error {
 	streams, err := c.source.streams()
 	if err != nil {
 		return err
@@ -31,49 +32,7 @@ func (c *cast) play(d *lend.Device) error {
 		return err
 	}
 	c.fire(eventRank, func(next *view) { next.status.GetMeasuring().Castable = new(uint32(len(ready))) })
-	return c.caster.Play(c.ctx, d, c.publisher, ready, c.start, c, c.seeks)
-}
-
-// seek moves the cast to at in its media, refused while no attempt plays it.
-func (c *cast) seek(ctx context.Context, at time.Duration) error {
-	c.steering.Lock()
-	defer c.steering.Unlock()
-	ctx, done := c.whileRunning(ctx)
-	defer done()
-	if c.parked != nil {
-		return c.park(ctx, at)
-	}
-	if d := c.device.Load(); d != nil && c.ctx.Err() == nil && d.Seek(ctx, at) {
-		return nil
-	}
-	return c.move(ctx, at, false, (*lend.Device).Leave)
-}
-
-// move has the attempt playing give way to one from at, or to none while held, once the device left its stream.
-func (c *cast) move(ctx context.Context, at time.Duration, held bool, leave func(*lend.Device, context.Context) error) error {
-	if err := context.Cause(ctx); err != nil {
-		return err
-	}
-	accepted := make(chan error, 1)
-	leaving := func() error {
-		if err := context.Cause(ctx); err != nil {
-			return err
-		}
-		// From here the move is the cast's: a caller that leaves does not have the device half told to stop.
-		return leave(c.device.Load(), c.ctx)
-	}
-	select {
-	// Recovery leaves the device before it starts the next attempt, so that attempt's Play always comes after.
-	case c.seeks <- recovery.Seek{At: at, Hold: held, Accepted: accepted, Leaving: leaving}:
-	default:
-		return lend.ErrNotPlaying
-	}
-	select {
-	case err := <-accepted:
-		return err
-	case <-c.ctx.Done():
-		return errEnded
-	}
+	return c.caster.Play(c.ctx, d, c.publisher, ready, c.start, c, helm)
 }
 
 // outcome preserves failures discovered while joining a canceled cast.
@@ -97,8 +56,8 @@ func outcome(ctx context.Context, err error) error {
 // Attempting shows the cast on its try-th attempt.
 func (c *cast) Attempting(try int) {
 	// Invalidate outstanding position polls before publishing the next attempt.
-	if d := c.device.Load(); try > 1 && d != nil {
-		d.Reload()
+	if v := c.viewer.Load(); try > 1 && v != nil {
+		v.device.Reload(c.ctx)
 	}
 	c.fire(eventAttempt, func(next *view) {
 		if next.status.GetCasting() == nil {
@@ -118,6 +77,19 @@ func (c *cast) Revising(action recovery.Action, why string) {
 	c.fire(eventRevise, func(next *view) {
 		next.status.GetCasting().Revision = &castorv1.Revision{Action: recoveryAction(action), Why: why}
 	})
+}
+
+// Parked shows the cast paused at at, where it waits for its viewer.
+func (c *cast) Parked(at time.Duration) {
+	c.fire(eventPark, func(next *view) {
+		casting := next.status.GetCasting()
+		casting.Playhead = &castorv1.Playhead{Position: durationpb.New(at), Duration: casting.GetPlayhead().GetDuration(), Paused: true}
+	})
+}
+
+// Resumed shows the cast going on from where it waited.
+func (c *cast) Resumed() {
+	c.fire(eventResume, func(next *view) { next.status.GetCasting().GetPlayhead().Paused = false })
 }
 
 // recoveryAction translates the engine's actions at the contract edge: switch-candidate is RECOVERY_ACTION_SWITCH_CANDIDATE.

@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stupside/castor/internal/latest"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/outputtest"
@@ -367,10 +368,16 @@ func TestCancelledAttemptDoesNotSelectPreparationServices(t *testing.T) {
 	}
 }
 
+// unsought is the seeks of a delivery no device asked to move yet.
+func unsought() *seeker { return &seeker{last: latest.New(sought{})} }
+
+func serveSeek(k *seeker) {
+	k.last.Update(func(was sought) (sought, bool) { return sought{served: was.served + 1}, true })
+}
+
 func TestASeekLeavesBehindWhatTheDeliveryItReplacedReports(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stale := errors.New("previous delivery failed")
-		sought := make(chan struct{})
 		var waits atomic.Int64
 		p := took(t, func(ctx context.Context) error {
 			<-ctx.Done()
@@ -382,10 +389,11 @@ func TestASeekLeavesBehindWhatTheDeliveryItReplacedReports(t *testing.T) {
 		ended := make(chan struct{})
 		p.dev = observedDevice{wait: func(context.Context) error { <-ended; return nil }}
 		d := p.delivery()
-		d.sought = sought
+		d.seeks = unsought()
 		done := make(chan error, 1)
 		go func() { done <- superviseFixture(t.Context(), p.dev, d, feed{buffered: p.buf}) }()
-		sought <- struct{}{}
+		synctest.Wait()
+		serveSeek(d.seeks)
 		synctest.Wait()
 		close(ended)
 		if err := <-done; errors.Is(err, stale) {

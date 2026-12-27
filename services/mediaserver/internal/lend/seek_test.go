@@ -1,6 +1,8 @@
 package lend
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -102,11 +104,36 @@ func TestOnlyADeviceThatAsksForItsStreamIsStoppedBeforeCastorTakesItAway(t *test
 			d := r.device(t, 0)
 			ctx := t.Context()
 			_ = d.Play(ctx, anHourServed(asked))
-			_ = d.Leave(ctx)
-			_ = d.Leave(ctx)
+			d.Leave(ctx)
+			d.Leave(ctx)
 			if !slices.Equal(r.presses, want) {
 				t.Errorf("the device was pressed %v, want %v", r.presses, want)
 			}
 		}
+	})
+}
+
+// The health watch reads the device's playback every few hundred milliseconds, and would take a wait for a stall.
+func TestADeviceSlowToObeyIsStillReadMeanwhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{sought: func() { time.Sleep(seekWait) }}
+		d := r.device(t, 30*time.Second)
+		ctx := t.Context()
+		_ = d.Play(ctx, anHourServed(new(playback.SeekConfirmation)))
+		d.Position(ctx)
+		seeking := make(chan bool, 1)
+		go func() { seeking <- d.Seek(ctx, 31*time.Minute) }()
+		synctest.Wait()
+
+		began := time.Now()
+		if said := d.Playback(); said.At != 30*time.Second || time.Since(began) != 0 {
+			t.Errorf("read %v after %v, want the 30s it last said, at once", said.At, time.Since(began))
+		}
+		giving, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		if err := d.Hold(giving, Viewer, true); !errors.Is(err, context.DeadlineExceeded) || time.Since(began) != time.Second {
+			t.Errorf("a press waiting its turn ended with %v after %v, want its caller's own second", err, time.Since(began))
+		}
+		<-seeking
 	})
 }

@@ -25,6 +25,8 @@ type remote struct {
 	paused      bool
 	refusePause bool
 	sought      func()
+	// pressTakes is how long it takes to answer a Pause.
+	pressTakes time.Duration
 	// late, where set, holds where the device says it plays until it is closed.
 	late chan struct{}
 }
@@ -49,6 +51,7 @@ func (r *remote) device(t *testing.T, at time.Duration) *Device {
 				r.plays = append(r.plays, op.Play)
 			case *mediav1.DeviceCommand_Call_Pause:
 				r.presses = append(r.presses, "pause")
+				time.Sleep(r.pressTakes)
 				if r.refusePause {
 					answer.Answer = &mediav1.AnswerRequest_Error{Error: &mediav1.DeviceError{Error: &mediav1.DeviceError_Message{Message: "busy"}}}
 				} else {
@@ -325,7 +328,7 @@ func TestWhatTheDeviceSaysOfAStreamItWasMovedOffIsDropped(t *testing.T) {
 		d := r.device(t, 30*time.Second)
 		ctx := t.Context()
 		_ = d.Play(ctx, fromAMinuteIn)
-		d.Reload()
+		d.Reload(ctx)
 		if _, _, ok := d.Position(ctx); ok || len(r.heads) != 0 {
 			t.Errorf("a position of the stream the viewer moved off was kept: %v", r.heads)
 		}
@@ -443,7 +446,7 @@ func TestTheDeviceIsHeldExactlyWhileSomeoneHoldsItAndNeverWithoutAStream(t *test
 		{"castor lets go while the viewer holds", func() { _ = d.Hold(t.Context(), Castor, false) }, heldByViewer},
 		{"the viewer lets go", func() { _ = d.Hold(t.Context(), Viewer, false) }, playing},
 		{"castor holds it again", func() { _ = d.Hold(t.Context(), Castor, true) }, heldByCastor},
-		{"another attempt begins", d.Reload, noStream},
+		{"another attempt begins", func() { d.Reload(t.Context()) }, noStream},
 	} {
 		step.do()
 		d.mu.Lock()
@@ -676,4 +679,85 @@ func TestTheDeviceIsWhereItLastSaidAndPlaysOnFromThere(t *testing.T) {
 			t.Errorf("a device paused from its own remote is at %v, want where it said, 1m30s", at)
 		}
 	})
+}
+
+// A pause answered once the next attempt plays would pass for the viewer's hold on a stream nobody paused.
+func TestAStreamIsLeftOnlyOnceTheCommandUnderWayIsAnswered(t *testing.T) {
+	for name, command := range map[string]func(*Device, context.Context){
+		"a pause": func(d *Device, ctx context.Context) { _ = d.Hold(ctx, Viewer, true) },
+		"a seek":  func(d *Device, ctx context.Context) { d.Seek(ctx, 31*time.Minute) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				asked := new(playback.SeekConfirmation)
+				r := &remote{pressTakes: time.Second, sought: func() { asked.Requested(30 * time.Minute); time.Sleep(time.Second) }}
+				d := r.device(t, 0)
+				ctx := t.Context()
+				_ = d.Play(ctx, anHourServed(asked))
+				began := time.Now()
+				go command(d, ctx)
+				time.Sleep(500 * time.Millisecond)
+				d.Reload(ctx)
+				if waited := time.Since(began); waited != time.Second {
+					t.Errorf("the stream was left after %v, want once the device answered at 1s", waited)
+				}
+				next := fromAMinuteIn
+				next.Begins = 20 * time.Minute
+				_ = d.Play(ctx, next)
+				synctest.Wait()
+				if said := d.Playback(); said.Viewer || said.Stopped.On() || d.Where() != 20*time.Minute {
+					t.Errorf("the next stream is at %v and says %+v, want it playing from its start", d.Where(), said)
+				}
+			})
+		})
+	}
+}
+
+// A drain takes no answer from a device that gave one before for its end.
+func TestAPositionAskedDuringAPressIsAnsweredAfterIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &remote{pressTakes: time.Second}
+		d := r.device(t, 30*time.Second)
+		ctx := t.Context()
+		_ = d.Play(ctx, fromAMinuteIn)
+		go func() { _ = d.Hold(ctx, Viewer, true) }()
+		synctest.Wait()
+		if at, paused, ok := d.Position(ctx); !ok || !paused || at != 30*time.Second {
+			t.Errorf("asked during a pause, the device is at %v, paused %t, known %t; want 30s and paused", at, paused, ok)
+		}
+	})
+}
+
+// A delivery held back for a device that is gone never ends, and nobody is left to stop the cast.
+func TestACastNobodyCanSteerEndsOnceItsStreamIsLongOver(t *testing.T) {
+	for name, tt := range map[string]struct {
+		stream playback.Stream
+		after  time.Duration
+	}{
+		"one the device fetches from its origin": {playback.Source{ContentType: media.MP4}, 0},
+		"one castor serves for an hour":          {playback.Progressive(media.MPEGTS, playback.Finite(time.Hour), false), time.Hour + unsteeredMost},
+		"a live one castor serves":               {playback.Progressive(media.MPEGTS, playback.Live(), false), unsteeredMost},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				line, sent := attached(t)
+				go func() {
+					cmd := <-sent
+					line.Answer(&mediav1.AnswerRequest{CommandId: cmd.GetCall().GetId(), Answer: &mediav1.AnswerRequest_Done_{Done: &mediav1.AnswerRequest_Done{}}})
+				}()
+				d := NewDevice(line, media.Capabilities{}, cancel, func(*castorv1.Playhead) {})
+				if err := d.Play(ctx, playback.Request{URL: fromAMinuteIn.URL, Stream: tt.stream}); err != nil {
+					t.Fatal(err)
+				}
+				line.Leave()
+				began := time.Now()
+				_ = d.AwaitEnd(ctx)
+				if took := time.Since(began); took != tt.after {
+					t.Errorf("the cast ended %v after its lender left, want %v", took, tt.after)
+				}
+			})
+		})
+	}
 }

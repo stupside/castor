@@ -54,10 +54,15 @@ func TestCloseInterruptsWritesToADeviceThatStoppedReading(t *testing.T) {
 				t.Fatal(err)
 			}
 			server := httptest.NewUnstartedServer(d)
-			server.EnableHTTP2 = protocol == "http2"
-			server.StartTLS()
+			// Castor serves in the clear, and TLS gives a client that stopped reading five seconds of its own to be told goodbye.
+			server.Config.Protocols = new(http.Protocols)
+			server.Config.Protocols.SetHTTP1(protocol == "http1")
+			server.Config.Protocols.SetUnencryptedHTTP2(protocol == "http2")
+			server.Start()
 			defer server.Close()
-			response, err := server.Client().Get(server.URL + pub.URL("stream.ts").Path)
+			client := &http.Client{Transport: &http.Transport{Protocols: server.Config.Protocols}}
+			defer client.CloseIdleConnections()
+			response, err := client.Get(server.URL + pub.URL("stream.ts").Path)
 			if err != nil {
 				t.Fatal(err)
 			}

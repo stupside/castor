@@ -163,7 +163,7 @@ func trackTwoTimelines(t *testing.T) *timelineReleases {
 func TestASeekReleasesWhatTheSeekBeforeItStarted(t *testing.T) {
 	timelines := trackTwoTimelines(t)
 	p, ctx := seekable(t, dlnaLike())
-	a := p.local().rate.(*adjustable)
+	a := p.local().seeks
 	a.reads.Timelines = timelines
 
 	fetchFrom(t, ctx, p.target.String(), "npt=20-", 64<<10)
@@ -202,7 +202,7 @@ func TestASeekPastWhereTheSourcesClockStartsOverIsServedFromThere(t *testing.T) 
 	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
 	t.Cleanup(server.Close)
 	p, ctx := seekableFrom(t, dlnaLike(), fixtureOrigin{server: server, path: "/index.m3u8", contentType: media.HLS})
-	if err := p.local().rate.(*adjustable).Seek(ctx, 40*time.Second); err != nil {
+	if err := p.local().seeks.Seek(ctx, 40*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	began := p.local().sink.Audience().Transfer().Fetch.Began
@@ -224,17 +224,24 @@ func TestASeekRemovesTheBufferTheCastBeganOn(t *testing.T) {
 	for name, caps := range map[string]media.Capabilities{"served as it is": dlnaLike(), "encoded": ac3Only()} {
 		t.Run(name, func(t *testing.T) {
 			p, ctx := seekable(t, caps)
-			began := p.reached.reader.first.spool.Path()
-			if _, err := os.Stat(began); err != nil {
-				t.Fatal(err)
+			// The read's own, and what encoders made of it, the same file where it is served as it is.
+			began := []string{p.reached.reader.first.spool.Path(), p.local().sink.Artifact().Path}
+			for _, path := range began {
+				if _, err := os.Stat(path); err != nil {
+					t.Fatal(err)
+				}
 			}
 			fetchFrom(t, ctx, p.target.String(), "npt=30-", 64<<10)
-			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-				if _, err := os.Stat(began); errors.Is(err, fs.ErrNotExist) {
-					return
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("the first read's buffer is still on disk after a seek")
+			deadline := time.Now().Add(5 * time.Second)
+			for _, path := range began {
+				for {
+					if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("%s is still on disk after a seek", filepath.Base(path))
+					}
+					time.Sleep(50 * time.Millisecond)
 				}
 			}
 		})
@@ -243,20 +250,30 @@ func TestASeekRemovesTheBufferTheCastBeganOn(t *testing.T) {
 
 func TestASeekTheDeviceGaveUpOnChangesNothing(t *testing.T) {
 	p, _ := seekable(t, dlnaLike())
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := p.local().rate.(*adjustable).Seek(ctx, 30*time.Second); err == nil {
-		t.Fatal("a seek the device gave up on was made")
+	a := p.local().seeks
+	// Another change holds the delivery for longer than the device waits.
+	if err := a.changing.Acquire(t.Context(), 1); err != nil {
+		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	gaveUp := make(chan error, 1)
+	go func() { gaveUp <- a.Seek(ctx, 30*time.Second) }()
+	select {
+	case err := <-gaveUp:
+		if err == nil {
+			t.Error("a seek the device gave up on was made")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a seek the device gave up on still waits its turn")
+	}
+	a.changing.Release(1)
 	if began := p.local().sink.Audience().Transfer().Fetch.Began; began != 0 {
 		t.Errorf("the stream began again at %v for a seek the device gave up on", began)
 	}
 }
 
-type refusingContinuation struct {
-	served
-	paths []string
-}
+type refusingContinuation struct{ paths []string }
 
 func (r *refusingContinuation) Continue(_ int64, next *storage.Spool) bool {
 	r.paths = append(r.paths, next.Path())
@@ -265,8 +282,8 @@ func (r *refusingContinuation) Continue(_ int64, next *storage.Spool) bool {
 
 func TestRefusedContinuationsReleaseTheirSpoolsWhileTheStreamKeepsPlaying(t *testing.T) {
 	p, ctx := prepared(t, dlnaLike())
-	a := p.local().rate.(*adjustable)
-	refused := &refusingContinuation{served: a.stream}
+	a := p.local().rate.(*rateChanger)
+	refused := &refusingContinuation{}
 	a.stream = refused
 	if _, err := a.Switch(ctx, 1_200_000); !errors.Is(err, errCutMissed) {
 		t.Fatalf("switch: %v, want missed cut", err)
@@ -293,7 +310,7 @@ func (c cancellingTimeline) Republish(_ context.Context, program media.Program) 
 
 func TestCancelledSeekPreservesIndependentCleanupFailure(t *testing.T) {
 	p, ctx := seekable(t, dlnaLike())
-	a := p.local().rate.(*adjustable)
+	a := p.local().seeks
 	playing := a.now().run
 	request, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -314,7 +331,7 @@ func TestSamsungReusesReadForOpeningAndBufferedSeeks(t *testing.T) {
 			_, probe := requireFFmpegTools(t)
 			caps.Formats[0].TimeSeek = &media.TimeSeek{Headers: map[string]string{"contentFeatures.dlna.org": "DLNA.ORG_OP=10"}}
 			p, ctx := seekable(t, caps)
-			a := p.local().rate.(*adjustable)
+			a := p.local().seeks
 			original := a.read.current()
 			d := &fakeDevice{caps: caps}
 			if err := p.hand(ctx, d); err != nil || d.handed.Seeks == nil {
@@ -385,7 +402,7 @@ func TestADeviceThatEndsOnARefusedSeekHasNotPlayedTheProgramOut(t *testing.T) {
 			}
 			// The read is over, so only the seek needs the source.
 			select {
-			case <-p.local().rate.(*adjustable).read.current().done:
+			case <-p.local().seeks.read.current().done:
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
@@ -397,15 +414,131 @@ func TestADeviceThatEndsOnARefusedSeekHasNotPlayedTheProgramOut(t *testing.T) {
 	}
 }
 
+// heldTimelines opens no timeline until it is called off.
+type heldTimelines struct{ entered chan struct{} }
+
+func (h heldTimelines) Republish(ctx context.Context, _ media.Program) (media.Program, func() error, error) {
+	close(h.entered)
+	<-ctx.Done()
+	return media.Program{}, nil, ctx.Err()
+}
+
+// heldResolver reads no rung until it is called off.
+type heldResolver struct{ entered chan struct{} }
+
+func (h heldResolver) Resolve(ctx context.Context, _ *source.Stream, _ source.Rendition, _ media.Bitrate) (source.Resolution, error) {
+	close(h.entered)
+	<-ctx.Done()
+	return source.Resolution{}, ctx.Err()
+}
+
+// A change of rate waits on the source for as long as that takes, for a cut in a stream the seek replaces.
+func TestASeekCallsOffTheChangeOfRateInFlight(t *testing.T) {
+	ffmpegPath, _ := requireFFmpegTools(t)
+	for name, hold := range map[string]func(ladder *ladderOrigin, a *assembly) <-chan struct{}{
+		"resolving the rung": func(_ *ladderOrigin, a *assembly) <-chan struct{} {
+			held := heldResolver{make(chan struct{})}
+			a.spec.ladder.resolver = held
+			return held.entered
+		},
+		"opening its timeline": func(_ *ladderOrigin, a *assembly) <-chan struct{} {
+			held := heldTimelines{make(chan struct{})}
+			a.reads.Timelines = held
+			return held.entered
+		},
+		"waiting for its keyframe": func(ladder *ladderOrigin, _ *assembly) <-chan struct{} { return ladder.held },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ladder := serveLadder(t, ffmpegPath)
+			ladder.holdLightRead()
+			ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
+			defer cancel()
+			caps := dlnaLike()
+			caps.Formats[0].TimeSeek = &media.TimeSeek{}
+			_, p := ladder.onHeavyRung(ctx, t, caps)
+			a := p.local().rate.(*rateChanger)
+			first := a.read.current()
+			for first.progress().Position < 10*time.Second+2*bufferedReserve {
+				if ctx.Err() != nil {
+					t.Fatal("the read never buffered the position sought")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			waiting := hold(ladder, a.assembly)
+			changed := make(chan error, 1)
+			go func() { _, err := a.Switch(ctx, 1_200_000); changed <- err }()
+			select {
+			case <-waiting:
+			case err := <-changed:
+				t.Fatalf("the change did not wait on the source: %v", err)
+			}
+
+			patience, giveUp := context.WithTimeout(ctx, 5*time.Second)
+			defer giveUp()
+			if err := p.local().seeks.Seek(patience, 10*time.Second); err != nil {
+				t.Fatalf("a seek to a buffered position waited on the source a change of rate asks: %v", err)
+			}
+			if err := <-changed; !errors.Is(err, errSought) {
+				t.Errorf("the change ended with %v, want it called off by the seek", err)
+			}
+			if a.read.current() != first {
+				t.Error("the change called off moved the read")
+			}
+			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+				left, err := filepath.Glob(filepath.Join(a.dir, "rung-*"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(left) == 0 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("the read of the rung was not released: %q", left)
+				}
+			}
+		})
+	}
+}
+
+// A change asked while a seek waits its turn would go before it, or cut the new stream at a rate measured over the old.
+func TestAChangeOfRateAskedDuringASeekIsRefused(t *testing.T) {
+	caps := dlnaLike()
+	caps.Formats[0].TimeSeek = &media.TimeSeek{}
+	p, ctx := seekable(t, caps)
+	a := p.local().seeks
+	asked, forget := a.asked.Expect(30 * time.Second)
+	defer forget()
+	if err := a.changing.Acquire(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	patience, giveUp := context.WithTimeout(ctx, 5*time.Second)
+	defer giveUp()
+	served := make(chan error, 1)
+	go func() { served <- a.Seek(ctx, 30*time.Second) }()
+	<-asked
+	if _, err := p.local().rate.Switch(patience, 1_200_000); !errors.Is(err, errSought) {
+		t.Errorf("a change asked while a seek waits = %v, want it refused at once", err)
+	}
+	a.changing.Release(1)
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.local().rate.Switch(ctx, 1_200_000); err != nil {
+		t.Errorf("no change can be made once the seek is over: %v", err)
+	}
+}
+
 // Reading the source again takes longer than a seek waits for the device to ask.
 func TestASeekIsConfirmedBeforeItsStreamIsReady(t *testing.T) {
 	caps := dlnaLike()
 	caps.Formats[0].TimeSeek = &media.TimeSeek{}
 	p, ctx := seekable(t, caps)
-	a := p.local().rate.(*adjustable)
-	asked, forget := a.seeks.Expect(30 * time.Second)
+	a := p.local().seeks
+	asked, forget := a.asked.Expect(30 * time.Second)
 	defer forget()
-	a.changing.Lock()
+	if err := a.changing.Acquire(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
 	served := make(chan error, 1)
 	go func() { served <- a.Seek(ctx, 30*time.Second) }()
 	select {
@@ -413,7 +546,7 @@ func TestASeekIsConfirmedBeforeItsStreamIsReady(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("the seek waited for the stream to be made")
 	}
-	a.changing.Unlock()
+	a.changing.Release(1)
 	if err := <-served; err != nil {
 		t.Fatal(err)
 	}

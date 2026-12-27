@@ -21,31 +21,6 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-func TestACanceledSeekNeverReachesPlayback(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		svc := New(nil, nil)
-		defer svc.Drain(t.Context())
-		c := newCast(svc.ctx, castid.New(), nil, nil, nil, 0)
-		if err := svc.casts.Add(c.id, c, c.done); err != nil {
-			t.Fatal(err)
-		}
-		go func() {
-			select {
-			case seek := <-c.seeks:
-				t.Error("canceled seek reached playback")
-				seek.Accepted <- nil
-			case <-c.ctx.Done():
-			}
-		}()
-		synctest.Wait()
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		if _, err := svc.Seek(ctx, &castorv1.SeekRequest{CastId: c.id}); !errors.Is(err, context.Canceled) {
-			t.Errorf("canceled seek = %v", err)
-		}
-	})
-}
-
 func TestACastNobodyLendsADeviceIsAbandonedAfterItsGrace(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := New(func(*mediav1.PlaybackSettings) Caster { return nil }, nil)
@@ -81,7 +56,7 @@ func (retrying) Measure(_ context.Context, stream *source.Stream) (*source.Strea
 	return stream, nil
 }
 
-func (retrying) Play(ctx context.Context, _ playback.Device, _ output.Publisher, _ []*source.Stream, _ time.Duration, turns recovery.Turns, _ <-chan recovery.Seek) error {
+func (retrying) Play(ctx context.Context, _ playback.Device, _ output.Publisher, _ []*source.Stream, _ time.Duration, turns recovery.Turns, _ *recovery.Helm) error {
 	turns.Attempting(1)
 	turns.Attempting(2)
 	turns.Revising(recovery.RelaxRead, "stalled")

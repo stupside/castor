@@ -71,7 +71,7 @@ func (e *engine) Measure(_ context.Context, stream *source.Stream) (*source.Stre
 	return stream, nil
 }
 
-func (e *engine) Play(ctx context.Context, device playback.Device, l output.Publisher, streams []*source.Stream, _ time.Duration, turns recovery.Turns, _ <-chan recovery.Seek) error {
+func (e *engine) Play(ctx context.Context, device playback.Device, l output.Publisher, streams []*source.Stream, _ time.Duration, turns recovery.Turns, _ *recovery.Helm) error {
 	// This fake skips probing: its playable fixtures are MPEG-TS, as the lent device advertises.
 	for _, stream := range streams {
 		stream.ContentType = media.MPEGTS
@@ -584,7 +584,7 @@ func TestADeviceGoneOnItsNetworkIsGoneToTheCastsRecovery(t *testing.T) {
 func TestACastHasOneDeviceAndPlaysOnWhenItsLenderLeaves(t *testing.T) {
 	playing, ended := make(chan struct{}), make(chan struct{})
 	c := serve(t, machinery(func(ctx context.Context, device playback.Device, _ output.Publisher, streams []*source.Stream, _ recovery.Turns) error {
-		if err := device.Play(ctx, playback.Request{URL: streams[0].URL, Stream: playback.Source{ContentType: streams[0].ContentType}}); err != nil {
+		if err := device.Play(ctx, playback.Request{URL: streams[0].URL, Stream: playback.Served{ContentType: streams[0].ContentType}}); err != nil {
 			return err
 		}
 		close(playing)
@@ -613,6 +613,33 @@ func TestACastHasOneDeviceAndPlaysOnWhenItsLenderLeaves(t *testing.T) {
 	}
 	if got := <-w; got.ended.GetStopped() == nil {
 		t.Errorf("the cast ended %v, want the stop that ended the cast its lender had left", got.ended)
+	}
+}
+
+// Castor serves nothing of it, so with the lender gone nothing would ever tell that it ended.
+func TestACastItsDeviceFetchesForItselfEndsWithItsLender(t *testing.T) {
+	playing := make(chan struct{})
+	c := serve(t, machinery(func(ctx context.Context, device playback.Device, publisher output.Publisher, streams []*source.Stream, turns recovery.Turns) error {
+		if err := handoff(ctx, device, publisher, streams, turns); err != nil {
+			return err
+		}
+		close(playing)
+		return device.AwaitEnd(ctx)
+	}).backend())
+
+	id := start(t, c, streamOf("https://cdn.example/direct"))
+	w := watching(t, c, id)
+	lending, leave := context.WithCancel(t.Context())
+	go func() { _ = lend(lending, c, id, newLentDevice()) }()
+	<-playing
+	leave()
+	select {
+	case got := <-w:
+		if got.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_DEVICE_UNREACHABLE {
+			t.Errorf("the cast ended with %v, want it failed for its lender leaving", got.ended)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cast outlived the lender of its device")
 	}
 }
 

@@ -74,7 +74,7 @@ func TestASilentSourceRunsNoBurnInAtAll(t *testing.T) {
 	c.Transcription = subtitling(&fakeTranscript{})
 	s := readingAttempt(t, c, recovery.Attempt{Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
 
-	followed, unfollow, err := s.follow(program)
+	followed, unfollow, err := s.follow(t.Context(), program)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestReleasingAReadStopsItsTranscriptionBeforeTheWorkDirGoes(t *testing.T) {
 	// Stands for the workspace, acquired before the read and so released after it.
 	var running int64
 	s.scope.Push(func() error { running = burn.attached.Load() - burn.ended.Load(); return nil })
-	followed, unfollow, err := s.follow(program)
+	followed, unfollow, err := s.follow(t.Context(), program)
 	if err != nil {
 		t.Fatal(err)
 	}

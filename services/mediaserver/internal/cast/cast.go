@@ -3,7 +3,6 @@ package cast
 import (
 	"context"
 	"errors"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/stupside/castor/internal/machine"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/lend"
 )
 
@@ -44,15 +42,9 @@ type cast struct {
 	done    chan struct{} // closes once the cast has ended
 
 	line      *lend.Line
-	device    atomic.Pointer[lend.Device]
 	publisher output.Publisher
-	// seeks reaches the attempt playing, and waits while none does.
-	seeks chan recovery.Seek
-
-	// steering is held across each of the viewer's seeks and presses, and guards parked.
-	steering sync.Mutex
-	// parked is where the viewer paused a device castor had to stop for it, nil while none is.
-	parked *time.Duration
+	// viewer is what steers the cast, nil until it has its device.
+	viewer atomic.Pointer[controls]
 }
 
 // newCast awaits its device for undriven, and no longer than parent lasts; lending it one starts the cast.
@@ -68,7 +60,6 @@ func newCast(parent context.Context, id string, publisher output.Publisher, cast
 		done:      make(chan struct{}),
 		line:      lend.NewLine(),
 		publisher: publisher,
-		seeks:     make(chan recovery.Seek),
 	}
 	c.machine = lifecycle()
 	c.now = latest.New(view{status: &castorv1.CastStatus{State: &castorv1.CastStatus_Measuring{Measuring: &castorv1.MeasuringStatus{}}}})
@@ -86,15 +77,43 @@ type view struct {
 	ended  *castorv1.Ended
 }
 
-// heard shows where the device plays while the cast is casting.
+// heard shows where the device plays while the cast is casting; a parked one stays where the viewer left it.
 func (c *cast) heard(head *castorv1.Playhead) {
 	c.now.Update(func(now view) (view, bool) {
-		casting := now.status.GetCasting()
-		if now.ended != nil || casting == nil || proto.Equal(casting.GetPlayhead(), head) {
+		if !c.machine.Is(stateCasting) || proto.Equal(now.status.GetCasting().GetPlayhead(), head) {
 			return now, false
 		}
 		next := view{status: proto.CloneOf(now.status)}
 		next.status.GetCasting().Playhead = head
 		return next, true
 	})
+}
+
+// seek and hold are the viewer's; a cast still awaiting its device plays nothing to steer.
+func (c *cast) seek(ctx context.Context, at time.Duration) error {
+	v := c.viewer.Load()
+	if v == nil {
+		return lend.ErrNotPlaying
+	}
+	return v.seek(ctx, at)
+}
+
+func (c *cast) hold(ctx context.Context, held bool) error {
+	v := c.viewer.Load()
+	if v == nil {
+		return lend.ErrNotPlaying
+	}
+	return v.hold(ctx, held)
+}
+
+// leave cuts the line to the device, and ends a parked cast, which has no delivery left to end it.
+func (c *cast) leave() {
+	c.line.Leave()
+	// Whatever was being asked of the device fails now, and shows in the cast before the next turn is taken.
+	v := c.viewer.Load()
+	_, done := v.begin(c.ctx)
+	defer done()
+	if v.parked() {
+		c.cancel(lend.ErrLenderLeft)
+	}
 }

@@ -2,7 +2,6 @@ package recovery
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -35,27 +34,17 @@ type Intent struct {
 	// Turns hears each attempt and revision.
 	Turns Turns
 
-	// Seeks moves the playing cast; nil for one that never moves.
-	Seeks <-chan Seek
+	// Helm takes the viewer's commands; nil for a cast that never moves.
+	Helm *Helm
 }
-
-// Seek asks the cast to play from At in its media; Accepted hears whether its media has that position.
-type Seek struct {
-	At time.Duration
-	// Hold has the cast wait at At, with no attempt running, until a seek that does not hold.
-	Hold     bool
-	Accepted chan<- error
-	// Leaving is called once At is known to be in the media, before the attempt playing is cut; its error refuses the seek.
-	Leaving func() error
-}
-
-// ErrNoPosition refuses a seek outside the media, or into a live one.
-var ErrNoPosition = errors.New("the media has no such position")
 
 // Turns is told the turns a cast takes, as they are taken.
 type Turns interface {
 	Attempting(try int)
 	Revising(action Action, why string)
+	// Parked is a cast that waits at at, its device stopped, and Resumed one that goes on from there.
+	Parked(at time.Duration)
+	Resumed()
 }
 
 // Attempt is one fully decided try: link, rung, fetch terms, delivery preference.

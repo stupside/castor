@@ -115,8 +115,8 @@ func (p presentation) hand(ctx context.Context, device playback.Device) error {
 		return errors.New("presentation has no validated stream")
 	}
 	req := playback.Request{URL: p.target, Captions: p.captions, Stream: p.stream(), Begins: p.reached.began}
-	if d := p.local(); d != nil {
-		req.Seeks = d.seeks
+	if d := p.local(); d != nil && d.seeks != nil {
+		req.Seeks = d.seeks.asked
 	}
 	return hand(ctx, device, req)
 }

@@ -35,11 +35,8 @@ type delivery struct {
 	pub       output.Publication
 	// rate changes how the delivery is made while the device plays it, nil for a delivery that cannot.
 	rate switchable
-	// sought hears each time the device asked for the stream from elsewhere, nil for a stream served from its start only.
-	sought <-chan struct{}
-	seeks  *playback.SeekConfirmation
-	// unserved is why the device was refused the position it last asked for, nil for a delivery that cannot change.
-	unserved func() error
+	// seeks moves the stream to where the device asks for it, nil for one served from its start only.
+	seeks *seeker
 }
 
 // switchable is a delivery whose rate can change while the device plays it.
@@ -222,8 +219,7 @@ func (s *preparation) publish(sink output.Output) (output.Publication, error) {
 func (s *preparation) relay(sink output.Output, reader *programRead, dir string, stages *stageSpec) (delivery, error) {
 	s.scope.Push(sink.Close)
 	if stream, ok := sink.(served); ok && stages != nil {
-		a := newAdjustable(s, *stages, dir, stream, sink.Audience(), reader)
-		return s.publishAdjustable(sink, a)
+		return s.publishAssembly(sink, stream, newAssembly(s, *stages, dir, sink.Audience(), reader))
 	}
 	pub, err := s.publish(sink)
 	if err != nil {
@@ -232,20 +228,23 @@ func (s *preparation) relay(sink output.Output, reader *programRead, dir string,
 	return delivery{sink: sink, output: reader, pub: pub}, nil
 }
 
-// publishAdjustable wires seeks before the first request can reach the stream.
-func (s *preparation) publishAdjustable(sink output.Output, a *adjustable) (delivery, error) {
-	var sought <-chan struct{}
+// served is the output an assembly is served through: carried on after a cut, or begun again from a seek.
+type served interface {
+	output.Continuer
+	output.Seekable
+}
+
+// publishAssembly wires seeks before the first request can reach the stream.
+func (s *preparation) publishAssembly(sink output.Output, stream served, a *assembly) (delivery, error) {
+	d := delivery{sink: sink, output: a, rate: &rateChanger{assembly: a, stream: stream}}
 	if runtime := s.attempt.Timeline().Length(); runtime != 0 && a.read.first.timeline {
-		sought = a.sought
-		if a.stream.SeekWith(runtime, a.Seek) {
-			a.seeks = new(playback.SeekConfirmation)
-		}
+		d.seeks = newSeeker(a, stream, s.scope, runtime)
 	}
-	pub, err := s.publish(sink)
-	if err != nil {
+	var err error
+	if d.pub, err = s.publish(sink); err != nil {
 		return delivery{}, err
 	}
-	return delivery{sink: sink, output: a, pub: pub, rate: a, sought: sought, seeks: a.seeks, unserved: a.Unserved}, nil
+	return d, nil
 }
 
 func (d delivery) URL() *url.URL { return d.pub.URL(d.sink.Path()) }
@@ -317,7 +316,7 @@ func (s *preparation) stageSpec(opts encodePlan, dir string, reader *pull) *stag
 				KeepTimeline: true,
 			}, nil
 		},
-		probe:   func(src *pull) media.ProbeInfo { return s.bufferedFacts(src).Probe },
+		measure: s.bufferedFacts,
 		encoder: production.Encoder{Path: s.FFmpegPath, Dir: dir},
 		pool:    s.Encoders,
 		ladder:  rungs,
@@ -349,9 +348,11 @@ func (s *preparation) produceChain(
 		return delivery{}, err
 	}
 
-	a := newAdjustable(s, spec, dir, stream, prepared.Output.Audience(), reader)
+	a := newAssembly(s, spec, dir, prepared.Output.Audience(), reader)
 	a.current.chain = startStages(s.ctx, a.current.run, reader, newStage(proc, in, reader.first, encoderOpts), 0, 0, a.handed, prepared.Write)
-	return s.publishAdjustable(prepared.Output, a)
+	// A seek that replaces the chain releases what it made, which the attempt would hold to its end.
+	a.current.chain.scope.Push(prepared.Output.Close)
+	return s.publishAssembly(prepared.Output, stream, a)
 }
 
 // carried is the audio codec opts gives the device, which a change of rate keeps.

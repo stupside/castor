@@ -215,7 +215,7 @@ func TestCancellationJoinsHealthControlBeforeReleasingResources(t *testing.T) {
 // A relayed cast copies at first, so what wedges is the encoder a change of rate cut in, not the plan it began with.
 func TestAWedgeIsBlamedOnTheEncoderMakingTheDeliveryWhenItWedged(t *testing.T) {
 	hardware := encoding.EncodeOptions{Video: codec.Encode(codec.VideoEncode{Encoder: encoder.Encoder{Name: "h264_videotoolbox", Hardware: true}})}
-	relayed := &adjustable{read: newProgramRead(&pull{proc: finished(t)})}
+	relayed := &assembly{read: newProgramRead(&pull{proc: finished(t)})}
 	for _, tt := range []struct {
 		name  string
 		chain *stages
@@ -236,7 +236,7 @@ func TestAWedgeIsBlamedOnTheEncoderMakingTheDeliveryWhenItWedged(t *testing.T) {
 func TestThePlayingWatchReadsTheDevicesPlayback(t *testing.T) {
 	dev := &fakeDevice{}
 	read := feed{buffered: &buffered{reader: newProgramRead(&pull{})}}
-	if m := playingMonitor(read, delivery{output: &adjustable{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, dev); m.Player != health.Player(dev) {
+	if m := playingMonitor(read, delivery{output: &rateChanger{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, dev); m.Player != health.Player(dev) {
 		t.Errorf("monitored with player %v, want the device", m.Player)
 	}
 }
@@ -245,18 +245,18 @@ func TestThePlayingWatchReadsTheDevicesPlayback(t *testing.T) {
 func TestThePlayingWatchIsToldHowFarTheDeliveryListsMedia(t *testing.T) {
 	read := feed{buffered: &buffered{reader: newProgramRead(&pull{})}}
 	listing := &fakeMechanism{published: func() time.Duration { return 42 * time.Second }}
-	m := playingMonitor(read, delivery{output: &adjustable{}, sink: listing}, nil, 6_000_000, 0, &fakeDevice{})
+	m := playingMonitor(read, delivery{output: &rateChanger{}, sink: listing}, nil, 6_000_000, 0, &fakeDevice{})
 	if m.Published == nil || m.Published() != 42*time.Second {
 		t.Errorf("monitored without the delivery's listing, want its 42s")
 	}
-	if m := playingMonitor(read, delivery{output: &adjustable{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, &fakeDevice{}); m.Published != nil {
+	if m := playingMonitor(read, delivery{output: &rateChanger{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, &fakeDevice{}); m.Published != nil {
 		t.Error("monitored with a listing for a delivery that states none")
 	}
 }
 
 // A watch begun again after a seek is told the rate its delivery was changed to, not the cast's own ceiling.
 func TestThePlayingWatchStartsFromTheRateTheDeliveryIsMadeAt(t *testing.T) {
-	lighter := &adjustable{ceiling: 3_000_000}
+	lighter := &rateChanger{assembly: &assembly{ceiling: 3_000_000}}
 	read := feed{buffered: &buffered{reader: newProgramRead(&pull{})}}
 	if m := playingMonitor(read, delivery{output: lighter, rate: lighter, sink: &fakeMechanism{}}, nil, 6_000_000, 0, &fakeDevice{}); m.Asked != 3_000_000 {
 		t.Errorf("asked %s, want the 3 Mbit/s the delivery is made at", m.Asked)

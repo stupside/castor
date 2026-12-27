@@ -61,12 +61,15 @@ func Cast(ctx context.Context, in Intent, run Runner, resolver SourceResolver) e
 		slog.InfoContext(ctx, "attempt", "try", a.Try, "candidate", a.candidate+1, "candidates", len(in.Candidates))
 		in.Turns.Attempting(a.Try)
 
-		out, sought := steer(ctx, run, a, in.Seeks)
+		out, sought, abandoned := steer(ctx, run, a, in)
 		if sought != nil {
 			// A seek supersedes playback failures, but the next attempt needs
 			// the previous one to have released its resources successfully.
 			if interrupted, ok := errors.AsType[*Interrupted](out.Err); ok && interrupted.Failure != nil {
 				return cancellation(ctx, out.Err)
+			}
+			if abandoned != nil {
+				return abandoned
 			}
 			slog.InfoContext(ctx, "the viewer moved the cast", "to", sought.Program.Start)
 			led.admit(*sought)
@@ -122,61 +125,6 @@ func cancellation(ctx context.Context, err error) error {
 		return err
 	}
 	return errors.Join(cause, err)
-}
-
-var errSought = errors.New("the viewer moved the cast")
-
-// Wait briefly after the last seek before reopening and measuring the source.
-const seekSettle = 400 * time.Millisecond
-
-// steer joins the current attempt before starting the last accepted seek, which waits while it holds.
-// A nil timeout disables the quiet period until the first valid seek.
-func steer(ctx context.Context, run Runner, a Attempt, seeks <-chan Seek) (Outcome, *Attempt) {
-	attempt, cut := context.WithCancelCause(ctx)
-	defer cut(nil)
-
-	ran := make(chan Outcome, 1)
-	go func() { ran <- run.Run(attempt, a) }()
-
-	var out Outcome
-	var next *Attempt
-	var timeout <-chan time.Time
-	held := false
-	for ran != nil || timeout != nil || held {
-		select {
-		case out = <-ran:
-			ran = nil
-		case s, open := <-seeks:
-			if !open {
-				seeks, timeout, held = nil, nil, false
-				continue
-			}
-
-			target, ok := a.at(s.At)
-			if !ok || (s.Hold && a.Program.Live()) {
-				s.Accepted <- fmt.Errorf("%w: %s", ErrNoPosition, s.At)
-				continue
-			}
-
-			if err := s.Leaving(); err != nil {
-				s.Accepted <- err
-				continue
-			}
-			target.Try = a.Try + 1
-			next, held = &target, s.Hold
-			s.Accepted <- nil
-			cut(errSought)
-			timeout = time.After(seekSettle)
-		case <-timeout:
-			timeout = nil
-		case <-ctx.Done():
-			if ran != nil {
-				out = <-ran
-			}
-			return out, next
-		}
-	}
-	return out, next
 }
 
 // climbWait is none for the best ranked link, for a live one, which has no place to resume at on another, and once a climb found none to read.

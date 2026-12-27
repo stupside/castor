@@ -114,7 +114,7 @@ A TV handed a continuous stream is followed this way. A TV handed a playlist is 
 
 - Castor reads the source once into a buffer on disk. Encoders run about 10 seconds ahead of the TV, so a change reaches it within seconds.
 - Every 5 seconds it asks the TV where it is, and measures how fast it played over the last 30 seconds. A TV that reports no position is judged by how many bytes it takes.
-- **Too slow** (under 0.9× real time): the stream drops to 0.75 of what the TV took, never under 1 Mbit/s. A TV that keeps up is never lightened.
+- **Too slow** (under 0.9× real time, or taking the stream so slowly that it runs out within 20 seconds): the stream drops to 0.75 of what the TV took, never under 1 Mbit/s. A TV that keeps up is never lightened.
 - **Room to spare** (0.97× or better for 3 minutes): castor tries a heavier stream, then every 90 seconds once one holds. If the TV falls behind, it goes back at once and leaves that rate alone for 10, then 20, then 40 minutes.
 - A paused TV can stop reading for as long as it likes; only the health watch decides a TV is gone.
 - Nothing carries over between casts: each starts at your `max_bitrate`, which covers picture and sound together.
@@ -123,16 +123,35 @@ A TV handed a continuous stream is followed this way. A TV handed a playlist is 
 
 A client seek normally starts a new attempt on the same link. A DLNA TV can also request a position on the existing URL when Castor serves a seekable MPEG-TS stream. This requires a known duration and a stable source clock.
 
-Samsung TVs get matching seek information in the metadata and the HTTP headers. For a client seek, Castor asks the TV to seek within the current stream. The TV's request for that position confirms the move, however long Castor then takes to serve it. Without one, Castor tries to stop the TV before reloading at that position.
+Samsung TVs get matching seek information in the metadata and the HTTP headers. For a client seek, Castor asks the TV to seek within the current stream. The TV's request for that position confirms the move, however long Castor then takes to serve it. A TV that refuses because it still loads from the last seek is asked again once it has. Without a request, Castor tries to stop the TV before reloading at that position.
 
 When a Samsung TV resumes or seeks, Castor reuses the buffered source if it has finished or contains at least 20 seconds beyond the requested position. Playback begins at the preceding keyframe. A transcode can restart from that buffer without fetching the source again.
 
-When a renderer explicitly reports that Pause is unsupported, Castor can pause a finite recording by stopping playback and saving the position. A refused Stop leaves the attempt active, while a TV that does not answer is taken to have stopped. The position is the last one the TV gave, or how long it has played for one that never gives any. While paused, seeks update the saved position and Resume starts a new attempt. Live streams require native pause support.
+When a renderer explicitly reports that Pause is unsupported, Castor can pause a finite recording by stopping playback and saving the position. A refused Stop leaves the attempt active, while a TV that does not answer is taken to have stopped. The position is the last one the TV gave, or how long it has played for one that never gives any. While paused, seeks update the saved position and Resume starts a new attempt. A cast paused this way ends as stopped once nobody has moved or resumed it for 6 hours. Live streams require native pause support.
+
+A seek does not end the pause of a recording. A paused TV that cannot seek within its stream is stopped, and the cast waits at the new position in the same way.
+
+A pause the TV makes by itself goes straight to it. Seeks, and any other pause, go to the loop that runs the attempts, which alone decides whether an attempt runs. It takes one command at a time. Where the TV does not make the seek within its stream, the loop moves the TV off that stream, shows the change, and only then answers:
+
+```mermaid
+flowchart LR
+    steady([Attempt playing]) -- seek the TV does not make --> settling[Settling<br/>0.4 s for another seek]
+    steady -- pause the TV cannot make,<br/>or seek while paused --> parked[Parked<br/>no attempt runs]
+    parked -- seek --> parked
+    parked -- resume --> settling
+    parked -- 6 h alone --> stopped([Cast stopped])
+    settling -- seek --> settling
+    settling -- quiet --> next([Next attempt])
+    classDef mediaNode fill:#dcfce7,stroke:#16a34a,color:#111
+    class steady,settling,parked,next,stopped mediaNode
+```
 
 ### Changing the stream mid-play
 
 - A change is a cut at a keyframe: the running encoder stops and a new one starts there, so the TV sees one continuous stream.
 - If the source has a quality that fits the new rate, castor switches to it. That needs a keyframe both qualities share within 20 ms and the same codecs; otherwise castor encodes the current quality lighter.
+- A quality that does not match is not tried again in that attempt. One that could not be read or measured is tried again at the next change.
+- A seek calls off a change that is still being prepared, and none begins until the seek is over.
 - Sound already sent is not sent again.
 - Only MPEG-TS streams can be cut this way.
 

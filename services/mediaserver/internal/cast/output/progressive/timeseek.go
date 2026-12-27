@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
 const (
@@ -21,10 +24,25 @@ const (
 	lengthHeader      = "MediaInfo.sec"
 )
 
-// describeSeeks tells the device what it may ask for of a stream served from any position.
-func (s *Stream) describeSeeks(w http.ResponseWriter, r *http.Request) {
-	if s.o.TimeSeek != nil {
-		for k, v := range s.o.TimeSeek.Headers {
+// timeSeeks answers a device that asks for the stream from a position in time.
+type timeSeeks struct {
+	*runs
+	// told is how the device is told that it may, nil for one that is not.
+	told    *media.TimeSeek
+	runtime time.Duration
+	seeker  output.Seeker
+}
+
+// SeekWith lets a device ask for the stream from a position within runtime.
+func (s *Stream) SeekWith(runtime time.Duration, seek output.Seeker) bool {
+	s.seeks = &timeSeeks{runs: &s.runs, told: s.o.TimeSeek, runtime: runtime, seeker: seek}
+	return s.o.TimeSeek != nil
+}
+
+// describe tells the device what it may ask for of a stream served from any position.
+func (s *timeSeeks) describe(w http.ResponseWriter, r *http.Request) {
+	if s.told != nil {
+		for k, v := range s.told.Headers {
 			w.Header().Set(k, v)
 		}
 		s.stateRange(w, r)
@@ -35,7 +53,7 @@ func (s *Stream) describeSeeks(w http.ResponseWriter, r *http.Request) {
 }
 
 // stateRange answers a Samsung's npt=0- HEAD before it plays: without it, its remote's seek asks for no position.
-func (s *Stream) stateRange(w http.ResponseWriter, r *http.Request) {
+func (s *timeSeeks) stateRange(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(seekableHeader, fmt.Sprintf("1 npt=0.000-%.3f", s.runtime.Seconds()))
 	from := s.Began()
 	if asked := r.Header.Get(timeSeekHeader); asked != "" {
@@ -50,24 +68,20 @@ func (s *Stream) stateRange(w http.ResponseWriter, r *http.Request) {
 }
 
 // rangeFrom is the TimeSeekRange of a response from at to the end of the stream.
-func (s *Stream) rangeFrom(at time.Duration) string {
+func (s *timeSeeks) rangeFrom(at time.Duration) string {
 	end := s.runtime.Seconds()
 	return fmt.Sprintf("npt=%.3f-%.3f/%.3f", at.Seconds(), end, end)
 }
 
 // seekTo has the stream begin again at the position asked, for this request and every one after it.
-func (s *Stream) seekTo(ctx context.Context, w http.ResponseWriter, r *http.Request, asked string) (served, bool) {
+func (s *timeSeeks) seekTo(ctx context.Context, w http.ResponseWriter, r *http.Request, asked string) (served, bool) {
 	at, ok := nptStart(asked)
 	slog.InfoContext(ctx, "stream seek", "from", r.RemoteAddr, "user_agent", r.UserAgent(), "asked", asked, "at", at)
-	switch {
-	case s.seek == nil:
-		http.Error(w, "this stream is served from its start only", http.StatusNotAcceptable)
-		return served{}, false
-	case !ok || at >= s.runtime:
+	if !ok || at >= s.runtime {
 		http.Error(w, "the position asked for is not in the stream", http.StatusRequestedRangeNotSatisfiable)
 		return served{}, false
 	}
-	if err := s.seek(ctx, at); err != nil {
+	if err := s.seeker(ctx, at); err != nil {
 		slog.WarnContext(ctx, "the stream could not be made from the position asked for", "at", at, "error", err)
 		http.Error(w, "the stream could not be made from there", http.StatusServiceUnavailable)
 		return served{}, false

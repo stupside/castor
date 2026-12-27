@@ -1786,7 +1786,7 @@ export const AudioCodecSchema: GenEnum<AudioCodec> = /*@__PURE__*/
  */
 export const DeviceService: GenService<{
   /**
-   * Drive lends a device for the whole cast, which starts once lent and plays on if its lender leaves.
+   * Drive lends a device for the whole cast, which starts once lent. If its lender leaves, a cast castor serves plays on, and one the device fetches from its origin ends.
    *
    * @generated from rpc castor.media.v1.DeviceService.Drive
    */

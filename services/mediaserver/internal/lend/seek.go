@@ -7,14 +7,15 @@ import (
 	"time"
 
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const (
-	// seekWait is how long a device has to answer a seek, and askWait to ask for the stream from there once it did.
-	seekWait = 5 * time.Second
+	// seekWait is how long a device has to answer a seek, the last one it still loads from included, and askWait to ask for the stream from there once it did.
+	seekWait = 8 * time.Second
 	askWait  = time.Second
-	// parkWait outlasts the actions the API server makes to stop a renderer, each of which it bounds.
+	// parkWait bounds the stop of a park: a renderer slower than that is taken to have stopped, though it may still be being told to.
 	parkWait = 10 * time.Second
 	// leaveWait is short, as the device is handed another stream whether or not it stopped.
 	leaveWait = 2 * time.Second
@@ -25,26 +26,41 @@ var errNotAsked = errors.New("the device did not ask for the stream from there")
 
 // Seek has the device move to at within the stream it plays, false where castor has to prepare one from there.
 func (d *Device) Seek(ctx context.Context, at time.Duration) bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	within := at - d.begins
-	if d.seeks == nil || ctx.Err() != nil || !d.streaming() || within < 0 || within >= d.runtime {
+	if d.turn.Acquire(ctx, 1) != nil {
+		return false
+	}
+	defer d.turn.Release(1)
+	stream, plays := d.current()
+	within := at - stream.begins
+	if !plays || stream.seeks == nil || within < 0 || within >= stream.runtime {
 		return false
 	}
 	// The contract seeks to a whole second, so that is the position the device asks for.
 	within = within.Truncate(time.Second)
-	if err := d.seekWithin(ctx, within); err != nil {
+	if err := d.seekWithin(ctx, stream.seeks, within); err != nil {
 		slog.InfoContext(ctx, "the device did not seek within its stream, so castor prepares one from there", "at", at, "error", err)
 		return false
 	}
-	d.said.At, d.said.Asked = within, time.Now()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.streaming() {
+		return false
+	}
+	d.drop()
+	d.place(within, time.Now())
 	d.publish()
-	d.accepted = d.requested
 	return true
 }
 
-func (d *Device) seekWithin(ctx context.Context, within time.Duration) error {
-	asked, forget := d.seeks.Expect(within)
+// current is the stream the device plays, false where it plays none.
+func (d *Device) current() (handed, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.stream, d.streaming()
+}
+
+func (d *Device) seekWithin(ctx context.Context, seeks *playback.SeekConfirmation, within time.Duration) error {
+	asked, forget := seeks.Expect(within)
 	defer forget()
 	answering, cancel := context.WithTimeout(ctx, seekWait)
 	defer cancel()
@@ -69,8 +85,10 @@ func (d *Device) seekWithin(ctx context.Context, within time.Duration) error {
 
 // Park stops the device and leaves its stream, for a viewer's pause it cannot make itself. A device that refuses plays on.
 func (d *Device) Park(ctx context.Context) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	if d.turn.Acquire(ctx, 1) != nil {
+		return context.Cause(ctx)
+	}
+	defer d.turn.Release(1)
 	if !d.streaming() {
 		return ErrNotPlaying
 	}
@@ -82,21 +100,18 @@ func (d *Device) Park(ctx context.Context) error {
 	return nil
 }
 
-// Leave drops the stream the device plays, if any, for another. It refuses once ctx ended.
-func (d *Device) Leave(ctx context.Context) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if err := context.Cause(ctx); err != nil {
-		return err
-	}
-	// A device that asks for positions would ask for one of a stream being withdrawn.
-	if d.seeks != nil && d.streaming() {
-		if err := d.stop(ctx, leaveWait); err != nil {
-			slog.InfoContext(ctx, "the device did not stop before its stream was replaced", "error", err)
+// Leave drops the stream the device plays, if any, for another.
+func (d *Device) Leave(ctx context.Context) {
+	if d.turn.Acquire(ctx, 1) == nil {
+		defer d.turn.Release(1)
+		// A device that asks for positions would ask for one of a stream being withdrawn.
+		if stream, plays := d.current(); plays && stream.seeks != nil {
+			if err := d.stop(ctx, leaveWait); err != nil {
+				slog.InfoContext(ctx, "the device did not stop before its stream was replaced", "error", err)
+			}
 		}
 	}
 	d.leaveStream(ctx)
-	return nil
 }
 
 func (d *Device) stop(ctx context.Context, wait time.Duration) error {
@@ -112,13 +127,13 @@ func (d *Device) Where() time.Duration {
 	now := time.Now()
 	at := d.said.At
 	switch {
-	case d.said.Asked.IsZero():
-		at = now.Sub(d.handed) - d.said.Stopped.For(now)
+	case !d.known():
+		at = now.Sub(d.stream.at) - d.said.Stopped.For(now)
 	case !d.moves.State().held():
 		at += now.Sub(d.said.Asked)
 	}
-	if d.runtime > 0 {
-		at = min(at, d.runtime)
+	if d.stream.runtime > 0 {
+		at = min(at, d.stream.runtime)
 	}
-	return d.begins + at
+	return d.stream.begins + at
 }

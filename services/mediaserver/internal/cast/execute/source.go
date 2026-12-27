@@ -28,11 +28,22 @@ func (s *sourceReads) open(program media.Program) (encoding.ProgramSource, error
 	return encoding.NewProgramSource(program, s.attempt.Fetch, s.Binary, s.InputArgs)
 }
 
-// follow points the inputs whose timelines castor keeps at castor's republished playlists, which unfollow gives back.
-func (s *sourceReads) follow(program media.Program) (followed media.Program, unfollow func() error, err error) {
-	followed, unfollow, err = s.Timelines.Republish(s.ctx, program)
+// follow points the inputs whose timelines castor keeps at castor's republished playlists, which unfollow gives back; ctx bounds only opening them.
+func (s *sourceReads) follow(ctx context.Context, program media.Program) (followed media.Program, unfollow func() error, err error) {
+	serving, stop := context.WithCancel(s.ctx)
+	detach := context.AfterFunc(ctx, stop)
+	followed, release, err := s.Timelines.Republish(serving, program)
+	opened := detach()
 	if err != nil {
+		stop()
 		return media.Program{}, nil, &timelineUnreadable{err: err}
+	}
+	unfollow = func() error {
+		defer stop()
+		return release()
+	}
+	if !opened {
+		return media.Program{}, nil, errors.Join(context.Cause(ctx), unfollow())
 	}
 	return followed, unfollow, nil
 }
@@ -58,7 +69,7 @@ func (s *sourceReads) at(
 	known *media.ProbeInfo,
 ) (_ *pull, first splice.Cut, err error) {
 	program.Start = start
-	followed, unfollow, err := s.follow(program)
+	followed, unfollow, err := s.follow(ctx, program)
 	if err != nil {
 		return nil, first, err
 	}
@@ -100,14 +111,16 @@ func (s *sourceReads) at(
 		return nil, first, err
 	}
 	rel.Push(pulled.spool.Close)
-	rel.Worker(func() { pulled.stop(nil) }, pulled.joined)
+	// The program's read reports how it ended while it speaks for the cast; releasing it only waits.
+	rel.Worker(func() { pulled.stop(nil) }, func() error { <-pulled.done; return nil })
 	// The timeline serves only this read, so it is given back once another read replaces it, not with rel.
 	unfollowed := make(chan error, 1)
 	go func() { <-pulled.done; unfollowed <- unfollow() }()
 	rel.Worker(nil, func() error { return <-unfollowed })
 	first, err = nextCut(ctx, pulled, 0)
 	if err != nil {
-		return nil, first, err
+		pulled.stop(nil)
+		return nil, first, errors.Join(err, pulled.joined())
 	}
 	// A seek can land at the beginning of the segment containing start.
 	pulled.begins = from.programAt(first.PTS)

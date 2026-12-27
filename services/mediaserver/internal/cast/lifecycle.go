@@ -24,6 +24,8 @@ const (
 	eventRank
 	eventAttempt
 	eventRevise
+	eventPark
+	eventResume
 	eventEnd
 	eventAbandon
 )
@@ -35,6 +37,8 @@ func (e castEvent) String() string {
 		eventRank:       "rank",
 		eventAttempt:    "attempt",
 		eventRevise:     "revise",
+		eventPark:       "park",
+		eventResume:     "resume",
 		eventEnd:        "end",
 		eventAbandon:    "abandon",
 	}[e]
@@ -46,6 +50,8 @@ const (
 	stateAwaiting castState = iota
 	stateMeasuring
 	stateCasting
+	// stateParked is a cast whose device castor stopped for the viewer's pause, with no attempt running.
+	stateParked
 	stateEnded
 )
 
@@ -54,6 +60,7 @@ func (s castState) String() string {
 		stateAwaiting:  "awaiting",
 		stateMeasuring: "measuring",
 		stateCasting:   "casting",
+		stateParked:    "parked",
 		stateEnded:     "ended",
 	}[s]
 }
@@ -67,7 +74,10 @@ func lifecycle() *machine.Machine[castState, castEvent] {
 		{On: eventRank, From: []castState{stateMeasuring}, To: stateMeasuring},
 		{On: eventAttempt, From: []castState{stateMeasuring, stateCasting}, To: stateCasting},
 		{On: eventRevise, From: []castState{stateCasting}, To: stateCasting},
-		{On: eventEnd, From: []castState{stateMeasuring, stateCasting}, To: stateEnded},
+		// A seek parks a parked cast again, somewhere else.
+		{On: eventPark, From: []castState{stateCasting, stateParked}, To: stateParked},
+		{On: eventResume, From: []castState{stateParked}, To: stateCasting},
+		{On: eventEnd, From: []castState{stateMeasuring, stateCasting, stateParked}, To: stateEnded},
 		// Only a cast still awaiting is abandoned, so a grace that runs out as a device is lent changes nothing.
 		{On: eventAbandon, From: []castState{stateAwaiting}, To: stateEnded},
 	}, nil)
@@ -110,17 +120,19 @@ func (c *cast) lend(caps media.Capabilities) error {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("this cast already has its device"))
 	}
 	d := lend.NewDevice(c.line, caps, func() { c.cancel(lend.ErrLenderLeft) }, c.heard)
-	c.device.Store(d)
-	go c.run(d)
+	helm := recovery.NewHelm(d)
+	c.viewer.Store(&controls{cast: c.ctx, device: d, helm: helm, parked: func() bool { return c.machine.Is(stateParked) }})
+	go c.run(d, helm)
 	return nil
 }
 
-// end ends the cast by event with outcome: nil ended, errStopped stopped, else why it failed.
+// end ends the cast by event with outcome: nil ended, errStopped or a viewer who never came back stopped, else why it failed.
 func (c *cast) end(event castEvent, outcome error) {
 	ended := &castorv1.Ended{Result: &castorv1.Ended_Completed{Completed: &emptypb.Empty{}}}
 	interrupted, _ := errors.AsType[*recovery.Interrupted](outcome)
 	switch {
-	case errors.Is(outcome, errStopped) && (interrupted == nil || interrupted.Failure == nil):
+	case errors.Is(outcome, recovery.ErrNeverResumed),
+		errors.Is(outcome, errStopped) && (interrupted == nil || interrupted.Failure == nil):
 		ended.Result = &castorv1.Ended_Stopped{Stopped: &emptypb.Empty{}}
 	case outcome != nil:
 		ended.Result = &castorv1.Ended_Failed{Failed: &castorv1.Failure{Code: failureCode(outcome), Message: outcome.Error()}}

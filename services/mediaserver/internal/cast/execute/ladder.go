@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
@@ -56,6 +57,11 @@ func (s *preparation) ladder() *ladder {
 func (l *ladder) choose(current source.Rendition, ceiling media.Bitrate) (source.Rendition, bool) {
 	best := source.Origin{Renditions: l.rungs}.Choose(l.maxHeight, ceiling, source.ByBitrate)
 	return best, !best.Is(current)
+}
+
+// drop leaves rung out of every later choice.
+func (l *ladder) drop(rung source.Rendition) {
+	l.rungs = slices.DeleteFunc(l.rungs, rung.Is)
 }
 
 // program is rung's, resolved again.

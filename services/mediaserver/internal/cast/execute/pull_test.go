@@ -33,7 +33,7 @@ func TestTheReadsFloorEncodeIsCappedAtTheCastsCeiling(t *testing.T) {
 	program := programFromStream(t, origin.stream())
 
 	s := readingAttempt(t, c, recovery.Attempt{Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline), Decode: media.Axes{Video: true}})
-	followed, unfollow, err := s.follow(program)
+	followed, unfollow, err := s.follow(t.Context(), program)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +108,45 @@ func TestAStoppedReadIsTruncatedButNotFailed(t *testing.T) {
 	}
 	if !errors.Is(sp.Err(), context.Canceled) {
 		t.Errorf("a stopped read left its spool %v, want it truncated", sp.Err())
+	}
+}
+
+// What a read missed long ago is its failure where it ended by itself, not where castor had no more use for it.
+func TestOnlyAReadThatEndedByItselfFailsOnWhatItMissed(t *testing.T) {
+	const missed = "echo '[hls @ 0x1] [warning] Segment 3 of playlist 0 failed too many times, skipping' >&2"
+	for name, tt := range map[string]struct {
+		script  string
+		stopped bool
+	}{
+		"it ended by itself": {script: missed},
+		"castor stopped it":  {script: missed + "; exec yes", stopped: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sp, err := storage.NewSpool(filepath.Join(t.TempDir(), "spool.ts"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
+			defer stop()
+			proc, err := ffmpeg.Start(ctx, "sh", ffmpeg.Command{Args: []string{"-c", tt.script}}, ffmpeg.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &pull{proc: proc, spool: sp, done: make(chan struct{})}
+			go p.run(ctx)
+			for !proc.LostMedia() {
+				if ctx.Err() != nil {
+					t.Fatal("the line was never read")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if tt.stopped {
+				stop()
+			}
+			if err := p.joined(); (err == nil) != tt.stopped {
+				t.Errorf("the read ended with %v, want a failure: %t", err, !tt.stopped)
+			}
+		})
 	}
 }
 

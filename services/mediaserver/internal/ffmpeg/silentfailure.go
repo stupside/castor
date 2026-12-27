@@ -2,6 +2,8 @@ package ffmpeg
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -20,11 +22,6 @@ var silentFailures = []silentFailure{
 		marker: "AAC bitstream not in ADTS format and extradata missing",
 	},
 	{
-		// A response shorter than its Content-Length; ffmpeg keeps what arrived and moves on.
-		marker: "Stream ends prematurely",
-		lost:   true,
-	},
-	{
 		// The HLS demuxer drops a segment it could not open and carries on to exit 0.
 		marker: "failed too many times, skipping",
 		lost:   true,
@@ -40,6 +37,15 @@ var silentFailures = []silentFailure{
 	},
 }
 
+// answerCut is an answer shorter than its Content-Length, and answerResumed its reader asking for the rest; each refused try is reported cut again.
+var (
+	answerCut     = regexp.MustCompile(`(\[\w+ @ \w+\]).* Stream ends prematurely (at \d+)`)
+	answerResumed = regexp.MustCompile(`(\[\w+ @ \w+\]).* Will reconnect (at \d+)`)
+)
+
+// cutAnswer is where an answer was cut, and the line that says so.
+type cutAnswer struct{ connection, at, line string }
+
 // SilentFailure returns a non-nil error once ffmpeg printed unplayable-output line, or nil.
 func (p *Process) SilentFailure() error { return p.markers.failure() }
 
@@ -52,16 +58,30 @@ type markerWatch struct {
 	// silent is the FIRST silent-failure line (nil until one appears).
 	silent error
 	lost   bool
+	// cuts are the answers cut and not resumed since.
+	cuts []cutAnswer
 }
 
 func (w *markerWatch) Observe(line string) {
+	if m := answerCut.FindStringSubmatch(line); m != nil {
+		w.mu.Lock()
+		w.cuts = append(w.cuts, cutAnswer{connection: m[1], at: m[2], line: line})
+		w.mu.Unlock()
+		return
+	}
+	if m := answerResumed.FindStringSubmatch(line); m != nil {
+		w.mu.Lock()
+		w.cuts = slices.DeleteFunc(w.cuts, func(c cutAnswer) bool { return c.connection == m[1] && c.at == m[2] })
+		w.mu.Unlock()
+		return
+	}
 	for _, f := range silentFailures {
 		if !strings.Contains(line, f.marker) {
 			continue
 		}
 		w.mu.Lock()
 		if w.silent == nil {
-			w.silent = fmt.Errorf("ffmpeg produced unplayable output: %s", line)
+			w.silent = unplayable(line)
 		}
 		w.lost = w.lost || f.lost
 		w.mu.Unlock()
@@ -72,11 +92,18 @@ func (w *markerWatch) Observe(line string) {
 func (w *markerWatch) failure() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.silent == nil && len(w.cuts) != 0 {
+		return unplayable(w.cuts[0].line)
+	}
 	return w.silent
+}
+
+func unplayable(line string) error {
+	return fmt.Errorf("ffmpeg produced unplayable output: %s", line)
 }
 
 func (w *markerWatch) lostMedia() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.lost
+	return w.lost || len(w.cuts) != 0
 }

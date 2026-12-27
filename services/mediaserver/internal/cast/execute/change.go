@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/stupside/castor/services/mediaserver/internal/cast/encoding"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/production"
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
@@ -28,8 +30,17 @@ const (
 	matchCuts = 8
 )
 
-// errNotTheSame is a rung that does not carry the same pictures and sound as the one being left.
-var errNotTheSame = errors.New("the rung carries other media than the one it would replace")
+// errUnmatched is a rung a device cannot follow from the one being left, which no later try changes.
+var errUnmatched = errors.New("the rung does not match the one it would replace")
+
+// errSought is why a change of rate the viewer moved the cast during was not made.
+var errSought = errors.New("the viewer moved the cast meanwhile")
+
+// measured reports that a probe says all carriesSame compares: a buffer just begun can name its sound and not say how it is made.
+func measured(f inspection.Facts) bool {
+	p := f.Probe
+	return f.Complete && (!p.HasVideo() || p.VideoCodec != "") && (!p.HasAudio() || p.AudioChannels != 0 && p.AudioSampleRate != 0)
+}
 
 // carriesSame reports that two reads carry the same codecs and sound, which is what a device can follow from one to the other.
 func carriesSame(a, b media.ProbeInfo) bool {
@@ -58,23 +69,133 @@ func (c *change) abandon() {
 	}
 }
 
-// plan is the change to ceiling from the read from to the one the cast reads now, or to another rung of the source when the ladder says; offset is the byte of from the delivery has passed.
-func (a *adjustable) plan(ctx context.Context, from *pull, offset func() int64, ceiling media.Bitrate) (*change, error) {
-	// A move still waiting for the device has the cast read another rung than the one it leaves, which has stopped.
-	to := a.read.current()
-	if a.spec.ladder != nil {
-		if rung, ok := a.spec.ladder.choose(to.rung, ceiling); ok {
-			c, err := a.moveTo(ctx, from, offset, rung, ceiling)
-			if err == nil {
-				return c, nil
-			}
-			if cause := context.Cause(ctx); cause != nil {
-				return nil, cause
-			}
-			slog.WarnContext(ctx, "the cast could not move to another rung of its source, so it is made lighter from the one it reads", "rung", rung.Bitrate.String(), "error", err)
-		}
+// rateChanger changes the rate a stream is made at while the device plays it.
+type rateChanger struct {
+	*assembly
+	stream output.Continuer
+}
+
+var _ switchable = (*rateChanger)(nil)
+
+// Switch cuts the delivery over to the plan for ceiling at the next keyframe it is not past; a newer ask replaces a cut still waiting for the device.
+func (r *rateChanger) Switch(ctx context.Context, ceiling media.Bitrate) (int64, error) {
+	ctx, callOff := context.WithCancelCause(ctx)
+	defer callOff(nil)
+	if err := r.beginChange(callOff); err != nil {
+		return 0, err
 	}
-	opts, err := a.spec.plan(to, ceiling)
+	if r.changing.Acquire(ctx, 1) != nil {
+		return 0, context.Cause(ctx)
+	}
+	defer r.changing.Release(1)
+	from, err := r.changeRate(ctx, ceiling)
+	if err != nil {
+		return 0, err
+	}
+	r.limit(ceiling)
+	return from, nil
+}
+
+// changeRate moves the cast to the rung that fits ceiling, and where it cannot, has the one it reads made to it.
+func (r *rateChanger) changeRate(ctx context.Context, ceiling media.Bitrate) (int64, error) {
+	rung, ok := r.otherRung(ceiling)
+	if !ok {
+		return r.cutTo(ctx, ceiling, nil)
+	}
+	from, err := r.cutTo(ctx, ceiling, &rung)
+	if err == nil {
+		return from, nil
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		return 0, cause
+	}
+	if errors.Is(err, errUnmatched) {
+		r.spec.ladder.drop(rung)
+	}
+	slog.WarnContext(ctx, "the cast could not move to another rung of its source, so the one it reads is made to the rate", "rung", rung.Bitrate.String(), "ceiling", ceiling.String(), "error", err)
+	return r.cutTo(ctx, ceiling, nil)
+}
+
+// otherRung is the rung to move to for ceiling, false where the cast stays on the one it reads.
+func (r *rateChanger) otherRung(ceiling media.Bitrate) (source.Rendition, bool) {
+	if r.spec.ladder == nil {
+		return source.Rendition{}, false
+	}
+	select {
+	case <-r.read.Done():
+		// The rest of the program is buffered already.
+		return source.Rendition{}, false
+	default:
+		return r.spec.ladder.choose(r.read.current().rung, ceiling)
+	}
+}
+
+// cutTo cuts the delivery over to the plan for ceiling from rung, nil for the one the cast reads.
+func (r *rateChanger) cutTo(ctx context.Context, ceiling media.Bitrate, rung *source.Rendition) (int64, error) {
+	chain := r.now().chain
+	if chain == nil {
+		return r.startEncoding(ctx, ceiling, rung)
+	}
+	cur := chain.current()
+	c, err := r.plan(ctx, cur.src, cur.in.Offset, ceiling, rung)
+	if err != nil {
+		return 0, err
+	}
+	if c.makes(cur.opts) && chain.keep(cur) {
+		return 0, nil
+	}
+	at := func(margin int64) (int64, error) {
+		if cur = chain.current(); cur.src != c.from {
+			// The delivery moved to another read meanwhile, whose bytes the change was not planned on.
+			return 0, errCutMissed
+		}
+		return cur.in.OffsetAfter(margin), nil
+	}
+	cut, err := r.make(ctx, c, at, func(cut splice.Cut, next *stage) (bool, error) {
+		return chain.cutIn(cur, cut.Offset, next), nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	slog.InfoContext(ctx, "the delivery is cut to a new encoder", "at", cut.PTS.Round(time.Millisecond), "offset", cut.Offset, "ceiling", ceiling.String(), "rung", c.to.rung.Bitrate.String())
+	return 0, nil
+}
+
+// startEncoding has encoders carry the stream on from the read's buffer, past what the device was written.
+func (r *rateChanger) startEncoding(ctx context.Context, ceiling media.Bitrate, rung *source.Rendition) (int64, error) {
+	c, err := r.plan(ctx, r.read.current(), r.handed, ceiling, rung)
+	if err != nil {
+		return 0, err
+	}
+	run := r.now().run
+	at := func(margin int64) (int64, error) { return r.handed() + margin, nil }
+	cut, err := r.make(ctx, c, at, func(cut splice.Cut, next *stage) (bool, error) {
+		out, err := r.newSpool(c.opts.Format.Extension)
+		if err != nil {
+			return false, err
+		}
+		if !r.stream.Continue(cut.Offset, out) {
+			// The device was written past the cut meanwhile.
+			return false, out.Close()
+		}
+		r.become(making{run: run, chain: r.encodeInto(run, next, out, cut)})
+		return true, nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	slog.InfoContext(ctx, "the stream carries on from an encoder", "after_byte", cut.Offset, "at", cut.PTS.Round(time.Millisecond), "ceiling", ceiling.String(), "rung", c.to.rung.Bitrate.String())
+	return cut.Offset, nil
+}
+
+// plan is the change to ceiling from the read from to rung, nil for the one the cast reads now; offset is the byte of from the delivery has passed.
+func (r *rateChanger) plan(ctx context.Context, from *pull, offset func() int64, ceiling media.Bitrate, rung *source.Rendition) (*change, error) {
+	if rung != nil {
+		return r.moveTo(ctx, from, offset, *rung, ceiling)
+	}
+	// A move still waiting for the device has the cast read another rung than the one it leaves, which has stopped.
+	to := r.read.current()
+	opts, err := r.spec.plan(to, ceiling)
 	if err != nil {
 		return nil, fmt.Errorf("planning the cast for %s: %w", ceiling, err)
 	}
@@ -82,26 +203,26 @@ func (a *adjustable) plan(ctx context.Context, from *pull, offset func() int64, 
 }
 
 // moveTo starts reading rung from a little before the next cut of the read being left, so that it has the keyframe to meet it at.
-func (a *adjustable) moveTo(ctx context.Context, from *pull, offset func() int64, rung source.Rendition, ceiling media.Bitrate) (*change, error) {
-	select {
-	case <-a.read.Done():
-		return nil, errors.New("the read is complete")
-	default:
-	}
+func (r *rateChanger) moveTo(ctx context.Context, from *pull, offset func() int64, rung source.Rendition, ceiling media.Bitrate) (*change, error) {
 	cut, err := nextCut(ctx, from, offset()+production.CutMargin)
 	if err != nil {
 		return nil, err
 	}
-	to, err := a.spec.ladder.open(ctx, a.now().run, rung, max(0, from.programAt(cut.PTS)-lookback), from, a.file("rung", encoding.SpoolFormat.Extension))
+	to, err := r.spec.ladder.open(ctx, r.now().run, rung, max(0, from.programAt(cut.PTS)-lookback), from, r.file("rung", encoding.SpoolFormat.Extension))
 	if err != nil {
 		return nil, err
 	}
 	c := &change{from: from, to: to, opened: true}
-	if !carriesSame(a.spec.probe(from), a.spec.probe(to)) {
+	left, taken := r.spec.measure(from), r.spec.measure(to)
+	if !measured(left) || !measured(taken) {
 		c.abandon()
-		return nil, errNotTheSame
+		return nil, errors.New("the rung could not be compared with the one it would replace")
 	}
-	if c.opts, err = a.spec.plan(to, ceiling); err != nil {
+	if !carriesSame(left.Probe, taken.Probe) {
+		c.abandon()
+		return nil, fmt.Errorf("%w: it carries other codecs or sound", errUnmatched)
+	}
+	if c.opts, err = r.spec.plan(to, ceiling); err != nil {
 		c.abandon()
 		return nil, err
 	}
@@ -135,11 +256,11 @@ func (c *change) meet(ctx context.Context, offset int64) (left, taken splice.Cut
 			return left, taken, err
 		}
 	}
-	return left, taken, errors.New("the rung has no keyframe where the one it replaces has")
+	return left, taken, fmt.Errorf("%w: it has no keyframe where that one has", errUnmatched)
 }
 
 // cut finds where the change can be made at or past offset, and starts the encoder taking over there.
-func (a *adjustable) cut(ctx context.Context, c *change, offset int64) (splice.Cut, *stage, error) {
+func (r *rateChanger) cut(ctx context.Context, c *change, offset int64) (splice.Cut, *stage, error) {
 	left, taken, err := c.meet(ctx, offset)
 	if err != nil {
 		return splice.Cut{}, nil, err
@@ -151,7 +272,7 @@ func (a *adjustable) cut(ctx context.Context, c *change, offset int64) (splice.C
 			skip = encoding.SpoolFormat.Cuts.Trimmer(taken.Tables, next)
 		}
 	}
-	st, err := cutStage(ctx, a.reads.ctx, c.to, a.spec, c.opts, taken, skip)
+	st, err := cutStage(ctx, r.reads.ctx, c.to, r.spec, c.opts, taken, skip)
 	return left, st, err
 }
 
@@ -159,16 +280,16 @@ func (a *adjustable) cut(ctx context.Context, c *change, offset int64) (splice.C
 var errCutMissed = errors.New("the delivery was past the cut before it could be stopped")
 
 // make cuts the change in: at is the byte a cut must be past to leave margin, and cutIn has the delivery take over there, refusing where it is past it.
-func (a *adjustable) make(ctx context.Context, c *change, at func(margin int64) (int64, error), cutIn func(splice.Cut, *stage) (bool, error)) (splice.Cut, error) {
+func (r *rateChanger) make(ctx context.Context, c *change, at func(margin int64) (int64, error), cutIn func(splice.Cut, *stage) (bool, error)) (splice.Cut, error) {
 	// A delivery that runs on while the new encoder warms up is cut further on the next time.
 	for attempt := range cutAttempts {
 		// The margin is in bytes of the buffer being left, even after a seek or a pending rung change.
-		offset, err := at(a.spec.warm.Margin(c.from.progress(), attempt))
+		offset, err := at(r.spec.warm.Margin(c.from.progress(), attempt))
 		if err != nil {
 			c.abandon()
 			return splice.Cut{}, err
 		}
-		cut, next, err := a.cut(ctx, c, offset)
+		cut, next, err := r.cut(ctx, c, offset)
 		if err != nil {
 			c.abandon()
 			return splice.Cut{}, err
@@ -181,7 +302,7 @@ func (a *adjustable) make(ctx context.Context, c *change, at func(margin int64) 
 		made, err := cutIn(cut, next)
 		if made {
 			if c.opened {
-				a.read.carryOn(c.to)
+				r.read.carryOn(c.to)
 			}
 			return cut, nil
 		}
