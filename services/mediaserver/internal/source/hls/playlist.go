@@ -77,29 +77,23 @@ type audioRendition struct {
 	isDefault bool
 }
 
-// audioFor is the rendition v plays its sound from: the first preferred language its group offers, else the group's default
-// (the last one marked; nil when that is muxed into the variant), else the group's first.
+// audioFor is the rendition v plays its sound from, among those in the first preferred language its group offers, or all of them when it offers none:
+// the default (the last one marked; its url nil when that is muxed into the variant), else the first.
 func (d document) audioFor(v variant, languages []string) audioRendition {
 	group := d.audio[v.audioGroup]
 	for _, language := range languages {
-		if language != "" {
-			for _, a := range group {
-				if source.SameLanguage(a.language, language) {
-					return a
-				}
-			}
+		spoken := slices.DeleteFunc(slices.Clone(group), func(a audioRendition) bool { return !source.SameLanguage(a.language, language) })
+		if len(spoken) > 0 {
+			group = spoken
+			break
 		}
 	}
-	chosen := -1
-	for i, a := range group {
+	for _, a := range slices.Backward(group) {
 		if a.isDefault {
-			chosen = i
+			return a
 		}
 	}
-	switch {
-	case chosen >= 0:
-		return group[chosen]
-	case len(group) > 0:
+	if len(group) > 0 {
 		return group[0]
 	}
 	return audioRendition{}

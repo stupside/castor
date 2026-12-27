@@ -1,6 +1,9 @@
 package web
 
 import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"maps"
 	"net/http"
@@ -9,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/stupside/castor/services/mediaserver/internal/source"
 	"github.com/stupside/castor/services/mediaserver/internal/source/sourcetest"
@@ -130,6 +135,60 @@ func TestAnOriginIgnoringRangeMustStillDeliverTheWholeRequestedFragment(t *testi
 	}
 	if err == nil {
 		t.Fatal("a five-byte response succeeded as the requested eight-byte fragment")
+	}
+}
+
+func TestReadsAtOnceEachHaveTheirOwnConnection(t *testing.T) {
+	arrived := make(chan string, 2)
+	both := make(chan struct{})
+	origin := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- r.RemoteAddr
+		// Neither is answered before the other arrives, so that no connection is free to be used again.
+		<-both
+		_, _ = w.Write([]byte("segment"))
+	}))
+	// As a CDN does, the origin offers HTTP/2, which would carry both reads on one connection.
+	origin.EnableHTTP2 = true
+	origin.StartTLS()
+	defer origin.Close()
+	c := New(5 * time.Second).(*client)
+	trusting := c.http.Transport.(*http.Transport).Clone()
+	if trusting.TLSClientConfig == nil {
+		trusting.TLSClientConfig = &tls.Config{}
+	}
+	trusting.TLSClientConfig.RootCAs = x509.NewCertPool()
+	trusting.TLSClientConfig.RootCAs.AddCert(origin.Certificate())
+	c.http.Transport = trusting
+	defer trusting.CloseIdleConnections()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var reads errgroup.Group
+	for range 2 {
+		reads.Go(func() error {
+			body, err := c.Read(ctx, sourcetest.URL(t, origin.URL), nil, timeline.Range{})
+			if err != nil {
+				return err
+			}
+			defer body.Close()
+			_, err = io.ReadAll(body)
+			return err
+		})
+	}
+	var from []string
+	for range 2 {
+		select {
+		case addr := <-arrived:
+			from = append(from, addr)
+		case <-ctx.Done():
+		}
+	}
+	close(both)
+	if err := reads.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if from[0] == from[1] {
+		t.Errorf("two reads at once shared the connection %s", from[0])
 	}
 }
 

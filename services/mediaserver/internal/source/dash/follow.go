@@ -34,7 +34,15 @@ type follower struct {
 	url    *url.URL
 	want   *wanted
 	offset *time.Duration
+	// clockAskedAgain is when a clock server that stayed silent is asked again.
+	clockAskedAgain time.Time
 }
+
+const (
+	// clockPatience bounds every clock server asked in one window, which must still list the segments.
+	clockPatience = 2 * time.Second
+	clockRetry    = time.Minute
+)
 
 // defaultDepth is how far back castor lists a live presentation that states no time-shift buffer: a reader joins three segments from the edge.
 const defaultDepth = 30 * time.Second
@@ -105,6 +113,11 @@ func (f *follower) skew(ctx context.Context, m presentation, from *url.URL) time
 	if f.offset != nil {
 		return *f.offset
 	}
+	if time.Now().Before(f.clockAskedAgain) {
+		return 0
+	}
+	asking, cancel := context.WithTimeout(ctx, clockPatience)
+	defer cancel()
 	asked := false
 	for _, t := range m.UTCTimings {
 		var stated time.Time
@@ -119,7 +132,7 @@ func (f *follower) skew(ctx context.Context, m presentation, from *url.URL) time
 				if err != nil {
 					continue
 				}
-				if body, _, _, err := f.Client.Fetch(ctx, u, nil); err == nil {
+				if body, _, _, err := f.Client.Fetch(asking, u, nil); err == nil {
 					stated = instant(mpd.DateTime(body))
 					break
 				}
@@ -130,9 +143,12 @@ func (f *follower) skew(ctx context.Context, m presentation, from *url.URL) time
 			return *f.offset
 		}
 	}
-	// A clock server that did not answer is asked again at the next window.
-	if !asked {
+	switch {
+	case !asked:
 		f.offset = new(time.Duration)
+	case asking.Err() != nil && ctx.Err() == nil:
+		// Silence costs every window that asks; a refusal, or a window that ran out by itself, has the next one ask.
+		f.clockAskedAgain = time.Now().Add(clockRetry)
 	}
 	return 0
 }

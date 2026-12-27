@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,19 @@ func TestPickFollowsTheLanguageAskedOrTheSourcesOwnMarks(t *testing.T) {
 		if (len(matches) > 0) != tc.ok || (len(matches) > 0 && matches[0].Language != tc.got.Language) {
 			t.Errorf("%s: Matches = %+v", tc.name, matches)
 		}
+	}
+}
+
+func TestAForcedTrackComesAfterTheFullOneOfItsLanguage(t *testing.T) {
+	forced := source.Caption{Language: "en", Name: "English (Forced)", Forced: true}
+	full := source.Caption{Language: "en", Name: "English"}
+	french := source.Caption{Language: "fr", Name: "Francais"}
+	var names []string
+	for _, c := range Matches([]source.Caption{french, forced, full}, []string{"en", "fr"}) {
+		names = append(names, c.Name)
+	}
+	if want := []string{full.Name, forced.Name, french.Name}; !slices.Equal(names, want) {
+		t.Errorf("Matches = %q, want %q", names, want)
 	}
 }
 

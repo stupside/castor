@@ -381,7 +381,7 @@ func (c *collector) noteDocument(reqID network.RequestID, body string) {
 	slog.InfoContext(c.ctx, "read captured document", "url", c.captures[i].raw, "renditions", doc.ladder, "names", len(doc.references), "runtime", doc.runtime)
 }
 
-// Wait gives the page its grace, then a window per capture to fetch a master, and while it holds only ads, its pre-roll.
+// Wait gives the page its grace, then a window per capture to fetch a master, and while it holds only ads, its pre-roll; a page out of time gives what it held.
 func (c *collector) Wait(ctx context.Context) ([]*castorv1.StreamCandidate, error) {
 	preRoll := time.After(c.preRoll)
 	if hits, _, next := c.progress(); !hits {
@@ -412,7 +412,7 @@ func (c *collector) Wait(ctx context.Context) ([]*castorv1.StreamCandidate, erro
 		break
 	}
 
-	if err := ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil && !errors.Is(context.Cause(ctx), errPageBudget) {
 		return nil, err
 	}
 	if entries := c.entries(); len(entries) > 0 {

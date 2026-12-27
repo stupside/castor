@@ -3,8 +3,8 @@ package mediaserver
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
@@ -62,25 +62,19 @@ func TestTranscriptionUsesThePreferredLanguageOfTheSelectedAudio(t *testing.T) {
 	}
 }
 
-type originTransport func(*http.Request) (*http.Response, error)
-
-func (f originTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 func TestBackendKeepsOriginCredentialsWithinEachCast(t *testing.T) {
-	previous := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = previous })
-	http.DefaultTransport = originTransport(func(r *http.Request) (*http.Response, error) {
-		h := make(http.Header)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/login" {
-			h.Set("Set-Cookie", "session=cast-A; Path=/")
+			w.Header().Set("Set-Cookie", "session=cast-A; Path=/")
 		}
-		return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader(r.Header.Get("Cookie"))), Request: r}, nil
-	})
+		_, _ = io.WriteString(w, r.Header.Get("Cookie"))
+	}))
+	defer origin.Close()
 	cfg := defaults()
 	create := cfg.backend()
 	a := create(&mediav1.PlaybackSettings{}).(caster)
 	b := create(&mediav1.PlaybackSettings{}).(caster)
-	u, _ := url.Parse("https://origin.test/login")
+	u, _ := url.Parse(origin.URL + "/login")
 	if _, _, _, err := a.client.Fetch(t.Context(), u, nil); err != nil {
 		t.Fatal(err)
 	}

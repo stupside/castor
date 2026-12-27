@@ -2,6 +2,7 @@ package follow
 
 import (
 	"net/url"
+	"path"
 	"slices"
 	"time"
 
@@ -49,6 +50,11 @@ func identify(manifest *url.URL, s timeline.Segment) identity {
 	return identity{nameBeside(manifest, s.URI), s.Range, s.Place.Period, s.Place.Start}
 }
 
+func (a identity) sameButDirectory(b identity) bool {
+	a.name, b.name = path.Base(a.name), path.Base(b.name)
+	return a == b
+}
+
 // nameBeside is uri's path less the directories it shares with the manifest: a redirect may move both to another edge or put a token in both paths, and a CDN re-signs the query.
 func nameBeside(manifest *url.URL, uri string) string {
 	u, err := url.Parse(uri)
@@ -79,6 +85,15 @@ func (l *ledger) Merge(w timeline.Window) breaks {
 	for i, s := range w.Segments {
 		if l.published[identify(w.From, s)] {
 			fresh = w.Segments[i+1:]
+		}
+	}
+
+	// A path signed at every reload hides them all: the last one published is then known by its number and file name.
+	if last, ok := l.last(); ok && len(fresh) == len(w.Segments) {
+		for i, s := range w.Segments {
+			if identify(w.From, s).sameButDirectory(last.identity) {
+				fresh = w.Segments[i+1:]
+			}
 		}
 	}
 

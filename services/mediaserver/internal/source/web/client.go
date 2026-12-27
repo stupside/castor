@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -25,11 +26,28 @@ type client struct {
 	http *http.Client
 }
 
+// transport is shared by every cast; it speaks HTTP/1.1 alone, since HTTP/2 puts all reads of a host on one connection, throttled and lost as one.
+var transport = newTransport()
+
+func newTransport() *http.Transport {
+	t := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         (&net.Dialer{Timeout: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second,
+		IdleConnTimeout:     90 * time.Second,
+		// Enough to keep the connections of a cast's parallel reads and their hedges.
+		MaxIdleConnsPerHost: 16,
+		Protocols:           new(http.Protocols),
+	}
+	t.Protocols.SetHTTP1(true)
+	return t
+}
+
 // New reads origins with documents bounded by timeout, sharing one cookie session across every read.
 func New(timeout time.Duration) source.Client {
 	// A CDN that authorises a session on the master (Akamai's hdntl) refuses every later read without its cookie.
 	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
-	return &client{http: &http.Client{Timeout: timeout, Jar: jar}}
+	return &client{http: &http.Client{Timeout: timeout, Jar: jar, Transport: transport}}
 }
 
 // Replay is h with the jar's cookies for u winning over a copy h took earlier: the jar holds what refreshed during resolution.

@@ -1,9 +1,12 @@
 package dash
 
 import (
+	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -212,6 +215,100 @@ func TestALiveDurationTemplateForgetsWhatTheBufferNoLongerKeeps(t *testing.T) {
     <SegmentTemplate timescale="1" duration="2" media="now$Number$.m4s"/><Representation id="v" height="360"/></AdaptationSet></Period></MPD>`
 	w := window(t, map[string]string{"/live/manifest.mpd": body}, media.TrackVideo, "v", at(605))
 	same(t, uris(w), []string{"https://cdn.example/live/now1.m4s", "https://cdn.example/live/now2.m4s"})
+}
+
+// clocked is an origin whose clock server answers as clock does.
+type clocked struct {
+	sourcetest.Documents
+	clock func(ctx context.Context) (string, error)
+	asked int
+}
+
+func (c *clocked) Fetch(ctx context.Context, u *url.URL, h http.Header) (string, *url.URL, int, error) {
+	if u.Host != "clock.example" {
+		return c.Documents.Fetch(ctx, u, h)
+	}
+	c.asked++
+	stated, err := c.clock(ctx)
+	return stated, u, 0, err
+}
+
+func silent(ctx context.Context) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// readClocked reads the presentation client's clock times, and returns what lists its next window within patience.
+func readClocked(t *testing.T, client *clocked) func(patience time.Duration) (timeline.Window, error) {
+	t.Helper()
+	client.ByPath = map[string]string{"/live/manifest.mpd": mpdOpen + `type="dynamic" availabilityStartTime="2000-01-01T00:00:00Z"><Period id="p" start="PT0S">
+  <AdaptationSet contentType="video"><SegmentTemplate timescale="1" duration="4" media="$Number$.m4s"/><Representation id="hd" height="720"/></AdaptationSet></Period>
+  <UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-iso:2014" value="https://clock.example/a https://clock.example/b"/></MPD>`}
+	in := media.Input{ID: media.PrimaryInputID, URL: sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"), Representation: "hd", ContentType: media.DASH}
+	follow := Format{}.Timeline(client, in, media.TrackVideo).Source
+	return func(patience time.Duration) (timeline.Window, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), patience)
+		defer cancel()
+		return follow.Window(ctx)
+	}
+}
+
+func TestAClockThatNeverAnswersDoesNotHoldUpTheWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Minute)
+		client := &clocked{clock: silent}
+		window := readClocked(t, client)
+		read := func() time.Duration {
+			began := time.Now()
+			if w, err := window(15 * time.Second); err != nil || len(w.Segments) == 0 {
+				t.Fatalf("a window listed %d segments: %v", len(w.Segments), err)
+			}
+			return time.Since(began)
+		}
+		if took := read(); took > 2*time.Second {
+			t.Errorf("the first window took %v", took)
+		}
+		asked := client.asked
+		if took := read(); took != 0 || client.asked != asked {
+			t.Errorf("the next window took %v and asked the silent clock %d more times", took, client.asked-asked)
+		}
+		time.Sleep(time.Minute)
+		if read(); client.asked == asked {
+			t.Error("the clock was never asked again")
+		}
+	})
+}
+
+func TestAClockIsAskedAtTheNextWindowUnlessItWasTheOneSilent(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		clock    func(context.Context) (string, error)
+		patience time.Duration
+	}{
+		{"it refused", func(context.Context) (string, error) { return "", errors.New("refused") }, 15 * time.Second},
+		{"the window ran out while it was asked", silent, time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				time.Sleep(time.Minute)
+				client := &clocked{clock: tt.clock}
+				window := readClocked(t, client)
+				_, _ = window(tt.patience)
+
+				// The presentation runs 40 s ahead of this machine.
+				client.clock = func(context.Context) (string, error) {
+					return time.Now().Add(40 * time.Second).UTC().Format(time.RFC3339), nil
+				}
+				w, err := window(15 * time.Second)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, want := w.Segments[len(w.Segments)-1].URI, "https://cdn.example/live/25.m4s"; got != want {
+					t.Errorf("the window ends at %s, want %s by the presentation's clock", got, want)
+				}
+			})
+		})
+	}
 }
 
 func TestAnOffsetAvailabilityListsTheSegmentStillInProduction(t *testing.T) {

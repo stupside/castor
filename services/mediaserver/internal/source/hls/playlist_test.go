@@ -85,6 +85,25 @@ func TestAudioPreferencesAreTriedWithinEachVariantsGroup(t *testing.T) {
 	}
 }
 
+func TestTheDefaultTrackOfAPreferredLanguageIsPlayedOverOneListedBeforeIt(t *testing.T) {
+	body := "#EXTM3U\n" +
+		`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English (Audio Description)",LANGUAGE="en",URI="audio/described.m3u8"` + "\n" +
+		`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="audio/en.m3u8"` + "\n" +
+		`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Francais",LANGUAGE="fr",URI="audio/fr.m3u8"` + "\n" +
+		`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Francais (commentaire)",LANGUAGE="fr",URI="audio/fr-commentary.m3u8"` + "\n" +
+		`#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="aud"` + "\n480.m3u8\n"
+	base := sourcetest.URL(t, "http://example.com/master.m3u8")
+	master, err := parsePlaylist(body, base, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for language, want := range map[string]string{"en": "/audio/en.m3u8", "fr": "/audio/fr.m3u8"} {
+		if got := ladder(master, nil, language)[0].AudioURL.Path; got != want {
+			t.Errorf("language %q plays %s, want %s", language, got, want)
+		}
+	}
+}
+
 func FuzzMediaPlaylist(f *testing.F) {
 	f.Add("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:10\n#EXTINF:6,\na.ts\n#EXT-X-ENDLIST\n")
 	f.Add("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXT-X-MAP:URI=\"init\",BYTERANGE=\"100@0\"\n#EXTINF:NaN,\na.ts\n")

@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 
@@ -24,6 +27,9 @@ type session struct {
 	collector   *collector
 	centerX     float64
 	centerY     float64
+	// opened holds the dialog the page waits on, answered by a worker since a listener must not run actions.
+	opened chan struct{}
+	worker sync.WaitGroup
 }
 
 func newSession(ctx context.Context, cfg BrowserConfig, targetURL string) (*session, error) {
@@ -37,9 +43,19 @@ func newSession(ctx context.Context, cfg BrowserConfig, targetURL string) (*sess
 		allocCancel: allocCancel,
 		centerX:     float64(width) / 2,
 		centerY:     float64(height) / 2,
+		opened:      make(chan struct{}, 1),
 	}
 	s.collector = newCollector(taskCtx, s.readBody, graceAfterActions, collectionWindow, preRollWindow)
 	chromedp.ListenTarget(s.collector.events, s.collector.listen)
+	s.worker.Go(s.answerDialogs)
+	chromedp.ListenTarget(taskCtx, func(ev any) {
+		if _, ok := ev.(*page.EventJavascriptDialogOpening); ok {
+			select {
+			case s.opened <- struct{}{}:
+			default:
+			}
+		}
+	})
 
 	// No deadline here: the first Run starts the browser, and its context is the browser's lifetime.
 	if err := chromedp.Run(taskCtx,
@@ -88,6 +104,20 @@ func allocatorOpts(cfg BrowserConfig) []chromedp.ExecAllocatorOption {
 	return opts
 }
 
+// answerDialogs accepts each alert, confirm or prompt, which stops the page until it is answered.
+func (s *session) answerDialogs() {
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-s.opened:
+			if err := chromedp.Run(s.ctx, page.HandleJavaScriptDialog(true)); err != nil {
+				slog.DebugContext(s.ctx, "dialog not answered", "error", err)
+			}
+		}
+	}
+}
+
 // readBody asks this session's page for the bytes of a response it already holds.
 func (s *session) readBody(reqID network.RequestID) ([]byte, error) {
 	target := chromedp.FromContext(s.ctx).Target
@@ -121,23 +151,25 @@ type action struct {
 	do   func() error
 }
 
-// runActions drives the page until it has been driven as far as it can usefully be driven.
-func (s *session) runActions() {
+// runActions drives the page until it has been driven as far as it can usefully be driven, or for budget, as a page whose script hangs answers nothing.
+func (s *session) runActions(budget time.Duration) {
+	ctx, cancel := context.WithTimeout(s.ctx, budget)
+	defer cancel()
 	actions := []action{
-		{"click player", func() error { return clickPlayer(s.ctx) }},
-		{"click", func() error { return click(s.ctx, s.centerX, s.centerY) }},
+		{"click player", func() error { return clickPlayer(ctx) }},
+		{"click", func() error { return click(ctx, s.centerX, s.centerY) }},
 		{"navigate iframe", func() error {
-			return navigateIframe(s.ctx, s.collector.hasMaster)
+			return navigateIframe(ctx, s.collector.hasMaster)
 		}},
 		{"bypass turnstile", func() error {
-			return bypassTurnstile(s.ctx)
+			return bypassTurnstile(ctx)
 		}},
-		{"click", func() error { return click(s.ctx, s.centerX, s.centerY) }},
-		{"click player", func() error { return clickPlayer(s.ctx) }},
+		{"click", func() error { return click(ctx, s.centerX, s.centerY) }},
+		{"click player", func() error { return clickPlayer(ctx) }},
 	}
 
 	for _, a := range actions {
-		if s.ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return
 		}
 		// A master playlist is what the page was driven for, so nothing further is asked of it.
@@ -145,13 +177,14 @@ func (s *session) runActions() {
 			return
 		}
 		if err := a.do(); err != nil {
-			slog.DebugContext(s.ctx, a.name+" failed", "error", err)
+			slog.DebugContext(ctx, a.name+" failed", "error", err)
 		}
 	}
 }
 
 func (s *session) Close() {
 	s.cancel()
+	s.worker.Wait()
 	s.collector.close()
 	s.allocCancel()
 }

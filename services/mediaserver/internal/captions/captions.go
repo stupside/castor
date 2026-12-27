@@ -21,16 +21,17 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/source/timeline"
 )
 
-// Matches returns published captions in preference order, including alternative tracks
-// in the same language so a broken track does not hide another usable one.
+// Matches returns published captions in preference order, every track of a language so a broken one hides none, its forced ones last.
 func Matches(available []source.Caption, languages []string) []source.Caption {
 	var matches []source.Caption
 	seen := make([]bool, len(available))
 	for _, language := range languages {
-		for i, c := range available {
-			if !seen[i] && source.SameLanguage(c.Language, language) {
-				matches = append(matches, c)
-				seen[i] = true
+		for _, forced := range []bool{false, true} {
+			for i, c := range available {
+				if !seen[i] && c.Forced == forced && source.SameLanguage(c.Language, language) {
+					matches = append(matches, c)
+					seen[i] = true
+				}
 			}
 		}
 	}

@@ -3,7 +3,6 @@ package source
 import (
 	"context"
 	"log/slog"
-	"slices"
 
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source/timeline"
@@ -46,7 +45,7 @@ type Env struct {
 	AudioLanguages []string
 }
 
-// Choose is the rung a cast reads from origin, and says so: the one settled on earlier while the manifest still names it, else the best under the cast's ceiling by preferred.
+// Choose is the rung a cast reads from origin, and says so: the one settled on earlier while it is offered, else the best under the ceiling.
 func (e Env) Choose(ctx context.Context, origin Origin, s Subject, preferred func(a, b Rendition) int) Rendition {
 	chosen := origin.Choose(e.MaxHeight, s.Ceiling, preferred)
 	if settled, ok := origin.Settled(s.Chosen); ok {
@@ -63,18 +62,34 @@ func (e Env) Choose(ctx context.Context, origin Origin, s Subject, preferred fun
 	return chosen
 }
 
-// Settled is the rung of o that settled names, while the manifest still lists it.
+// Settled is the rung of o that settled names, while the manifest still offers it.
 func (o Origin) Settled(settled Rendition) (Rendition, bool) {
-	i := slices.IndexFunc(o.Renditions, func(r Rendition) bool {
-		if settled.Representation != "" {
-			return r.Representation == settled.Representation
+	// A CDN may sign addresses afresh in every listing, so rungs that declare the same are kept in case none has the address.
+	var alike []Rendition
+	for _, r := range o.Renditions {
+		switch {
+		case settled.Representation != "":
+			if r.Representation == settled.Representation {
+				return r, true
+			}
+		case settled.URL != nil && r.URL != nil:
+			if r.URL.String() == settled.URL.String() {
+				return r, true
+			}
+			if r.declaresSame(settled) {
+				alike = append(alike, r)
+			}
 		}
-		return settled.URL != nil && r.URL != nil && r.URL.String() == settled.URL.String()
-	})
-	if i < 0 {
+	}
+	for _, r := range alike {
+		if r.URL.Host == settled.URL.Host && r.URL.EscapedPath() == settled.URL.EscapedPath() {
+			return r, true
+		}
+	}
+	if len(alike) == 0 {
 		return Rendition{}, false
 	}
-	return o.Renditions[i], true
+	return alike[0], true
 }
 
 // Subject is the link a format resolves, what is known of its origin so far, the rung already settled on, and the most the device may be asked to take.

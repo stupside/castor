@@ -305,6 +305,37 @@ func TestCanceledCollectionDoesNotReturnCapturedStreams(t *testing.T) {
 	}
 }
 
+func TestAPageOutOfTimeKeepsWhatItCaptured(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		bound func(context.Context) (context.Context, context.CancelFunc)
+		want  int
+	}{
+		{"the page's own budget", func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeoutCause(ctx, pageBudget, errPageBudget)
+		}, 1},
+		{"the caller's deadline", func(ctx context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithTimeout(ctx, pageBudget)
+			page, end := context.WithTimeoutCause(ctx, 2*pageBudget, errPageBudget)
+			return page, func() { end(); cancel() }
+		}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := timedCollector(t, time.Minute)
+				captureWithBody(c, "https://cdn.example/film/1080.m3u8", "film", mediaDocument)
+				ctx, cancel := tc.bound(t.Context())
+				defer cancel()
+				<-ctx.Done()
+				streams, err := c.Wait(ctx)
+				if len(streams) != tc.want || (err == nil) != (tc.want > 0) {
+					t.Errorf("Wait = %v, %v, want %d streams", urls(streams), err, tc.want)
+				}
+			})
+		})
+	}
+}
+
 func TestCollectorDoesNotReadVideoBodiesAsDocuments(t *testing.T) {
 	reads := 0
 	c := newCollector(t.Context(), func(network.RequestID) ([]byte, error) {

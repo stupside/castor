@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -74,6 +75,91 @@ func TestRecoveryKeepsTheHLSRungSettledEarlier(t *testing.T) {
 	}
 	if got := sourcetest.PrimaryInput(t, resolved.Program).URL.Path; got != "/low.m3u8" {
 		t.Errorf("recovery reads %q, want the already settled low rung", got)
+	}
+}
+
+// signing is an origin whose master names each variant under a new token at every read, listing them as rungs says.
+type signing struct {
+	*sourcetest.Documents
+	rungs func(read int) string
+	read  int
+}
+
+func (s *signing) Fetch(ctx context.Context, u *url.URL, h http.Header) (string, *url.URL, int, error) {
+	if u.Path != "/master.m3u8" {
+		return mediaPlaylist, u, http.StatusOK, nil
+	}
+	s.read++
+	return "#EXTM3U\n" + strings.ReplaceAll(s.rungs(s.read), "TOKEN", strconv.Itoa(s.read)), u, http.StatusOK, nil
+}
+
+func TestTheRungAskedForIsTheOneReadUnderANewSignature(t *testing.T) {
+	const (
+		hd       = "#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080\nhttps://cdn.example/hd.m3u8?token=TOKEN\n"
+		sd       = "#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=854x480\nhttps://cdn.example/sd.m3u8?token=TOKEN\n"
+		sdBackup = "#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=854x480\nhttps://backup.example/sd.m3u8?token=TOKEN\n"
+		sdSigned = "#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=854x480\nhttps://cdn.example/TOKEN/sd.m3u8\n"
+		unsized  = "#EXT-X-STREAM-INF:BANDWIDTH=8000000\nhttps://cdn.example/hd.m3u8?token=TOKEN\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\nhttps://cdn.example/sd.m3u8?token=TOKEN\n"
+	)
+	for _, tt := range []struct {
+		name  string
+		rungs func(read int) string
+		// want is the address read the second time, empty for a rung the source no longer offers.
+		want string
+	}{
+		{"a token in the query", func(int) string { return hd + sd }, "https://cdn.example/sd.m3u8?token=2"},
+		{"a token in the path", func(int) string { return hd + sdSigned }, "https://cdn.example/2/sd.m3u8"},
+		{"a backup of the same rung listed first", func(read int) string {
+			if read == 1 {
+				return hd + sd + sdBackup
+			}
+			return hd + sdBackup + sd
+		}, "https://cdn.example/sd.m3u8?token=2"},
+		{"a height measured only for the first choice", func(int) string { return unsized }, "https://cdn.example/sd.m3u8?token=2"},
+		{"a rung that is gone", func(read int) string {
+			if read == 1 {
+				return unsized
+			}
+			return strings.ReplaceAll(unsized, "2000000", "1000000")
+		}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			measured := 0
+			resolver := source.NewResolver(&signing{Documents: &sourcetest.Documents{}, rungs: tt.rungs}, 1080, nil, source.Formats{Format{ProbeRendition: func(context.Context, *url.URL, http.Header) (media.ProbeInfo, error) {
+				measured++
+				return media.ProbeInfo{VideoHeight: 720}, nil
+			}}})
+			stream := hlsAt(t, "https://origin.example/master.m3u8")
+			first, err := resolver.Resolve(t.Context(), stream, source.Rendition{}, 3_000_000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := measured
+			again, err := resolver.Resolve(t.Context(), stream, first.Rendition, 0)
+			if measured != before {
+				t.Errorf("measured %d heights for a rung already chosen", measured-before)
+			}
+			if tt.want == "" {
+				if err == nil {
+					t.Fatalf("read %s in place of a rung the source no longer offers", again.Rendition.URL)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sourcetest.PrimaryInput(t, again.Program).URL.String(); got != tt.want {
+				t.Errorf("asked for %s again and read %s, want %s", first.Rendition.URL, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestARungAskedOfAMasterThatCannotBeReadIsRefused(t *testing.T) {
+	chosen := source.Rendition{URL: sourcetest.URL(t, "https://origin.example/low.m3u8"), Bitrate: 1_000_000}
+	resolved, err := newTestResolver(&sourcetest.Document{Status: http.StatusForbidden}).Resolve(t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), chosen, 0)
+	if err == nil {
+		t.Errorf("read %s in place of the rung asked for", sourcetest.PrimaryInput(t, resolved.Program).URL)
 	}
 }
 

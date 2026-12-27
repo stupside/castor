@@ -321,6 +321,23 @@ func TestAnEncoderRestartedInAnotherDirectoryIsNotTheOneBefore(t *testing.T) {
 	}
 }
 
+func TestSegmentsUnderAPathSignedAtEveryReloadAreNotRepublished(t *testing.T) {
+	var l ledger
+	for n := range int64(6) {
+		w := listed("", n, n+3)
+		w.From, _ = url.Parse("https://api.example/live/index.m3u8")
+		for i := range w.Segments {
+			w.Segments[i].URI = fmt.Sprintf("https://edge.example/s/signature%d/seg%d.ts", n, n+int64(i))
+		}
+		if broke := l.Merge(w); broke != (breaks{}) {
+			t.Errorf("reload %d broke the timeline: %+v", n, broke)
+		}
+	}
+	if l.next != 9 {
+		t.Errorf("published %d segments of the 9 the origin made", l.next)
+	}
+}
+
 func TestWhatWasPublishedIsForgottenOnceFarEnoughBack(t *testing.T) {
 	var l ledger
 	for first := range int64(100) {

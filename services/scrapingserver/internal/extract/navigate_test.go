@@ -220,3 +220,40 @@ func TestClicksSameOriginFrameWithoutLeavingParent(t *testing.T) {
 		t.Fatalf("page=%q streams=%v", at, streams)
 	}
 }
+
+func TestAPageThatStopsAnsweringStillGivesItsStream(t *testing.T) {
+	chrome := os.Getenv("TEST_CASTOR_CHROME")
+	if chrome == "" {
+		t.Skip("set TEST_CASTOR_CHROME to exercise real browser navigation")
+	}
+	for _, tc := range []struct{ name, script string }{
+		// The film is asked for only once the dialog is answered.
+		{"a dialog", `alert('please disable your ad blocker'); confirm('sure?'); fetch('/film.m3u8')`},
+		{"a hung script", `fetch('/film.m3u8').then(r => r.text()).then(() => setTimeout(() => { for (;;); }, 500))`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/film.m3u8" {
+					w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+					fmt.Fprint(w, "#EXTM3U\n#EXTINF:6,\nseg.ts\n#EXT-X-ENDLIST\n")
+					return
+				}
+				w.Header().Set("Content-Type", "text/html")
+				fmt.Fprintf(w, "<body>film<script>%s</script></body>", tc.script)
+			}))
+			ts.Start()
+			ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+			defer cancel()
+			s, err := newSession(ctx, BrowserConfig{ChromePath: chrome, Headless: true, Timeout: 10 * time.Second}, ts.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			s.runActions(5 * time.Second)
+			streams, err := s.collector.Wait(ctx)
+			if err != nil || len(streams) != 1 || streams[0].GetStream().GetUrl() != ts.URL+"/film.m3u8" {
+				t.Fatalf("streams = %v, %v", streams, err)
+			}
+		})
+	}
+}

@@ -37,7 +37,7 @@ func NewResolver(client Client, maxHeight media.HeightCap, audioLanguages []stri
 	}
 }
 
-// Resolve reads a link, narrowed to chosen and to rungs within ceiling, each zero for none.
+// Resolve reads a link, narrowed to chosen and to rungs within ceiling, each zero for none; it fails where chosen is no longer offered.
 func (r *Resolver) Resolve(ctx context.Context, stream *Stream, chosen Rendition, ceiling media.Bitrate) (Resolution, error) {
 	if stream == nil || stream.URL == nil {
 		return Resolution{}, errors.New("source has no URL")
@@ -54,6 +54,11 @@ func (r *Resolver) Resolve(ctx context.Context, stream *Stream, chosen Rendition
 	}
 	if drm := resolved.Origin.Protection; drm != "" {
 		return resolved, fmt.Errorf("the source is protected by DRM (%s), which castor cannot decrypt", drm)
+	}
+	if chosen.URL != nil || chosen.Representation != "" {
+		if _, same := (Origin{Renditions: []Rendition{resolved.Rendition}}).Settled(chosen); !same {
+			return resolved, errors.New("the source no longer offers the rung asked for")
+		}
 	}
 	// Captions given with the link come before those the source publishes.
 	resolved.Rendition.Captions = slices.Concat(stream.Captions, resolved.Rendition.Captions)

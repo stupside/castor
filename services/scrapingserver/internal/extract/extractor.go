@@ -27,6 +27,9 @@ func New(cfg Config) *Extractor {
 	return &Extractor{cfg: cfg, slots: make(chan struct{}, cfg.Capture.MaxConcurrency)}
 }
 
+// errPageBudget ends a page that used its time up, whose captures still count, unlike those of a caller who left.
+var errPageBudget = errors.New("the page used up its time")
+
 func (e *Extractor) extract(ctx context.Context, targetURL string) ([]*castorv1.StreamCandidate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -40,7 +43,7 @@ func (e *Extractor) extract(ctx context.Context, targetURL string) ([]*castorv1.
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	ctx, cancel := context.WithTimeout(ctx, pageBudget)
+	ctx, cancel := context.WithTimeoutCause(ctx, pageBudget, errPageBudget)
 	defer cancel()
 
 	session, err := newSession(ctx, e.cfg.Browser, targetURL)
@@ -49,7 +52,7 @@ func (e *Extractor) extract(ctx context.Context, targetURL string) ([]*castorv1.
 	}
 	defer session.Close()
 
-	session.runActions()
+	session.runActions(drivingBudget)
 
 	streams, err := session.collector.Wait(ctx)
 	if err != nil {

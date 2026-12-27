@@ -46,6 +46,14 @@ func TestARungSettledEarlierIsReadAgain(t *testing.T) {
 	}
 }
 
+func TestARungThePresentationNoLongerOffersIsRefused(t *testing.T) {
+	resolver := source.NewResolver(&sourcetest.Document{Body: ffmpegPresentation, Status: http.StatusOK}, 1080, nil, source.Formats{Format{}})
+	stream := &source.Stream{URL: sourcetest.URL(t, "https://origin.example/manifest.mpd"), ContentType: media.DASH}
+	if resolved, err := resolver.Resolve(t.Context(), stream, source.Rendition{Representation: "gone"}, 0); err == nil {
+		t.Errorf("read representation %q in place of the one asked for", resolved.Rendition.Representation)
+	}
+}
+
 func TestARungWeighsTheSoundReadBesideIt(t *testing.T) {
 	const body = `<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT1H"><Period>
   <AdaptationSet contentType="video">
