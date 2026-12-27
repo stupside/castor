@@ -30,7 +30,7 @@ type Observer struct {
 	rule          rule
 	// pending is the change of rate the last ChangeRate asked for.
 	pending change
-	// floored is a link too poor to send a cast over at any rate worth sending, said once.
+	// floored is a cast that no rate worth sending would let the device keep up with, said once.
 	floored bool
 	// said is why a cast was last found not lifted, so it is said once for as long as it holds.
 	said whyNotLifted
@@ -88,7 +88,7 @@ func (o *Observer) Next(ctx context.Context) (d Decision, err error) {
 			}
 			if !o.floored {
 				o.floored = true
-				slog.WarnContext(ctx, "the device's link cannot carry a cast at a rate worth sending; it is left to play it", "gate", t.m.Subject, "took", h.Intake().String())
+				slog.WarnContext(ctx, "the device cannot keep up at any rate worth sending, so it is left to play", "gate", t.m.Subject, "limit", h.limitedBy(), "took", h.Intake().String())
 			}
 		case lift:
 			if c, ok, _ := o.asked.lift(time.Now()); ok {
@@ -96,7 +96,7 @@ func (o *Observer) Next(ctx context.Context) (d Decision, err error) {
 				return ChangeRate, nil
 			}
 		default:
-			if err := o.asked.settled(ctx, time.Now()); err != nil {
+			if err := o.asked.settled(ctx, h, time.Now()); err != nil {
 				return Complete, err
 			}
 			o.explain(ctx, h)
@@ -165,6 +165,10 @@ func (o *Observer) Rated(ctx context.Context, cut int64, switchErr error) error 
 	o.uptake.rateChanged(cut)
 	o.viewing.trail = newPlayTrail()
 	o.said = ""
-	slog.InfoContext(ctx, "the cast's rate changed for the device's link", "gate", o.m.Subject, "move", c.move.String(), "from", was.String(), "to", c.to.String())
+	attrs := []any{"gate", o.m.Subject, "move", c.move.String(), "from", was.String(), "to", c.to.String()}
+	if c.move != rateLifted {
+		attrs = append(attrs, "limit", o.last.limitedBy())
+	}
+	slog.InfoContext(ctx, "the cast's rate changed", attrs...)
 	return nil
 }

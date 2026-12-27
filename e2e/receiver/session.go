@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -378,6 +379,15 @@ func (s *Session) jump(ctx context.Context, url string, to time.Duration, before
 	return ended()
 }
 
+// link is a device's connection to its media. Its kernel buffer is small, as megabytes of it would pass for media the device took.
+var link = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+	conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetReadBuffer(64 << 10)
+	}
+	return conn, err
+}}}
+
 // fetch opens url as the device does, with extra headers on its own, and holds a 200 to the protocol's demands.
 func (s *Session) fetch(ctx context.Context, url string, extra map[string]string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -394,7 +404,7 @@ func (s *Session) fetch(ctx context.Context, url string, extra map[string]string
 	for key, value := range extra {
 		req.Header.Set(key, value)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := link.Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		return resp, err
 	}

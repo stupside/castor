@@ -62,7 +62,8 @@ func TestVerdicts(t *testing.T) {
 		{"a held device whose read finished is replenished", Playing, Vitals{holdable: true, paused: true, ended: true, Landed: 8 << 20, handed: 4 << 20, Position: 10 * time.Minute, played: 10 * time.Minute}, Replenished},
 		{"a held device still short of the cushion stays held", Playing, Vitals{holdable: true, paused: true, Landed: 8 << 20, handed: 4 << 20, Position: 10 * time.Minute, played: 10*time.Minute - highWater + time.Second, sincePause: pauseBudget - time.Second}, healthy},
 		{"a device taking half of playback that took less than it has played, with the read far ahead, is choked", Playing, choking(400_000, 60*time.Second, 62*time.Second, 3*time.Minute), Choked},
-		{"a device taking half of playback with a thin but positive buffer is not choked, it plays what it takes", Playing, choking(400_000, 60*time.Second, 58*time.Second, 3*time.Minute), healthy},
+		{"a device taking half of playback with two seconds in hand is choked before it runs dry", Playing, choking(400_000, 60*time.Second, 58*time.Second, 3*time.Minute), Choked},
+		{"a device taking half of playback with a quarter of a minute in hand is not choked yet", Playing, choking(400_000, 73*time.Second, 58*time.Second, 3*time.Minute), healthy},
 		{"a device whose playhead keeps real time is not choked, whatever the bytes say", Playing, func() Vitals {
 			v := choking(400_000, 60*time.Second, 62*time.Second, 3*time.Minute)
 			v.paceKnown, v.pace = true, 1.0
@@ -158,7 +159,7 @@ func TestVerdicts(t *testing.T) {
 func choking(intake float64, took, played, position time.Duration) Vitals {
 	return Vitals{
 		holdable: true, switchable: true, sinceChange: settle, Landed: 8 << 20, weight: 800_000, took: took,
-		intake: intake, intakeKnown: true, Position: position, played: played, handed: 1 << 20,
+		intake: intake, intakeKnown: true, fetching: true, Position: position, played: played, handed: 1 << 20,
 	}
 }
 
@@ -182,8 +183,7 @@ func TestACastNotLiftedSaysWhy(t *testing.T) {
 		{"an intake not covered yet", func(v *Vitals) { v.intakeKnown = false }, intakeUnmeasured, ""},
 		{"a device taking less than the cast weighs", func(v *Vitals) { v.intake = 500_000 }, intakeBelowWeight, "4.0 Mbit/s of 6.4 Mbit/s"},
 		{"a device with little buffered still has room", func(v *Vitals) { v.took = v.played + time.Second }, "", ""},
-		{"a device that took less than it played", func(v *Vitals) { v.took = v.played - time.Second }, tookLessThanPlayed, "-1s"},
-		{"a device that has stalled for minutes", func(v *Vitals) { v.took = v.played - 2*time.Minute }, tookLessThanPlayed, "-2m0s"},
+		{"a device that took less than it played", func(v *Vitals) { v.took = v.played - time.Second }, nothingInHand, ""},
 		{"no room above", func(v *Vitals) { v.room = false }, noRoom, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -245,10 +245,10 @@ func TestAReasonThatHoldsIsSaidOnceHoweverItsMeasurementMoves(t *testing.T) {
 	o := &Observer{m: Monitor{Subject: "the playing cast"}, asked: newPacing(0, 0)}
 	o.asked.at = 1_200_000
 
-	for _, behind := range []time.Duration{2 * time.Minute, 2*time.Minute + time.Second, 119 * time.Second} {
+	for _, intake := range []float64{500_000, 450_000, 550_000} {
 		v := roomy()
 		v.sinceChange = liftAfter
-		v.took = v.played - behind
+		v.intake = intake
 		o.explain(t.Context(), v)
 	}
 	// Then another reason.
@@ -257,7 +257,7 @@ func TestAReasonThatHoldsIsSaidOnceHoweverItsMeasurementMoves(t *testing.T) {
 	o.explain(t.Context(), v)
 
 	if len(records.records) != 2 {
-		t.Fatalf("said %d times, want once for the thin buffer however its measurement moved and once for the hold", len(records.records))
+		t.Fatalf("said %d times, want once for the short intake however its measurement moved and once for the hold", len(records.records))
 	}
 }
 

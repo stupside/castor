@@ -593,6 +593,46 @@ func TestADeviceThatBurstsThenSettlesUnderPlaybackIsAskedForWhatItSettledTo(t *t
 	})
 }
 
+// A device that fills its buffer first shows a slow link in what it takes, well before its picture stops.
+func TestADeviceIsAskedForALighterCastBeforeItRunsDry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		dev := &burstingDevice{start: start, burst: 2 * weight, rate: 0.6 * weight}
+		w := newWeighing(start, dev, weight)
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
+		defer cancel()
+		asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Switchable: true}, w, nil)
+		if len(asked) == 0 || asked[0].move != rateLightened {
+			t.Fatalf("asked %+v, want a lighter cast", asked)
+		}
+		// Five seconds in hand at 5s, lost at 0.4 a second, are gone at 17.5s.
+		if asked[0].after >= 17*time.Second {
+			t.Errorf("asked after %v, want it before the device runs dry at 17.5s", asked[0].after)
+		}
+	})
+}
+
+// A quiet scene weighs less than what the read makes now, which is no slow link while the device holds enough.
+func TestADeviceWithEnoughInHandIsNotTakenForAChokedOne(t *testing.T) {
+	for name, tt := range map[string]struct {
+		intake float64
+		held   time.Duration
+		want   bool
+	}{
+		"15% short with half a minute in hand":  {0.85, 30 * time.Second, false},
+		"15% short with five seconds in hand":   {0.85, 5 * time.Second, false},
+		"half short with five seconds in hand":  {0.5, 5 * time.Second, true},
+		"15% short and behind already":          {0.85, -time.Second, true},
+		"at playback pace with nothing in hand": {1, 0, false},
+	} {
+		h := Vitals{Position: 10 * time.Minute, weight: weight, intake: tt.intake * weight, intakeKnown: true, fetching: true}
+		h.took = h.at() + tt.held
+		if got := h.chokingByBytes(); got != tt.want {
+			t.Errorf("%s: choking %t, want %t", name, got, tt.want)
+		}
+	}
+}
+
 // A device that takes the cast at playback pace is left alone, however much the read has made beyond it.
 func TestADeviceTakingPlaybackPaceIsLeftAlone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -629,6 +669,97 @@ func TestADeviceSlowToStartPlayingIsLeftAlone(t *testing.T) {
 			t.Fatalf("asked %+v of a device keeping pace once it started", asked)
 		}
 	})
+}
+
+// stoppingNetwork carries a cast at full pace but for a while, when it carries a share of it.
+type stoppingNetwork struct {
+	start        time.Time
+	from, length time.Duration
+}
+
+// carried is how much of the cast has come through where share of it still does meanwhile.
+func (n *stoppingNetwork) carried(share float64) time.Duration {
+	up := time.Since(n.start)
+	down := max(0, min(up-n.from, n.length))
+	return up - down + time.Duration(share*float64(down))
+}
+
+// bufferingDevice plays what it takes, five seconds after it, and stops where that runs out.
+type bufferingDevice struct {
+	*stoppingNetwork
+	// share of the cast still reaches it while the network is down.
+	share float64
+}
+
+func (d bufferingDevice) taken() time.Duration { return d.carried(d.share) }
+
+func (d bufferingDevice) Transfer() Transfer {
+	return Transfer{Bytes: int64(d.taken().Seconds() * weight), Last: time.Now()}
+}
+
+func (d bufferingDevice) Playback() Playback {
+	return Playback{At: max(0, min(time.Since(d.start)-5*time.Second, d.taken())), Asked: time.Now()}
+}
+
+// A network that stops for the read too says nothing of the device's link, and the rate it would cost takes minutes to win back.
+func TestOnlyALinkThatFallsShortByItselfLightensTheCast(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// readToo is the network down for the read as well.
+		readToo bool
+		length  time.Duration
+		share   float64
+		want    bool
+	}{
+		{"down for both", true, 22 * time.Second, 0.17, false},
+		{"down for both for longer than a device is measured", true, 45 * time.Second, 0.17, false},
+		{"down for both, with half still reaching the device", true, 45 * time.Second, 0.5, false},
+		{"down for the device alone", false, 22 * time.Second, 0.17, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				network := &stoppingNetwork{start: time.Now(), from: 40 * time.Second, length: tt.length}
+				dev := bufferingDevice{network, tt.share}
+				w := newWeighing(network.start, dev, weight)
+				w.made = func(up time.Duration) time.Duration {
+					if tt.readToo {
+						up = network.carried(0)
+					}
+					return up + 30*time.Second
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+				defer cancel()
+				asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Player: dev, Switchable: true}, w, nil)
+				if lightened := slices.ContainsFunc(asked, func(r rated) bool { return r.move == rateLightened }); lightened != tt.want {
+					t.Errorf("asked %+v, want lightened %t", asked, tt.want)
+				}
+			})
+		})
+	}
+}
+
+// holdingDevice says nothing of its position, and took ten seconds more than the network carried since.
+type holdingDevice struct{ *stoppingNetwork }
+
+func (d holdingDevice) Transfer() Transfer {
+	return Transfer{Bytes: int64((d.carried(0) + 10*time.Second).Seconds() * weight), Last: time.Now()}
+}
+
+// A device judged by its bytes alone falls short at the first seconds of an outage, well before it runs out of what it holds.
+func TestAShortOutageOfTheWholeNetworkCostsNoQuality(t *testing.T) {
+	for _, length := range []time.Duration{3 * time.Second, 5 * time.Second, 7 * time.Second, 9 * time.Second} {
+		synctest.Test(t, func(t *testing.T) {
+			network := &stoppingNetwork{start: time.Now(), from: 40 * time.Second, length: length}
+			dev := holdingDevice{network}
+			w := newWeighing(network.start, dev, weight)
+			w.made = func(time.Duration) time.Duration { return network.carried(0) + 40*time.Second }
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+			defer cancel()
+			if asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Switchable: true}, w, nil); len(asked) != 0 {
+				t.Errorf("a network down for %v had the cast changed: %+v", length, asked)
+			}
+		})
+	}
 }
 
 // Only a delivery that can change while the device plays it is asked to.
@@ -1087,6 +1218,19 @@ func TestWhatADeviceTookIsKnownAnywhereInTheBuffer(t *testing.T) {
 		audience.snapshot.Bytes = 5*minute*weight + 30*weight
 		if took := meter.read(m, now.Add(time.Minute)).took; took != 5*time.Minute+30*time.Second {
 			t.Errorf("%s: a device served 30s from 5m on took up to %v, want 5m30s", name, took)
+		}
+	}
+}
+
+func TestWhatADeviceTookIsKnownOnBothSidesOfAChangeOfRate(t *testing.T) {
+	now := time.Now()
+	meter := newUptakeMeter(now)
+	meter.weigh(now, media.Progress{Bytes: 90 * weight, Position: 90 * time.Second})
+	meter.rateChanged(20 * weight)
+	meter.weigh(now.Add(time.Second), media.Progress{Bytes: 25 * weight, Position: 30 * time.Second})
+	for bytes, want := range map[int64]time.Duration{15 * weight: 15 * time.Second, 20 * weight: 20 * time.Second, 22.5 * weight: 25 * time.Second} {
+		if got := meter.mediaAt(bytes); got != want {
+			t.Errorf("%d bytes are %v of media, want %v", bytes, got, want)
 		}
 	}
 }

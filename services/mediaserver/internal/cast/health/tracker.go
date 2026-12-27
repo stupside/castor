@@ -16,6 +16,9 @@ type tracker struct {
 	viewing    viewingMeter
 	asked      pacing
 
+	// cutOff is the last reading's, and afresh when the device was last measured afresh for it.
+	cutOff bool
+	afresh time.Time
 	// pauseRefused is a device that would not be held, and is not asked again.
 	pauseRefused bool
 	// A fresh read needs a few seconds to build its playback cushion.
@@ -65,6 +68,17 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 	}
 	from := t.uptake.fetch.Began
 	h.uptake = t.uptake.read(t.m, now)
+	// The device's connection may take longer to come back than the read's.
+	h.cutOff = t.m.Switchable && (h.silent || t.cutOff && h.sinceFetch >= falterSpan)
+	// A read silent again within settle pauses by habit, which must not keep the device from being measured.
+	if t.cutOff && !h.cutOff && now.Sub(t.afresh) >= settle {
+		// What the device took and played while the network was down says nothing of its link.
+		slog.InfoContext(ctx, "the read goes on after it brought nothing, so the device is measured afresh", "gate", t.m.Subject)
+		t.afresh, h.intakeKnown = now, false
+		t.uptake.skipHold()
+		t.viewing.trail = newPlayTrail()
+	}
+	t.cutOff = h.cutOff
 	if h.restarted {
 		// What was measured before says nothing of the device now.
 		slog.InfoContext(ctx, "the device asked for the stream from elsewhere", "gate", t.m.Subject, "from", from, "to", t.uptake.fetch.Began)
@@ -77,6 +91,9 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 	// Only a device plays, and not before it first fetches: the watch starts as Play returns, which understates the media on hand.
 	if t.m.Phase == Playing {
 		h.viewing = t.viewing.read(player, now, t.uptake.fetch.Began, h.handed > 0)
+		if h.weight > 0 {
+			h.dry = t.viewing.ranDry(h.at(), h.took)
+		}
 		h.holding = t.viewing.holding(player, now)
 	}
 	h.holdable = t.m.Holdable && !t.pauseRefused && !now.Before(t.holdAfter)

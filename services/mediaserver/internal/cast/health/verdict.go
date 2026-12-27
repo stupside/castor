@@ -53,7 +53,7 @@ const (
 	Starved
 	// Dead is a producer that ended with nothing playable.
 	Dead
-	// Choked is a device whose link takes less than playback consumes.
+	// Choked is a device that takes less than playback consumes.
 	Choked
 	// Roomy is a device that has run well at a rate lighter than the cast could weigh.
 	Roomy

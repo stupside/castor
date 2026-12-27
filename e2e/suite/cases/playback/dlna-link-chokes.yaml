@@ -1,7 +1,7 @@
 # A link that takes less than the cast weighs: the device is not stopped or sent somewhere else, the cast is made lighter under it and plays to the end as one stream.
 stream:
   packaging: hls-ts
-  video: {codec: h264, height: 360}
+  video: {codec: h264, height: 1080}
   audio: {codec: aac, channels: 2}
   seconds: 120
   quirks:
@@ -17,3 +17,4 @@ receiver:
     takes: {rate: 2M, burst: 32M, for: 25s}
 expect:
   delivery: served
+  video: smaller

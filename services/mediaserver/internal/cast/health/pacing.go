@@ -230,9 +230,9 @@ func (p *pacing) backoffOr() time.Duration {
 	return p.backoff
 }
 
-// settled lets a heavier rate on trial stand once it has held for long enough.
-func (p *pacing) settled(ctx context.Context, now time.Time) error {
-	if !p.onTrial() || p.sinceChange(now) < probeFor {
+// settled lets a heavier rate on trial stand once it has run for long enough and h measured that it holds.
+func (p *pacing) settled(ctx context.Context, h Vitals, now time.Time) error {
+	if !p.onTrial() || p.sinceChange(now) < probeFor || !h.keepsUp() {
 		return nil
 	}
 	p.backoff = 0

@@ -23,9 +23,14 @@ type uptake struct {
 	// took is the media the device took: what its link carried, not what the read made.
 	took time.Duration
 
+	// waiting is the media made for the device that it has not taken.
+	waiting time.Duration
+
 	// intake is the bytes a second the device took over the last intakeSpan.
 	intake      float64
 	intakeKnown bool
+	// fetching is a device that never went falterSpan without taking a byte over the last intakeSpan.
+	fetching bool
 }
 
 // Intake is the rate the device took the cast at, in bits per second, zero where the span was not covered.
@@ -43,6 +48,8 @@ type uptakeMeter struct {
 
 	// intake is the bytes taken over intakeSpan and its later half; the lower outlasts the burst that fills a device's buffer.
 	intake, laterIntake media.Trail
+	// idled is when the device was last seen to have taken nothing for falterSpan, and hiccuped for hiccup.
+	idled, hiccuped time.Time
 	// weights is what the delivery made over the last intakeSpan.
 	weights []made
 	// curve maps bytes the delivery made to the media they hold.
@@ -72,13 +79,23 @@ func (t *uptakeMeter) read(m Monitor, now time.Time) uptake {
 		}
 		u.handed = x.Bytes
 		if x.Bytes > 0 {
+			since := now.Sub(x.Last)
+			if since >= hiccup {
+				t.hiccuped = now
+			}
+			if since >= falterSpan {
+				t.idled = now
+			}
 			u.intake, u.intakeKnown = t.intakeRate(now, x.Bytes)
 		}
+		u.fetching = now.Sub(t.idled) >= intakeSpan
 		u.sinceFetch = now.Sub(cmp.Or(x.Last, t.start))
 	}
 	if m.Served != nil {
-		u.weight = t.weigh(now, m.Served.Progress())
+		served := m.Served.Progress()
+		u.weight = t.weigh(now, served)
 		u.took = max(t.fetch.Began, t.mediaAt(u.handed))
+		u.waiting = served.Position - u.took
 	}
 	return u
 }
@@ -94,7 +111,9 @@ func (t *uptakeMeter) rateChanged(cut int64) {
 	t.skipHold()
 	t.weights = nil
 	if cut > 0 {
-		t.curve = slices.DeleteFunc(t.curve, func(m made) bool { return m.bytes > cut })
+		// What was made past the cut is gone, and what replaces it weighs another rate from there.
+		at := made{bytes: cut, position: t.mediaAt(cut)}
+		t.curve = append(slices.DeleteFunc(t.curve, func(m made) bool { return m.bytes >= cut }), at)
 	}
 }
 
@@ -155,7 +174,7 @@ func (t *uptakeMeter) intakeRate(now time.Time, handed int64) (float64, bool) {
 	if !known {
 		return 0, false
 	}
-	if later, known := t.laterIntake.Rate(0); known {
+	if later, known := t.laterIntake.Rate(0); known && now.Sub(t.hiccuped) >= t.laterIntake.Span {
 		rate = min(rate, later)
 	}
 	return rate, true

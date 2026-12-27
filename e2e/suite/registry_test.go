@@ -106,7 +106,7 @@ var (
 	outcomes     = strategy.Registry[judge.Outcome]{outcome.Plays{}, outcome.Refused{}, outcome.Aborted{}}
 	expectations = strategy.Registry[strategy.Factory[judge.Check]]{
 		strategy.OneOf[judge.Check]{Called: "delivery", Of: strategy.Registry[judge.Check]{expect.Served{}, expect.Passthrough{}}},
-		strategy.OneOf[judge.Check]{Called: "video", Of: strategy.Registry[judge.Check]{expect.Copied{}, expect.Encoded{}, expect.Smallest{}}},
+		strategy.OneOf[judge.Check]{Called: "video", Of: strategy.Registry[judge.Check]{expect.Copied{}, expect.Encoded{}, expect.Smallest{}, expect.Smaller{}}},
 		expect.Channels{},
 		expect.Captioned{},
 		expect.AudioIn{},

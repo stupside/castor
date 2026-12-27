@@ -31,6 +31,9 @@ type production struct {
 	// sinceMade is how long a fed delivery has made nothing.
 	sinceMade time.Duration
 
+	// silent is a read still going that has brought nothing for falterSpan.
+	silent bool
+
 	// ended is a producer that finished, which never stalls since its buffer will not grow again.
 	ended  bool
 	failed bool
@@ -66,18 +69,22 @@ type productionMeter struct {
 	trail media.Trail
 	kept  time.Time
 
+	// arrived is what the read had made and landed when it last brought something, at brought.
+	arrived media.Progress
+	brought time.Time
+
 	// samples counts the speeds the producer stated, not the N/A it prints before.
 	sample  media.Progress
 	samples int
 }
 
 func newProductionMeter(now time.Time) productionMeter {
-	return productionMeter{start: now, grew: now, kept: now, made: now, trail: media.Trail{Span: rateSpan}}
+	return productionMeter{start: now, grew: now, kept: now, made: now, brought: now, trail: media.Trail{Span: rateSpan}}
 }
 
 // restart judges what is made afresh, as of a read begun elsewhere.
 func (t *productionMeter) restart(now time.Time) {
-	t.grew, t.kept = now, now
+	t.grew, t.kept, t.brought = now, now, now
 	t.trail.Reset()
 }
 
@@ -89,6 +96,15 @@ func (t *productionMeter) read(m Monitor, now time.Time) (production, error) {
 			return p, err
 		}
 	}
+	if m.Producer != nil {
+		select {
+		case <-m.Producer.Done():
+			p.ended = true
+			// A terminal error is published with Done, never before.
+			p.failed = m.Telemetry != nil && m.Telemetry.Err() != nil
+		default:
+		}
+	}
 	if m.Telemetry != nil {
 		sample := m.Telemetry.Progress()
 		if sample != t.sample && sample.Speed > 0 {
@@ -96,6 +112,11 @@ func (t *productionMeter) read(m Monitor, now time.Time) (production, error) {
 		}
 		t.sample = sample
 		p.Position, p.Samples = sample.Position, t.samples
+		// Position stands still while another rung catches up with the last one, though bytes land.
+		if arrived := (media.Progress{Position: p.Position, Bytes: p.Landed}); arrived != t.arrived {
+			t.arrived, t.brought = arrived, now
+		}
+		p.silent = !p.ended && now.Sub(t.brought) >= falterSpan
 		t.trail.Add(now, p.Position.Seconds())
 		p.rate, _ = t.trail.Rate(0)
 		if since := now.Sub(t.start); since > 0 {
@@ -120,15 +141,6 @@ func (t *productionMeter) read(m Monitor, now time.Time) (production, error) {
 	}
 	p.sinceGrowth = now.Sub(t.grew)
 
-	if m.Producer != nil {
-		select {
-		case <-m.Producer.Done():
-			p.ended = true
-			// A terminal error is published with Done, never before.
-			p.failed = m.Telemetry != nil && m.Telemetry.Err() != nil
-		default:
-		}
-	}
 	if m.Served != nil && m.Fed != nil {
 		// Bytes see a long GOP between indexed keyframes; position sees HLS, which states no bytes.
 		making := m.Served.Progress()

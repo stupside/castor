@@ -9,6 +9,8 @@ type viewing struct {
 	// began is where in the program the device's current fetch began; played is how long it has played since, less the time it was held.
 	began  time.Duration
 	played time.Duration
+	// dry is how much of played the device had nothing to play, by the clock.
+	dry time.Duration
 	// head is where the device says it has played to, when it says.
 	head      time.Duration
 	headKnown bool
@@ -45,6 +47,7 @@ type viewingMeter struct {
 	fetchedAt       time.Time
 	castor, stopped time.Duration
 	trail           playTrail
+	dry             time.Duration
 	// seen is how long the device had been held by the last reading.
 	seen time.Duration
 }
@@ -87,6 +90,12 @@ func (t *viewingMeter) read(p Playback, now time.Time, began time.Duration, fetc
 		v.played = now.Sub(t.fetchedAt) - (p.Stopped.For(now) - t.stopped)
 	}
 	return v
+}
+
+// ranDry is how long the device has had nothing to play, now that the clock has it at at and what it took ends at took.
+func (t *viewingMeter) ranDry(at, took time.Duration) time.Duration {
+	t.dry = max(t.dry, at-took)
+	return t.dry
 }
 
 func (t *viewingMeter) holding(p Playback, now time.Time) holding {

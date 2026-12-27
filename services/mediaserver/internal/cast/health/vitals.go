@@ -16,6 +16,8 @@ type Vitals struct {
 	viewing
 	holding
 	asking
+	// cutOff is a read gone silent, until it and the device both go on: the network they share may be down.
+	cutOff bool
 }
 
 // burnIn is a cast whose subtitles are transcribed into it: how far that has committed, and whether it finished.
@@ -53,9 +55,12 @@ func (h Vitals) WithHead(at time.Duration) Vitals {
 	return h
 }
 
-// choking is a device whose link is short of the cast: by its own playhead where it reports one, else by the bytes it took.
+// inHand is the media the device took and has not played, by the clock less the time it had nothing to play.
+func (h Vitals) inHand() time.Duration { return h.took - h.at() + h.dry }
+
+// choking is a device short of the cast while media waits for it: by its own playhead where it reports one, else by the bytes it took.
 func (h Vitals) choking() bool {
-	if !h.switchable || h.sinceChange < settle {
+	if !h.switchable || h.sinceChange < settle || h.cutOff || h.Position-h.took < highWater {
 		return false
 	}
 	if h.paceKnown {
@@ -64,24 +69,58 @@ func (h Vitals) choking() bool {
 	return h.chokingByBytes()
 }
 
-// chokingByBytes is a device taking media slower than it plays, with media waiting and less taken than played.
+// chokingByBytes is a device taking media slower than it plays, with too little in hand to last until a change helps.
 func (h Vitals) chokingByBytes() bool {
 	if !h.intakeKnown || h.weight <= 0 || h.intake >= chokedBelow*h.weight {
 		return false
 	}
-	// A heavier rate on trial is judged by what the device takes of it, which shows before its buffer does.
-	return h.trying || h.Position-h.took >= highWater && h.took < h.at()
+	if h.trying && h.fetching {
+		// A heavier rate on trial shows in what the device takes before its buffer does.
+		return true
+	}
+	return h.runsDry()
 }
 
-// roomy is a device that has run well at the rate it is asked for, with room to ask more.
-func (h Vitals) roomy() bool {
-	if !h.switchable || !h.room || h.paused || h.viewerHeld || h.sinceChange < h.liftWait {
+// runsDry is a device that played out what it took, or will within changeReach at the rate it takes the cast now.
+func (h Vitals) runsDry() bool {
+	if !h.fetching {
+		// It may have stopped asking, which looks like a slow link until it runs dry.
+		return h.inHand() <= 0
+	}
+	short := 1 - h.intake/h.weight
+	return h.inHand().Seconds() <= short*changeReach.Seconds()
+}
+
+// keepsUp is a device measured to carry the cast as it weighs now.
+func (h Vitals) keepsUp() bool {
+	if h.cutOff {
 		return false
 	}
 	if h.paceKnown {
 		return h.pace >= keepsAbove
 	}
-	return h.intakeKnown && h.weight > 0 && h.intake >= chokedBelow*h.weight && h.took >= h.at()
+	return h.intakeKnown && h.weight > 0 && h.intake >= chokedBelow*h.weight && h.inHand() > 0
+}
+
+// roomy is a device that has run well at the rate it is asked for, with room to ask more.
+func (h Vitals) roomy() bool {
+	return h.switchable && h.room && !h.paused && !h.viewerHeld && h.sinceChange >= h.liftWait && h.keepsUp()
+}
+
+// limit is what a cast is made lighter for.
+type limit string
+
+const (
+	theLink       limit = "the device's link"
+	theProduction limit = "what makes the cast"
+)
+
+// limitedBy is the production where the device takes everything made for it, else the link.
+func (h Vitals) limitedBy() limit {
+	if h.waiting < leftWaiting {
+		return theProduction
+	}
+	return theLink
 }
 
 // whyNotLifted is why a cast that stood long enough is not asked for a heavier rate.
@@ -92,7 +131,7 @@ const (
 	deviceHeld         whyNotLifted = "the device is held"
 	intakeUnmeasured   whyNotLifted = "what the device takes is not measured yet"
 	intakeBelowWeight  whyNotLifted = "the device takes less than the cast weighs"
-	tookLessThanPlayed whyNotLifted = "the device has taken less than it has played"
+	nothingInHand      whyNotLifted = "the device has played all it took"
 	playsBelowRealTime whyNotLifted = "the device plays slower than real time"
 	atSourceWeight     whyNotLifted = "the cast already weighs what the source does"
 	rateOnTrial        whyNotLifted = "a heavier rate is on trial"
@@ -119,8 +158,8 @@ func (h Vitals) unlifted() notLifted {
 		return notLifted{why: intakeUnmeasured}
 	case h.intake < chokedBelow*h.weight:
 		return notLifted{why: intakeBelowWeight, detail: fmt.Sprintf("%s of %s", h.Intake(), media.Bitrate(h.weight*8))}
-	case h.took < h.at():
-		return notLifted{why: tookLessThanPlayed, detail: (h.took - h.at()).Round(time.Second).String()}
+	case h.inHand() <= 0:
+		return notLifted{why: nothingInHand}
 	case !h.room:
 		return notLifted{why: noRoom}
 	}
@@ -165,8 +204,20 @@ const (
 	// intakeSpan is how far back the rate a device takes the cast at is measured, long enough to ride out reads in bursts.
 	intakeSpan = 20 * time.Second
 
+	// falterSpan is how long a paced read brings nothing, or a device takes nothing, before something else than a slow link is in the way.
+	falterSpan = 2 * time.Second
+
+	// hiccup is the gap that alone brings half of intakeSpan under chokedBelow.
+	hiccup = time.Second
+
+	// leftWaiting is the media a slow link always leaves behind; less is what is in flight from an encoder to its device.
+	leftWaiting = time.Second
+
 	// chokedBelow is the share of playback a device must take for its link to count as carrying the cast.
 	chokedBelow = 0.9
+
+	// changeReach is how long a lighter rate may take to reach a device, from the measurement that asks for it.
+	changeReach = 20 * time.Second
 
 	// pauseBudget is how long a device is held for a read to get ahead again before the cast is given up.
 	pauseBudget = 2 * fetch.BackoffMax

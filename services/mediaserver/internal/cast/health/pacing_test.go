@@ -85,10 +85,19 @@ func TestAHeavierRateOnTrialStandsOnceItHeldAndIsGivenBackIfItDoesNot(t *testing
 		t.Errorf("lighten = %+v, %t on a trial that fell short, want the old 2.0 Mbit/s given back with no measure needed", got, ok)
 	}
 
-	if err := p.settled(t.Context(), now.Add(probeFor-time.Second)); err != nil || !p.onTrial() {
+	measured := took(800_000)
+	measured.took = time.Second
+	if err := p.settled(t.Context(), measured, now.Add(probeFor-time.Second)); err != nil || !p.onTrial() {
 		t.Errorf("the trial stood before it ran its time: %v", err)
 	}
-	if err := p.settled(t.Context(), now.Add(probeFor)); err != nil || !p.machine.Is(rateProven) || p.wait() != climbAfter {
+	cutOff := measured
+	cutOff.cutOff = true
+	for name, h := range map[string]Vitals{"unmeasured": {}, "with its read cut off": cutOff} {
+		if err := p.settled(t.Context(), h, now.Add(probeFor)); err != nil || !p.onTrial() {
+			t.Errorf("the trial stood %s: %v", name, err)
+		}
+	}
+	if err := p.settled(t.Context(), measured, now.Add(probeFor)); err != nil || !p.machine.Is(rateProven) || p.wait() != climbAfter {
 		t.Errorf("the trial that held did not stand: %+v", p)
 	}
 
