@@ -19,8 +19,8 @@ func (s *session) Position(ctx context.Context) (device.Playhead, error) {
 		"GetPositionInfo", &struct{ InstanceID string }{"0"}, &response); err != nil {
 		return device.Playhead{}, fmt.Errorf("reading the playback position: %w", err)
 	}
-	// An answer naming the stream castor handed before is the renderer still playing it until Play lands.
-	if asked != nil && asked.before != "" && asked.before != asked.uri && strings.TrimSpace(response.TrackURI) == asked.before {
+	// An answer naming a stream castor handed earlier is the renderer still playing it until Play lands.
+	if asked != nil && asked.namesEarlier(response.TrackURI) {
 		return device.Playhead{}, device.ErrNoPosition
 	}
 	at, err := parseClock(response.RelTime)

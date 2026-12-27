@@ -140,12 +140,31 @@ func (s *session) keypress(ctx context.Context, key string) error {
 	return nil
 }
 
-// Stop leaves castor's channel for the home screen, which ends its playback; a channel the viewer moved to is left alone.
+// Stop leaves castor's channel for the home screen, which ends its playback; whatever else the viewer has in front is left alone.
 func (s *session) Stop(ctx context.Context) error {
-	if player, err := s.query(ctx); err == nil && player.heldByAnother(s.appID) {
+	asking, cancel := context.WithTimeout(ctx, device.HolderTimeout)
+	front, err := s.frontAppID(asking)
+	cancel()
+	if err == nil && front != s.appID {
 		return nil
 	}
 	return s.keypress(ctx, "Home")
+}
+
+// frontAppID is the app the Roku shows, empty for its home screen; the media player names one only while it plays.
+func (s *session) frontAppID(ctx context.Context) (string, error) {
+	body, err := get(ctx, s.hc, s.ecp.JoinPath("query", "active-app"), 1<<16)
+	if err != nil {
+		return "", err
+	}
+	var active struct {
+		XMLName xml.Name `xml:"active-app"`
+		App     app      `xml:"app"`
+	}
+	if err := xml.Unmarshal(body, &active); err != nil {
+		return "", fmt.Errorf("decoding the roku's active app: %w", err)
+	}
+	return active.App.ID, nil
 }
 
 const startupTimeout = 30 * time.Second

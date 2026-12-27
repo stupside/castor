@@ -196,15 +196,26 @@ func (ch *channel) answer(requestID int, payload []byte) {
 	}
 }
 
+// newRequestID is an id no other request of the connection has.
+func (ch *channel) newRequestID() int {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	ch.next++
+	return ch.next
+}
+
 // request sends payload under a fresh request id and returns the receiver's answer to it.
-// sent distinguishes a command still awaiting its answer from one that never went out.
 func (ch *channel) request(ctx context.Context, destination, namespace string, payload castmedia.Payload) (replyBody []byte, sent bool, err error) {
+	return ch.requestAs(ctx, ch.newRequestID(), destination, namespace, payload)
+}
+
+// requestAs is request under an id of newRequestID's, for a caller that has to know it before the answer comes.
+// sent distinguishes a command still awaiting its answer from one that never went out.
+func (ch *channel) requestAs(ctx context.Context, id int, destination, namespace string, payload castmedia.Payload) (replyBody []byte, sent bool, err error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, answerWithin, fmt.Errorf("the chromecast did not answer within %s: %w", answerWithin, context.DeadlineExceeded))
 	defer cancel()
 	reply := make(chan []byte, 1)
 	ch.mu.Lock()
-	ch.next++
-	id := ch.next
 	ch.waiting[id] = reply
 	ch.mu.Unlock()
 	defer func() {

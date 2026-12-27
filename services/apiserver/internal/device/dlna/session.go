@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -32,11 +33,44 @@ type session struct {
 	played atomic.Pointer[handed]
 }
 
-// handed is one stream castor handed the renderer, the one castor handed before it, and whether its playhead was seen moving.
+// handed is one stream castor handed the renderer, and what the renderer said of it since.
 type handed struct {
-	uri, before string
+	uri string
+	// before are the streams castor handed it earlier, one of which it still holds where the later ones went unanswered.
+	before []string
 	// moved is set once the playhead was seen moving, before which its 0:00:00 says nothing.
 	moved atomic.Bool
+}
+
+// holder is whose stream a renderer holds.
+type holder uint8
+
+const (
+	// unknownHolder is a renderer that does not say.
+	unknownHolder holder = iota
+	castorHolds
+	anotherHolds
+)
+
+// holderOf is whose stream uri names.
+func (h *handed) holderOf(uri string) holder {
+	switch {
+	case strings.TrimSpace(uri) == "", namesStream(uri, "NOT_IMPLEMENTED"):
+		return unknownHolder
+	case namesStream(uri, h.uri), h.namesEarlier(uri):
+		return castorHolds
+	}
+	return anotherHolds
+}
+
+// namesEarlier is whether uri names a stream castor handed before this one.
+func (h *handed) namesEarlier(uri string) bool {
+	return !namesStream(uri, h.uri) && slices.ContainsFunc(h.before, func(stream string) bool { return namesStream(uri, stream) })
+}
+
+// namesStream is whether a renderer's answer names stream, which some pad or put in another case.
+func namesStream(answer, stream string) bool {
+	return strings.EqualFold(strings.TrimSpace(answer), stream)
 }
 
 func (s *session) Capabilities() *mediav1.Capabilities { return s.caps }
@@ -81,20 +115,22 @@ func (s *session) Play(ctx context.Context, playback device.Playback) error {
 		CurrentURI         string
 		CurrentURIMetaData string
 	}{"0", playback.URL.String(), metadata}
-	set := func() error { return s.action(ctx, "SetAVTransportURI", setURI) }
-	err = retryTransportLocked(ctx, set)
+	err = s.action(ctx, "SetAVTransportURI", setURI)
 	// A renderer may refuse a new stream while paused, so it is stopped first.
 	if upnpError(err, transitionUnavailable) && s.stop(ctx) == nil {
-		err = retryTransportLocked(ctx, set)
+		err = s.action(ctx, "SetAVTransportURI", setURI)
+	}
+	// A renderer that did not answer may have taken the stream all the same.
+	if _, refused := errors.AsType[*soap.SOAPFaultError](err); !refused {
+		var before []string
+		if last := s.played.Load(); last != nil {
+			before = append(slices.Clone(last.before), last.uri)
+		}
+		s.played.Store(&handed{uri: playback.URL.String(), before: before})
 	}
 	if err != nil {
 		return fmt.Errorf("setting transport URI: %w", err)
 	}
-	var before string
-	if last := s.played.Load(); last != nil {
-		before = last.uri
-	}
-	s.played.Store(&handed{uri: playback.URL.String(), before: before})
 
 	if err := s.startPlayback(ctx, playback.URL); err != nil {
 		return fmt.Errorf("starting playback: %w", err)
@@ -118,7 +154,7 @@ func (s *session) holdsURI(ctx context.Context, streamURL *url.URL) error {
 	if err != nil {
 		return err
 	}
-	if uri != streamURL.String() {
+	if !namesStream(uri, streamURL.String()) {
 		return errors.New("renderer holds a different URI")
 	}
 	return nil
@@ -158,10 +194,19 @@ func (s *session) Pause(ctx context.Context) error {
 
 // Seek moves the renderer within the stream it plays, counted from that stream's own start.
 func (s *session) Seek(ctx context.Context, at time.Duration) error {
-	if err := s.action(ctx, "Seek", &struct{ InstanceID, Unit, Target string }{"0", "REL_TIME", clock(at.Truncate(time.Second))}); err != nil {
-		return fmt.Errorf("seeking playback: %w", err)
+	loading, cancel := context.WithTimeout(ctx, playTransitionTimeout)
+	defer cancel()
+	for attempt := 1; ; attempt++ {
+		err := s.action(ctx, "Seek", &struct{ InstanceID, Unit, Target string }{"0", "REL_TIME", clock(at.Truncate(time.Second))})
+		if err == nil {
+			return nil
+		}
+		// A Samsung refuses a seek while it still loads from the one before.
+		if !upnpError(err, transitionUnavailable) || attempt == playTransitionLimit || !s.awaitLoaded(loading) {
+			return fmt.Errorf("seeking playback: %w", err)
+		}
+		slog.DebugContext(ctx, "the renderer refused a seek it may take now, asking again", "attempt", attempt+1)
 	}
-	return nil
 }
 
 func (s *session) Resume(ctx context.Context) error {
@@ -204,11 +249,13 @@ func upnpError(err error, codes ...int) bool {
 	return ok && slices.Contains(codes, fault.Detail.UPnPError.Errorcode)
 }
 
-// action performs a SOAP action namespaced to the service version the device published.
+// action performs a SOAP action namespaced to the service version the device published, again while its transport is locked.
 func (s *session) action(ctx context.Context, name string, request any) error {
-	ctx, cancel := context.WithTimeout(ctx, actionTimeout)
-	defer cancel()
-	return s.perform(ctx, name, request)
+	return retryTransportLocked(ctx, func() error {
+		ctx, cancel := context.WithTimeout(ctx, actionTimeout)
+		defer cancel()
+		return s.perform(ctx, name, request)
+	})
 }
 
 // perform sends one action for as long as ctx allows.
@@ -260,9 +307,32 @@ func (t transportState) phase() device.Phase {
 // transportStatusError is AVTransport's TransportStatus of a renderer that failed.
 const transportStatusError = "ERROR_OCCURRED"
 
+// takenOverPolls is how many polls in a row another sender's stream is seen before castor's is over, as a renderer may name one oddly once.
+const takenOverPolls = 2
+
 // AwaitEnd polls AVTransport because UPnP families share no dependable event subscription.
 func (s *session) AwaitEnd(ctx context.Context) error {
-	return awaitTransportEnd(ctx, s.name(), s.transportInfo)
+	// A renderer never seen naming castor's stream names streams its own way, so another name says nothing.
+	namedCastors := false
+	others := 0
+	return awaitTransportEnd(ctx, s.name(), func(ctx context.Context) (transportInfo, error) {
+		info, err := s.transportInfo(ctx)
+		if err != nil || !info.CurrentTransportState.active() {
+			return info, err
+		}
+		switch s.holder(ctx) {
+		case castorHolds:
+			namedCastors, others = true, 0
+		case anotherHolds:
+			others++
+		case unknownHolder:
+			others = 0
+		}
+		if namedCastors && others >= takenOverPolls {
+			return transportInfo{CurrentTransportState: stateNoMedia}, nil
+		}
+		return info, nil
+	})
 }
 
 // awaitTransportEnd runs AVTransport's polls through the playback lifecycle every polled family shares.
@@ -305,17 +375,25 @@ func (s *session) transportInfo(ctx context.Context) (transportInfo, error) {
 
 // Stop ends castor's stream; one another sender handed the renderer since is left alone.
 func (s *session) Stop(ctx context.Context) error {
-	played := s.played.Load()
-	if played == nil {
-		return nil
-	}
-	asking, cancel := context.WithTimeout(ctx, actionTimeout)
-	uri, err := s.currentURI(asking)
-	cancel()
-	if err == nil && uri != "" && uri != played.uri {
+	if s.played.Load() == nil || s.holder(ctx) == anotherHolds {
 		return nil
 	}
 	return s.stop(ctx)
+}
+
+// holder asks the renderer whose stream it holds, unknown where it does not say in time.
+func (s *session) holder(ctx context.Context) holder {
+	played := s.played.Load()
+	if played == nil {
+		return unknownHolder
+	}
+	asking, cancel := context.WithTimeout(ctx, device.HolderTimeout)
+	defer cancel()
+	uri, err := s.currentURI(asking)
+	if err != nil {
+		return unknownHolder
+	}
+	return played.holderOf(uri)
 }
 
 // stop ends whatever the renderer plays.

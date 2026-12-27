@@ -54,7 +54,8 @@ func (s *session) play(ctx context.Context, playback device.Playback) error {
 		return fmt.Errorf("starting chromecast playback: %w", err)
 	}
 	// Each Play is awaited to its own end, so a retry after a refused one starts clean on the same connection.
-	mine := newPlayback(ctx, stream, receiver, playback.Play.GetPlaylist().GetEmbeddedCaptions() != nil)
+	loadID := s.ch.newRequestID()
+	mine := newPlayback(ctx, stream, loadID, receiver, playback.Play.GetPlaylist().GetEmbeddedCaptions() != nil)
 	s.follow(mine)
 	load := &loadCommand{
 		Type: msgLoad, Autoplay: true,
@@ -73,7 +74,7 @@ func (s *session) play(ctx context.Context, playback device.Playback) error {
 		// The receiver's HLS player takes segments for MPEG-TS unless told otherwise.
 		load.Media.HLSSegmentFormat, load.Media.HLSVideoSegmentFormat = "fmp4", "fmp4"
 	}
-	reply, sent, err := s.ch.request(ctx, receiver.TransportId, nsMedia, load)
+	reply, sent, err := s.ch.requestAs(ctx, loadID, receiver.TransportId, nsMedia, load)
 	answered := err == nil
 	if answered {
 		err = loadVerdict(reply, stream)
@@ -87,6 +88,8 @@ func (s *session) play(ctx context.Context, playback device.Playback) error {
 			if !sent || answered {
 				mine.abandon()
 				s.watch = nil
+			} else {
+				mine.loadUnanswered()
 			}
 		}
 		s.watchMu.Unlock()

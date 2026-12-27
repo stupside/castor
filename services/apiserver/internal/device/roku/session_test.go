@@ -122,6 +122,31 @@ func (e *scriptedECP) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`<player error="` + strconv.FormatBool(failed) + `" state="` + state + `">` + plugin + `</player>`))}, nil
 }
 
+// frontECP is a Roku showing whatever its active-app answer says, never answering it where it is empty, with a player that holds nothing.
+type frontECP struct {
+	activeApp string
+	keys      []string
+}
+
+func (e *frontECP) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Context().Err() != nil {
+		return nil, r.Context().Err()
+	}
+	if key, ok := strings.CutPrefix(r.URL.Path, "/keypress/"); ok {
+		e.keys = append(e.keys, key)
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	}
+	body := `<player error="false" state="close"/>`
+	if r.URL.Path == "/query/active-app" {
+		if e.activeApp == "" {
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}
+		body = e.activeApp
+	}
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
 func scriptedSession(ecp *scriptedECP) *session {
 	return &session{ecp: &url.URL{Scheme: "http", Host: "192.0.2.10:8060"}, appID: "dev", name: "Bedroom Roku", hc: &http.Client{Transport: ecp}}
 }
@@ -199,11 +224,27 @@ func TestRokuPauseAndResumePressPlayOnlyWhenTheStateCallsForIt(t *testing.T) {
 }
 
 func TestRokuStopLeavesOnlyCastorsChannelForHome(t *testing.T) {
-	for state, want := range map[string][]string{"play@dev": {"Home"}, "play": {"Home"}, "play@12": nil} {
-		ecp := &scriptedECP{states: []string{state}}
-		if err := scriptedSession(ecp).Stop(t.Context()); err != nil || !slices.Equal(ecp.keys, want) {
-			t.Errorf("%s: Stop = %v with keys %v, want %v: a channel the viewer moved to is left alone", state, err, ecp.keys, want)
-		}
+	for _, tt := range []struct {
+		front, activeApp string
+		want             []string
+	}{
+		{"castor's channel", `<active-app><app id="dev" type="appl" version="1.0.0">Castor</app></active-app>`, []string{"Home"}},
+		{"another channel, its player closed", `<active-app><app id="12" type="appl" version="4.1">Netflix</app></active-app>`, nil},
+		{"the home screen", `<active-app><app>Roku</app></active-app>`, nil},
+		{"unknown, as the answer is no active app", `<html/>`, []string{"Home"}},
+		{"unknown, as the Roku never answers", "", []string{"Home"}},
+	} {
+		t.Run(tt.front, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ecp := &frontECP{activeApp: tt.activeApp}
+				dev := &session{ecp: &url.URL{Scheme: "http", Host: "192.0.2.10:8060"}, appID: "dev", hc: &http.Client{Transport: ecp}}
+				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+				defer cancel()
+				if err := dev.Stop(ctx); err != nil || !slices.Equal(ecp.keys, tt.want) {
+					t.Errorf("Stop = %v with keys %v, want %v", err, ecp.keys, tt.want)
+				}
+			})
+		})
 	}
 }
 

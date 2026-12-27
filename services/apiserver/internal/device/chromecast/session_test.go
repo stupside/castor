@@ -358,6 +358,67 @@ func TestAPlayRetriedAfterARefusedOneIsAwaitedToItsOwnEnd(t *testing.T) {
 	}
 }
 
+// A receiver that already has the URL loaded reports that older media session as interrupted before it answers the LOAD.
+func TestAPlayFollowsItsOwnMediaSessionAmongThoseOfTheSameURL(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// older is what the receiver says of the older session, whose id is 1, before the LOAD's own of id 2.
+		older    []string
+		answered bool
+	}{
+		{"an interrupted one", []string{"IDLE INTERRUPTED"}, true},
+		{"one that played until interrupted", []string{"PLAYING", "IDLE INTERRUPTED"}, true},
+		{"one that played until interrupted, the load never answered", []string{"PLAYING", "IDLE INTERRUPTED"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				stream := &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.mp4"}
+				dev, heard := receiverRecording(t, func(id int, load mediaItem) []any {
+					var said []any
+					for _, older := range tt.older {
+						state, reason, _ := strings.Cut(older, " ")
+						said = append(said, mediaStatus(0, load.ContentId, state, reason))
+					}
+					if !tt.answered {
+						id = 0
+					}
+					loaded := mediaStatus(id, load.ContentId, "BUFFERING", "")
+					loaded.Status[0].MediaSessionId = 2
+					return append(said, loaded)
+				}, func(id int, command mediaCommand) []any {
+					paused := mediaStatus(id, "", "PAUSED", "")
+					paused.Status[0].MediaSessionId = 2
+					finished := mediaStatus(0, stream.String(), "IDLE", "FINISHED")
+					finished.Status[0].MediaSessionId = 2
+					return []any{paused, finished}
+				})
+				loading, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				err := dev.Play(loading, device.Playback{URL: stream, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)})
+				if (err == nil) != tt.answered {
+					t.Fatalf("Play = %v, want it answered %v", err, tt.answered)
+				}
+				playing, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				if err := dev.AwaitEnd(playing); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("AwaitEnd = %v while the media the Play loaded still plays", err)
+				}
+				if err := dev.Pause(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if got := heard(); len(got) != 1 || got[0].MediaSessionID != 2 {
+					t.Errorf("the receiver heard %+v, want one PAUSE of media session 2", got)
+				}
+				ending, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				if err := dev.AwaitEnd(ending); err != nil {
+					t.Errorf("AwaitEnd = %v once the media the Play loaded finished, want a clean end", err)
+				}
+			})
+		})
+	}
+}
+
 func TestAPlayAbandonedForANewerOneLeavesTheNewerOneWatched(t *testing.T) {
 	abandoned := &url.URL{Scheme: "http", Host: "media.test", Path: "/attempt-1.mp4"}
 	current := &url.URL{Scheme: "http", Host: "media.test", Path: "/attempt-2.mp4"}
@@ -846,6 +907,12 @@ func TestStoppingWhatAPlayLoadedReachesTheReceiver(t *testing.T) {
 		{"a load it plays and has not answered", func(_ int, load mediaItem) []any {
 			return []any{mediaStatus(0, load.ContentId, "BUFFERING", "")}
 		}, stopsTheMedia},
+		{"a load it plays and closes without answering", func(_ int, load mediaItem) []any {
+			return []any{mediaStatus(0, load.ContentId, "BUFFERING", ""), castmedia.PayloadHeader{Type: "CLOSE"}}
+		}, nil},
+		{"a load it has not answered, which interrupted older media of the same URL", func(_ int, load mediaItem) []any {
+			return []any{mediaStatus(0, load.ContentId, "IDLE", "INTERRUPTED")}
+		}, closesTheReceiver},
 		{"a load it accepted without a media session", func(id int, load mediaItem) []any {
 			status := mediaStatus(id, load.ContentId, "IDLE", "")
 			status.Status[0].MediaSessionId = 0

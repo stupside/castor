@@ -24,6 +24,10 @@ type playback struct {
 	content string
 	// receiver is the media receiver the Play loaded on, where its media commands go.
 	receiver castmedia.Application
+	// loadID is the request id of the Play's LOAD while its answer is awaited, zero from then on.
+	loadID int
+	// unconfirmed is the last status of content heard while awaiting that answer, which may be of an older session of the same URL.
+	unconfirmed castmedia.Media
 	// mediaSession is the receiver's session for the media, zero until it reports it.
 	mediaSession int
 	// receiverCode is the detailed code of the last error the receiver sent, zero when it sent none.
@@ -37,10 +41,10 @@ type playback struct {
 	identity context.Context
 }
 
-// newPlayback starts following a Play of content loaded on receiver, whose playlist lists captions of its own or not.
-func newPlayback(ctx context.Context, content string, receiver castmedia.Application, listsCaptions bool) *playback {
+// newPlayback starts following a Play of content loaded on receiver by the request loadID, whose playlist lists captions of its own or not.
+func newPlayback(ctx context.Context, content string, loadID int, receiver castmedia.Application, listsCaptions bool) *playback {
 	return &playback{
-		content: content, receiver: receiver, captionsWanted: listsCaptions,
+		content: content, loadID: loadID, receiver: receiver, captionsWanted: listsCaptions,
 		life: device.NewLifecycle(familyType), ending: device.NewEnding(), identity: context.WithoutCancel(ctx),
 	}
 }
@@ -80,8 +84,31 @@ func (p *playback) hear(h messageHeader, payload []byte) (editTracksInfo, bool) 
 	if json.Unmarshal(payload, &response) != nil {
 		return editTracksInfo{}, false
 	}
+	if p.loadID != 0 && h.RequestID != p.loadID {
+		if h.Type != msgClose {
+			for _, status := range response.Status {
+				if isStatusOf(status, p.content) {
+					p.unconfirmed = status
+				}
+			}
+			return editTracksInfo{}, false
+		}
+		// A receiver that closed answers nothing more.
+		p.loadUnanswered()
+	}
+	p.loadID = 0
 	p.apply(&response)
 	return p.showCaptions(payload)
+}
+
+// loadUnanswered takes the last status of the content for the Play's own, as no answer will say which session is.
+func (p *playback) loadUnanswered() {
+	// The answer may have been heard as the wait for it was given up.
+	if p.loadID == 0 {
+		return
+	}
+	p.loadID = 0
+	p.apply(&castmedia.MediaStatusResponse{Type: msgMediaStatus, Status: []castmedia.Media{p.unconfirmed}})
 }
 
 // apply turns a message into what it says of the device, and ends the Play once that ends it.
@@ -104,10 +131,19 @@ func isStatusOf(status castmedia.Media, content string) bool {
 	return status.Media.ContentId == content
 }
 
+// stoppedPlaying is a status of media that ended without an error, as media a LOAD replaces does.
+func stoppedPlaying(status castmedia.Media) bool {
+	switch status.IdleReason {
+	case idleFinished, idleCancelled, idleInterrupted:
+		return status.PlayerState == stateIdle
+	}
+	return false
+}
+
 // observe turns one status into what it says of the device, if it is of this Play's media.
 func (p *playback) observe(status castmedia.Media) {
 	if p.mediaSession == 0 {
-		if !isStatusOf(status, p.content) || status.MediaSessionId == 0 {
+		if !isStatusOf(status, p.content) || status.MediaSessionId == 0 || stoppedPlaying(status) {
 			return
 		}
 		p.mediaSession = status.MediaSessionId
@@ -118,15 +154,13 @@ func (p *playback) observe(status castmedia.Media) {
 	case stateBuffering, statePlaying, statePaused:
 		p.life.Played(p.identity)
 	case stateIdle:
-		switch status.IdleReason {
-		case idleError:
-			if p.life.Started() {
-				p.life.Failed(p.identity)
-			} else {
-				p.life.Refused(p.identity)
-			}
-		case idleFinished, idleCancelled, idleInterrupted:
+		switch {
+		case stoppedPlaying(status):
 			p.life.Stopped(p.identity)
+		case status.IdleReason == idleError && p.life.Started():
+			p.life.Failed(p.identity)
+		case status.IdleReason == idleError:
+			p.life.Refused(p.identity)
 		}
 	}
 }

@@ -173,6 +173,7 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 		{name: "second Play timed out while stopped", playFaults: []int{705}, state: "STOPPED", uri: target, play: "timeout", wantRetry: 1, wantError: "deadline exceeded", wantDuration: playTransitionTimeout},
 		{name: "error despite playing after timeout", play: "timeout", state: "PLAYING", status: "ERROR_OCCURRED", uri: target},
 		{name: "playing despite timeout", play: "timeout", wantDuration: actionTimeout, state: "PLAYING", uri: target, want: true},
+		{name: "playing despite timeout, naming the stream its own way", play: "timeout", wantDuration: actionTimeout, state: "PLAYING", uri: " " + strings.ToUpper(target) + " ", want: true},
 		{name: "still stopped", play: "timeout", state: "STOPPED", uri: target},
 		{name: "still buffering", play: "timeout", state: "TRANSITIONING", uri: target},
 		{name: "playing another stream", play: "timeout", state: "PLAYING", uri: target + "-old"},
@@ -416,7 +417,7 @@ func renderer(answer func(action string) string) *session {
 		var action string
 		for name, values := range r.Header {
 			if strings.EqualFold(name, "SOAPAction") && len(values) > 0 {
-				action = strings.Split(strings.Trim(values[0], `"`), "#")[1]
+				_, action, _ = strings.Cut(strings.Trim(values[0], `"`), "#")
 			}
 		}
 		body := `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:` + action + `Response xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">` +
@@ -479,7 +480,7 @@ func TestARendererThatTakesANewStreamOnlyOnceStoppedIsStoppedFirst(t *testing.T)
 		var action string
 		for name, values := range r.Header {
 			if strings.EqualFold(name, "SOAPAction") && len(values) > 0 {
-				action = strings.Split(strings.Trim(values[0], `"`), "#")[1]
+				_, action, _ = strings.Cut(strings.Trim(values[0], `"`), "#")
 			}
 		}
 		actions = append(actions, action)
@@ -549,9 +550,210 @@ func TestACancelWhileTheTransportStaysLockedCarriesItsCause(t *testing.T) {
 	})
 }
 
+const hangs = -1
+
+// misbehaving is a renderer that may hang on an action or refuse it: before says so of each, with hangs, a UPnP error code, or 0 to let it be answered.
+func misbehaving(answer func(action string) string, before func(action string) int) *session {
+	s := renderer(answer)
+	client := &s.transport.SOAPClient.HTTPClient
+	answers := client.Transport
+	client.Transport = actionTransport(func(r *http.Request) (*http.Response, error) {
+		// net/http sends nothing on a context that has ended.
+		if r.Context().Err() != nil {
+			return nil, r.Context().Err()
+		}
+		var action string
+		for name, values := range r.Header {
+			if strings.EqualFold(name, "SOAPAction") && len(values) > 0 {
+				_, action, _ = strings.Cut(strings.Trim(values[0], `"`), "#")
+			}
+		}
+		switch code := before(action); code {
+		case 0:
+			return answers.RoundTrip(r)
+		case hangs:
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		default:
+			body := fmt.Sprintf(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>%d</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>`, code)
+			return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
+		}
+	})
+	_, s.sinks = parseSinkProtocolInfo("http-get:*:video/mp2t:*")
+	return s
+}
+
+func playAt(ctx context.Context, s *session, at string) error {
+	u, _ := url.Parse(at)
+	return s.Play(ctx, device.Playback{URL: u, Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS)})
+}
+
+func TestAStopGoesOutWithinItsCallersTimeWhenTheRendererNeverSaysWhatItHolds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stops := 0
+		s := misbehaving(func(string) string { return "" }, func(action string) int {
+			switch action {
+			case "GetMediaInfo":
+				return hangs
+			case "Stop":
+				stops++
+			}
+			return 0
+		})
+		if err := playAt(t.Context(), s, "http://192.0.2.1:8080/media/stream"); err != nil {
+			t.Fatal(err)
+		}
+		// The media server gives a device this long before it hands it another stream.
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.Stop(ctx); err != nil || stops != 1 {
+			t.Errorf("Stop = %v after %d Stop actions, want exactly one the renderer obeyed", err, stops)
+		}
+	})
+}
+
+func TestAStreamTheRendererWasHandedWithoutAnsweringIsStopped(t *testing.T) {
+	const first, second, third = "http://192.0.2.1:8080/media/first", "http://192.0.2.1:8080/media/second", "http://192.0.2.1:8080/media/third"
+	for _, tt := range []struct {
+		name string
+		// played is the stream castor played before those whose hand-over fails with fault, if any.
+		played, holds string
+		failing       []string
+		fault         int
+		stops         int
+	}{
+		{name: "the first stream unanswered", failing: []string{first}, holds: first, fault: hangs, stops: 1},
+		{name: "a later stream unanswered but taken", played: first, failing: []string{second}, holds: second, fault: hangs, stops: 1},
+		{name: "a later stream unanswered and not taken", played: first, failing: []string{second}, holds: first, fault: hangs, stops: 1},
+		{name: "two later streams unanswered and neither taken", played: first, failing: []string{second, third}, holds: first, fault: hangs, stops: 1},
+		{name: "the first stream refused", failing: []string{first}, fault: 716},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				holds, fault, stops := tt.played, 0, 0
+				s := misbehaving(func(action string) string {
+					if action == "GetMediaInfo" {
+						return "<CurrentURI>" + holds + "</CurrentURI>"
+					}
+					return ""
+				}, func(action string) int {
+					switch action {
+					case "SetAVTransportURI":
+						return fault
+					case "Stop":
+						stops++
+					}
+					return 0
+				})
+				if tt.played != "" {
+					if err := playAt(t.Context(), s, tt.played); err != nil {
+						t.Fatal(err)
+					}
+				}
+				holds, fault = tt.holds, tt.fault
+				for _, stream := range tt.failing {
+					if err := playAt(t.Context(), s, stream); err == nil {
+						t.Fatal("Play succeeded although its hand-over failed")
+					}
+				}
+				if err := s.Stop(t.Context()); err != nil || stops != tt.stops {
+					t.Errorf("Stop = %v after %d Stop actions, want %d", err, stops, tt.stops)
+				}
+			})
+		})
+	}
+}
+
+func TestACommandTheTransportIsLockedForIsSentAgain(t *testing.T) {
+	for action, command := range map[string]func(*session, context.Context) error{
+		"Stop":  (*session).Stop,
+		"Pause": (*session).Pause,
+		"Play":  (*session).Resume,
+		"Seek":  func(s *session, ctx context.Context) error { return s.Seek(ctx, time.Minute) },
+		"SetAVTransportURI": func(s *session, ctx context.Context) error {
+			return playAt(ctx, s, "http://192.0.2.1:8080/media/next")
+		},
+	} {
+		t.Run(action, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				locked, sent := false, 0
+				s := misbehaving(func(action string) string {
+					if action == "GetTransportInfo" {
+						return "<CurrentTransportState>PLAYING</CurrentTransportState>"
+					}
+					return ""
+				}, func(asked string) int {
+					if asked != action {
+						return 0
+					}
+					sent++
+					if locked {
+						locked = false
+						return transportLocked
+					}
+					return 0
+				})
+				if err := playAt(t.Context(), s, "http://192.0.2.1:8080/media/stream"); err != nil {
+					t.Fatal(err)
+				}
+				locked, sent = true, 0
+				if err := command(s, t.Context()); err != nil || sent != 2 {
+					t.Errorf("%s locked once = %v after %d requests, want it obeyed on the second", action, err, sent)
+				}
+			})
+		})
+	}
+}
+
+func TestACastEndsOnceAnotherSenderTakesTheRenderer(t *testing.T) {
+	const ours, theirs = "http://192.0.2.1:8080/media/stream", "http://192.0.2.99/other.mp4"
+	for _, tt := range []struct {
+		name string
+		// names is the stream the renderer names on each poll while it plays, the last one repeating.
+		names []string
+		ends  bool
+	}{
+		{"another sender's stream for good", []string{ours, ours, theirs, theirs}, true},
+		{"another sender's stream before castor's was seen", []string{theirs}, false},
+		{"another name for one poll", []string{ours, theirs, ours, theirs, "", theirs, ours}, false},
+		{"no name after castor's", []string{ours, "NOT_IMPLEMENTED"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				polls := 0
+				s := misbehaving(func(action string) string {
+					switch action {
+					case "GetMediaInfo":
+						polls++
+						return "<CurrentURI>" + tt.names[min(polls, len(tt.names))-1] + "</CurrentURI>"
+					case "GetTransportInfo":
+						return "<CurrentTransportState>PLAYING</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus>"
+					}
+					return ""
+				}, func(string) int { return 0 })
+				if err := playAt(t.Context(), s, ours); err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				err := s.AwaitEnd(ctx)
+				if tt.ends && (err != nil || polls != len(tt.names)) {
+					t.Errorf("AwaitEnd = %v after %d polls, want a clean end after %d", err, polls, len(tt.names))
+				}
+				if !tt.ends && !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("AwaitEnd = %v, want the cast still playing", err)
+				}
+			})
+		})
+	}
+}
+
 func TestAStreamAnotherSenderHandedTheRendererIsNotStopped(t *testing.T) {
 	const ours = "http://192.0.2.1:8080/media/stream"
-	for current, stops := range map[string]bool{ours: true, "": true, "http://192.0.2.99/other.mp4": false} {
+	for current, stops := range map[string]bool{
+		ours: true, "": true, "NOT_IMPLEMENTED": true, " " + ours + " ": true, "HTTP://192.0.2.1:8080/MEDIA/stream": true,
+		"http://192.0.2.99/other.mp4": false,
+	} {
 		var stopped atomic.Bool
 		s := renderer(func(action string) string {
 			switch action {
@@ -695,7 +897,8 @@ func TestARendererNamingItsTrackOtherwiseStillReportsWhereItPlays(t *testing.T) 
 				return ""
 			})
 			_, s.sinks = parseSinkProtocolInfo("http-get:*:video/mp2t:*")
-			for _, stream := range []string{"http://192.0.2.1:8080/media/first", "http://192.0.2.1:8080/media/second"} {
+			// The one it plays may be one it was handed before.
+			for _, stream := range []string{"http://192.0.2.1:8080/media/second", "http://192.0.2.1:8080/media/first", "http://192.0.2.1:8080/media/second"} {
 				u, _ := url.Parse(stream)
 				if err := s.Play(t.Context(), device.Playback{URL: u, Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS)}); err != nil {
 					t.Fatal(err)

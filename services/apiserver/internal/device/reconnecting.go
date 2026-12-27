@@ -13,6 +13,9 @@ import (
 // stopTimeout bounds the stop a closing cast sends its device.
 const stopTimeout = 3 * time.Second
 
+// HolderTimeout bounds asking a device whose stream it holds, short enough that a Stop asked for after it still goes out within stopTimeout.
+const HolderTimeout = time.Second
+
 // reconnecting is the device a cast lends, so later attempts still reach it after its connection is gone.
 type reconnecting struct {
 	dir   *Directory
