@@ -41,8 +41,7 @@ func (m model) onSearchTick(msg searchTickMsg) (tea.Model, tea.Cmd) {
 		return m, nil // stale; a newer keystroke supersedes this tick
 	}
 	if msg.query == "" {
-		m.applyMode()
-		return m, m.inspector.hover()
+		return m, m.applyMode()
 	}
 	m.loading = true
 	m.err = nil

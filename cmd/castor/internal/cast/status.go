@@ -42,11 +42,22 @@ func changed(ctx context.Context, last, now *castorv1.CastStatus) {
 		}
 		if casting, ok := state.(*castorv1.CastStatus_Casting); ok {
 			previous := last.GetCasting()
-			if revision := casting.Casting.GetRevision(); revision != nil && !proto.Equal(revision, previous.GetRevision()) {
-				slog.WarnContext(ctx, "cast revising", "action", revision.GetAction().String(), "why", revision.GetWhy())
+			if revision := casting.Casting.GetRevision(); revision != nil &&
+				!proto.Equal(revision, previous.GetRevision()) {
+				slog.WarnContext(
+					ctx, "cast revising",
+					"action", revision.GetAction().String(), "why", revision.GetWhy(),
+				)
 			}
 			if casting.Casting.GetAttempt() != previous.GetAttempt() {
 				slog.InfoContext(ctx, "cast attempting", "try", casting.Casting.GetAttempt())
+			}
+			if paused := casting.Casting.GetPaused(); paused != previous.GetPaused() {
+				if paused {
+					slog.InfoContext(ctx, "cast paused")
+				} else {
+					slog.InfoContext(ctx, "cast resumed")
+				}
 			}
 		}
 	}

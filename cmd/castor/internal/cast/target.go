@@ -39,7 +39,9 @@ func Target(ctx context.Context, devices interface {
 		return nil, err
 	}
 	if d.Host != "" {
-		return &castorv1.Target{Target: &castorv1.Target_Pinned_{Pinned: &castorv1.Target_Pinned{Type: kind, Address: d.Host}}}, nil
+		return &castorv1.Target{
+			Target: &castorv1.Target_Pinned_{Pinned: &castorv1.Target_Pinned{Type: kind, Address: d.Host}},
+		}, nil
 	}
 	listed, err := devices.ListDevices(ctx, &castorv1.ListDevicesRequest{})
 	if err != nil {
@@ -55,7 +57,10 @@ func Target(ctx context.Context, devices interface {
 	case 1:
 		return &castorv1.Target{Target: &castorv1.Target_DeviceId{DeviceId: matches[0].GetId()}}, nil
 	default:
-		return nil, fmt.Errorf("%d devices of type %s are named %q: set device.id (castor scan lists ids) or device.host", len(matches), d.Type, label)
+		return nil, fmt.Errorf(
+			"%d devices of type %s are named %q: set device.id (castor scan lists ids) or device.host", len(matches),
+			d.Type, label,
+		)
 	}
 }
 

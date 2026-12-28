@@ -21,17 +21,26 @@ import (
 )
 
 // Device is the device the operator picks, preselecting the first one preselect accepts; ok is false when they quit without one.
-func Device(ctx context.Context, discover Discover, preselect func(*castorv1.Device) bool) (picked *castorv1.Device, ok bool, err error) {
-	final, err := tui.Run(ctx, newModel(ctx, discover, preselect))
+func Device(
+	ctx context.Context,
+	discover Discover,
+	preselect func(*castorv1.Device) bool,
+	opts ...tea.ProgramOption,
+) (picked *castorv1.Device, ok bool, err error) {
+	// Bubble Tea leaves commands running when it quits, so a discovery still going ends here.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	final, err := tui.Run(ctx, newModel(ctx, discover, preselect), opts...)
 	if err != nil {
 		return nil, false, err
 	}
-	picked = final.(model).selected
-	return picked, picked != nil, nil
+	m := final.(model)
+	return m.selected, m.selected != nil, m.err
 }
 
 type devicesDoneMsg struct {
 	devices []*castorv1.Device
+	err     error
 }
 
 type model struct {
@@ -44,6 +53,7 @@ type model struct {
 	spin      spinner.Model
 	loading   bool
 	selected  *castorv1.Device
+	err       error
 	w         int
 }
 
@@ -111,6 +121,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case devicesDoneMsg:
+		if msg.err != nil {
+			m.err = msg.err
+			return m, tea.Quit
+		}
 		m.loading = false
 		items := make([]list.Item, len(msg.devices))
 		for i, d := range msg.devices {
@@ -187,12 +201,12 @@ var keys = keyMap{
 	quit:  key.NewBinding(key.WithKeys("ctrl+c", "q"), key.WithHelp("q", "quit")),
 }
 
-// discoverDevicesCmd prevents discovery sweeps from outliving app shutdown.
 func discoverDevicesCmd(ctx context.Context, discover Discover) tea.Cmd {
 	return func() tea.Msg {
-		return devicesDoneMsg{devices: discover(ctx)}
+		devices, err := discover(ctx)
+		return devicesDoneMsg{devices: devices, err: err}
 	}
 }
 
 // Discover is one sweep for the devices on the network.
-type Discover func(ctx context.Context) []*castorv1.Device
+type Discover func(ctx context.Context) ([]*castorv1.Device, error)

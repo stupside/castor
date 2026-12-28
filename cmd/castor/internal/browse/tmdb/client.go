@@ -108,6 +108,10 @@ func (c *Client) open(req *http.Request, what string) (io.ReadCloser, error) {
 		}
 		return nil, fmt.Errorf("tmdb: %s: %w", what, err)
 	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		_ = resp.Body.Close()
+		return nil, errors.New("tmdb refused the API key: check tmdb.api_key")
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		_ = resp.Body.Close()
 		return nil, fmt.Errorf("tmdb: %s: status %d", what, resp.StatusCode)

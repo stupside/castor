@@ -77,16 +77,17 @@ func (m *model) applyTab() {
 	}
 }
 
-// applyMode restores feed after query clears; spinner/error were abandoned.
-func (m *model) applyMode() {
+// applyMode restores the feed once the query clears, asking again for a tab that never loaded.
+func (m *model) applyMode() tea.Cmd {
+	if m.mode == modeCurated {
+		m.applyTab() // search results must not stay under a tab still loading
+		return m.ensureTabLoaded()
+	}
 	m.loading = false
 	m.err = nil
-	if m.mode == modeDiscover {
-		m.setRows(toResultItems(m.disc.results), noTab)
-		m.results.Select(0)
-		return
-	}
-	m.applyTab()
+	m.setRows(toResultItems(m.disc.results), noTab)
+	m.results.Select(0)
+	return m.inspector.hover()
 }
 
 func (m *model) ensureTabLoaded() tea.Cmd {
@@ -120,13 +121,15 @@ func (m model) onTopsLoaded(msg topsLoadedMsg) (tea.Model, tea.Cmd) {
 		m.loading = false
 	}
 	if msg.err != nil {
-		if current {
+		// Clearing a search asks again for a tab still loading, so its rows may already be here.
+		if current && m.topsCache[msg.tab] == nil {
 			m.err = msg.err
 		}
 		return m, nil
 	}
 	m.topsCache[msg.tab] = toResultItems(msg.res)
 	if current {
+		m.err = nil
 		m.applyTab()
 		return m, m.inspector.hover()
 	}

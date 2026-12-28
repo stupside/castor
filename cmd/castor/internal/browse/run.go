@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -30,8 +29,14 @@ type Catalog interface {
 	Poster(ctx context.Context, posterPath string) (io.ReadCloser, error)
 }
 
-// Run asks which device to cast to, unless d pins one or dryRun casts to none, then which title; chosen is false when the operator leaves without both.
-func Run(ctx context.Context, devices castorv1connect.DeviceServiceClient, catalog Catalog, d cast.Device, dryRun, ask bool) (to *castorv1.Target, sel Selection, chosen bool, err error) {
+// Run asks which device to cast to, unless d pins one or dryRun, then which title; chosen is false when the operator quits.
+func Run(
+	ctx context.Context,
+	devices castorv1connect.DeviceServiceClient,
+	catalog Catalog,
+	d cast.Device,
+	dryRun, ask bool,
+) (to *castorv1.Target, sel Selection, chosen bool, err error) {
 	err = held(func() error {
 		badge := "DRY RUN"
 		if !dryRun {
@@ -52,7 +57,11 @@ func Run(ctx context.Context, devices castorv1connect.DeviceServiceClient, catal
 }
 
 // pickDevice is the device d pins, or the one the operator picks; nil when they leave without one.
-func pickDevice(ctx context.Context, devices castorv1connect.DeviceServiceClient, d cast.Device) (to *castorv1.Target, name, typ string, err error) {
+func pickDevice(
+	ctx context.Context,
+	devices castorv1connect.DeviceServiceClient,
+	d cast.Device,
+) (to *castorv1.Target, name, typ string, err error) {
 	if d.Host != "" {
 		to, err = cast.Target(ctx, devices, d)
 		return to, cmp.Or(d.Name, d.Host), d.Type, err
@@ -64,17 +73,15 @@ func pickDevice(ctx context.Context, devices castorv1connect.DeviceServiceClient
 	if !ok {
 		return nil, "", "", nil
 	}
-	return &castorv1.Target{Target: &castorv1.Target_DeviceId{DeviceId: picked.GetId()}}, picked.GetName(), cast.DeviceTypeName(picked.GetType()), nil
+	return &castorv1.Target{
+		Target: &castorv1.Target_DeviceId{DeviceId: picked.GetId()},
+	}, picked.GetName(), cast.DeviceTypeName(picked.GetType()), nil
 }
 
-// listDevices sweeps for the devices the API server finds, warning when it cannot.
 func listDevices(devices castorv1connect.DeviceServiceClient) picker.Discover {
-	return func(ctx context.Context) []*castorv1.Device {
+	return func(ctx context.Context) ([]*castorv1.Device, error) {
 		listed, err := devices.ListDevices(ctx, &castorv1.ListDevicesRequest{})
-		if err != nil {
-			slog.WarnContext(ctx, "listing devices", "error", err)
-		}
-		return listed.GetDevices()
+		return listed.GetDevices(), err
 	}
 }
 

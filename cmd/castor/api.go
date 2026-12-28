@@ -19,7 +19,12 @@ type clients struct {
 }
 
 // dial reaches the API api names, or the one local runs; release stops what local runs.
-func dial(ctx context.Context, cmd *cli.Command, api transport.Endpoint, local Local) (_ clients, release func(), err error) {
+func dial(
+	ctx context.Context,
+	cmd *cli.Command,
+	api transport.Endpoint,
+	local Local,
+) (_ clients, release func(), err error) {
 	at, release := api, func() {}
 	if at.URL == "" {
 		if at, release, err = local(ctx, cmd); err != nil {

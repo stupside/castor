@@ -31,11 +31,19 @@ func castCommand(local Local) *cli.Command {
 		Name:  "cast",
 		Usage: "Browse and cast to a device",
 		Flags: []cli.Flag{
-			&cli.BoolFlag{Name: dryRunFlag, Aliases: []string{"d"}, Usage: "Print found streaming URLs instead of casting"},
-			&cli.StringFlag{Name: atFlag, Usage: "Begin at this position, such as 1h12m or 1:12", Validator: func(s string) error {
-				_, err := cast.ParseStart(s)
-				return err
-			}},
+			&cli.BoolFlag{
+				Name:    dryRunFlag,
+				Aliases: []string{"d"},
+				Usage:   "Print found streaming URLs instead of casting",
+			},
+			&cli.StringFlag{
+				Name:  atFlag,
+				Usage: "Begin at this position, such as 1h12m or 1:12",
+				Validator: func(s string) error {
+					_, err := cast.ParseStart(s)
+					return err
+				},
+			},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			dry := cmd.Bool(dryRunFlag)
@@ -61,7 +69,8 @@ func castCommand(local Local) *cli.Command {
 				return err
 			}
 			defer release()
-			to, sel, chosen, err := browse.Run(ctx, api.devices, tmdb.New(cfg.TMDB), cfg.Device, dry, !dry && !cmd.IsSet(atFlag))
+			to, sel, chosen, err := browse.Run(ctx, api.devices, tmdb.New(cfg.TMDB), cfg.Device, dry, !dry &&
+				!cmd.IsSet(atFlag))
 			if err != nil || !chosen {
 				return err
 			}
@@ -77,11 +86,27 @@ func castCommand(local Local) *cli.Command {
 				return err
 			}
 			fmt.Printf("Casting: %s\n", sel.Title)
-			return cast.Run(ctx, api.casts, to, pages(urls), &castorv1.MediaInfo{Title: sel.Title, Synopsis: sel.Synopsis, ImageUrl: sel.ImageURL, ReleaseDate: sel.ReleaseDate}, start)
+			return cast.Run(
+				ctx,
+				api.casts,
+				to,
+				pages(urls),
+				&castorv1.MediaInfo{
+					Title:       sel.Title,
+					Synopsis:    sel.Synopsis,
+					ImageUrl:    sel.ImageURL,
+					ReleaseDate: sel.ReleaseDate,
+				},
+				start,
+			)
 		},
 		Commands: []*cli.Command{
 			urlCommand(local),
-			pagesCommand(local, "movie", "Cast a movie by item ID", "itemID", nil, func(sites sources.Sites, itemID string, _ *cli.Command) []string {
+			pagesCommand(local, "movie", "Cast a movie by item ID", "itemID", nil, func(
+				sites sources.Sites,
+				itemID string,
+				_ *cli.Command,
+			) []string {
 				return sites.MovieURLs(itemID)
 			}),
 			pagesCommand(local, "episode", "Cast a series episode by item ID", "itemID", []cli.Flag{
@@ -141,7 +166,12 @@ func urlCommand(local Local) *cli.Command {
 }
 
 // pagesCommand casts the pages pages finds for its one argument.
-func pagesCommand(local Local, name, usage, arg string, flags []cli.Flag, pagesOf func(sources.Sites, string, *cli.Command) []string) *cli.Command {
+func pagesCommand(
+	local Local,
+	name, usage, arg string,
+	flags []cli.Flag,
+	pagesOf func(sources.Sites, string, *cli.Command) []string,
+) *cli.Command {
 	var value string
 	return &cli.Command{
 		Name:      name,
@@ -172,7 +202,14 @@ func pages(urls []string) *castorv1.Source {
 }
 
 // castSource casts source to device, or asks the API to resolve it for a dry run.
-func castSource(ctx context.Context, cmd *cli.Command, local Local, endpoint transport.Endpoint, device cast.Device, source *castorv1.Source) error {
+func castSource(
+	ctx context.Context,
+	cmd *cli.Command,
+	local Local,
+	endpoint transport.Endpoint,
+	device cast.Device,
+	source *castorv1.Source,
+) error {
 	api, release, err := dial(ctx, cmd, endpoint, local)
 	if err != nil {
 		return err
@@ -205,11 +242,7 @@ func scanCommand(local Local) *cli.Command {
 		Usage: "List all devices on the local network",
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			// Scanning needs only the API endpoint; a device is what it discovers.
-			cfg, err := settings.Load(cmd, struct {
-				Servers struct {
-					API transport.Endpoint `yaml:"api"`
-				} `yaml:"servers"`
-			}{})
+			cfg, err := settings.Load(cmd, apiConfig{})
 			if err != nil {
 				return err
 			}

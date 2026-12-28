@@ -159,13 +159,11 @@ func (in inspector) view(sel *tmdb.SearchResult, height int) string {
 type posterReadyMsg struct {
 	posterPath string
 	ansi       string
-	err        error
 }
 
 type detailsReadyMsg struct {
 	key string
 	d   *tmdb.Details
-	err error
 }
 
 type hoverSettleMsg struct{ tok int }
@@ -177,8 +175,8 @@ func hoverSettleCmd(tok int) tea.Cmd {
 func detailsCmd(ctx context.Context, c Catalog, media tmdb.Media, id int) tea.Cmd {
 	key := detailKey(media, id)
 	return func() tea.Msg {
-		d, err := c.Details(ctx, media, id)
-		return detailsReadyMsg{key: key, d: d, err: err}
+		d, _ := c.Details(ctx, media, id)
+		return detailsReadyMsg{key: key, d: d}
 	}
 }
 
@@ -189,12 +187,12 @@ func fetchPosterCmd(ctx context.Context, c Catalog, posterPath string) tea.Cmd {
 	return func() tea.Msg {
 		body, err := c.Poster(ctx, posterPath)
 		if err != nil {
-			return posterReadyMsg{posterPath: posterPath, err: err}
+			return posterReadyMsg{posterPath: posterPath}
 		}
 		defer func() { _ = body.Close() }()
 
-		poster, err := renderPoster(body)
-		return posterReadyMsg{posterPath: posterPath, ansi: poster, err: err}
+		poster, _ := renderPoster(body)
+		return posterReadyMsg{posterPath: posterPath, ansi: poster}
 	}
 }
 

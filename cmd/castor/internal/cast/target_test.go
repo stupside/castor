@@ -10,7 +10,10 @@ import (
 
 type listedDevices []*castorv1.Device
 
-func (devices listedDevices) ListDevices(context.Context, *castorv1.ListDevicesRequest) (*castorv1.ListDevicesResponse, error) {
+func (devices listedDevices) ListDevices(
+	context.Context,
+	*castorv1.ListDevicesRequest,
+) (*castorv1.ListDevicesResponse, error) {
 	return &castorv1.ListDevicesResponse{Devices: devices}, nil
 }
 

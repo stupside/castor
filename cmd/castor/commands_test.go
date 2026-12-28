@@ -39,7 +39,10 @@ type scanDevices struct {
 	called bool
 }
 
-func (s *scanDevices) ListDevices(context.Context, *castorv1.ListDevicesRequest) (*castorv1.ListDevicesResponse, error) {
+func (s *scanDevices) ListDevices(
+	context.Context,
+	*castorv1.ListDevicesRequest,
+) (*castorv1.ListDevicesResponse, error) {
 	s.called = true
 	return &castorv1.ListDevicesResponse{}, nil
 }
@@ -50,7 +53,9 @@ func TestScanUsesTheConfiguredAPIWithoutRequiringACastDevice(t *testing.T) {
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("servers:\n  api:\n    url: "+srv.URL+"\ndevice:\n  name: Living room\n"), 0o600); err != nil {
+	if err := os.WriteFile(
+		path, []byte("servers:\n  api:\n    url: "+srv.URL+"\ndevice:\n  name: Living room\n"), 0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	local := Local(func(context.Context, *cli.Command) (transport.Endpoint, func(), error) {
@@ -81,11 +86,38 @@ func TestADirectCastWithoutADeviceFailsBeforeStartingServers(t *testing.T) {
 				return transport.Endpoint{}, nil, errors.New("server should not start")
 			})
 			root := &cli.Command{Name: "castor", Flags: process.Flags(), Commands: Commands(local)}
-			if err := root.Run(t.Context(), append([]string{"castor", "--config", path}, args...)); err == nil || !strings.Contains(err.Error(), "device.type'") {
+			if err := root.Run(t.Context(), append([]string{"castor", "--config", path}, args...)); err == nil ||
+				!strings.Contains(err.Error(), "device.type is required") {
 				t.Errorf("cast without a device: got %v", err)
 			}
 			if started {
 				t.Fatal("a cast without a device started servers")
+			}
+		})
+	}
+}
+
+func TestATitleCastWithoutSourcesFailsBeforeStartingServers(t *testing.T) {
+	for _, args := range [][]string{
+		{"cast"},
+		{"cast", "--dry-run"},
+		{"cast", "movie", "123"},
+		{"cast", "--dry-run", "movie", "123"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(
+				path, []byte("device:\n  name: Living Room\n  type: dlna\ntmdb:\n  api_key: test-key\n"), 0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
+			local := Local(func(context.Context, *cli.Command) (transport.Endpoint, func(), error) {
+				return transport.Endpoint{}, nil, errors.New("a cast without sources started servers")
+			})
+			root := &cli.Command{Name: "castor", Flags: process.Flags(), Commands: Commands(local)}
+			if err := root.Run(t.Context(), append([]string{"castor", "--config", path}, args...)); err == nil ||
+				!strings.Contains(err.Error(), "sources needs at least 1") {
+				t.Errorf("cast without sources: got %v", err)
 			}
 		})
 	}
@@ -128,7 +160,7 @@ func TestCastCommandsOnlyRequireConfigurationTheyUse(t *testing.T) {
 		},
 		{
 			name:     "interactive cast needs no device, it asks for one",
-			document: "tmdb:\n  api_key: test-key\n",
+			document: sources + "tmdb:\n  api_key: test-key\n",
 			args:     []string{"cast"},
 		},
 		{

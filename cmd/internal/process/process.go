@@ -1,4 +1,4 @@
-// Package process is what every castor binary runs on: its signals, its logger, its global flags and its build identity.
+// Package process is what the castor binary runs on: its signals, its logger, its global flags and its build identity.
 package process
 
 import (
@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 
@@ -40,6 +41,12 @@ func Run(root *cli.Command, observed func(*cli.Command) bool) {
 	defer stop()
 	// The first signal asks for a clean stop; restoring the default lets a second one end the process at once.
 	context.AfterFunc(ctx, stop)
+	// A closing terminal may hang up twice, so hangups stay caught until Run returns.
+	if !signal.Ignored(syscall.SIGHUP) {
+		var release context.CancelFunc
+		ctx, release = signal.NotifyContext(ctx, syscall.SIGHUP)
+		defer release()
+	}
 
 	if err := run(ctx, root, os.Args, observed); err != nil {
 		os.Exit(1)
@@ -59,13 +66,9 @@ func run(ctx context.Context, root *cli.Command, args []string, observed func(*c
 	}()
 	root.Version = version
 	root.Flags = append(root.Flags, Flags()...)
-	before := root.Before
 	root.Before = func(ctx context.Context, cmd *cli.Command) (context.Context, error) {
 		if cmd.Bool(debugFlag) {
 			slog.SetDefault(logger(log.DebugLevel))
-		}
-		if before != nil {
-			return before(ctx, cmd)
 		}
 		return ctx, nil
 	}
@@ -76,6 +79,10 @@ func run(ctx context.Context, root *cli.Command, args []string, observed func(*c
 		if action == nil {
 			return nil
 		}
+		service := root.Name
+		if tier, ok := strings.CutSuffix(command.Name, "-server"); ok {
+			service += "-" + tier
+		}
 		command.Action = func(ctx context.Context, cmd *cli.Command) error {
 			if observed == nil || observed(cmd) {
 				cfg, err := settings.Load(cmd, struct {
@@ -84,7 +91,9 @@ func run(ctx context.Context, root *cli.Command, args []string, observed func(*c
 				if err != nil {
 					return err
 				}
-				stop, err := telemetry.Setup(ctx, cfg.Telemetry, cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), root.Name), version)
+				stop, err := telemetry.Setup(
+					ctx, cfg.Telemetry, cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), service), version,
+				)
 				if err != nil {
 					return err
 				}
@@ -111,7 +120,8 @@ func run(ctx context.Context, root *cli.Command, args []string, observed func(*c
 			leaf = wrapped.Unwrap()
 		}
 		_, multiple := leaf.(interface{ Unwrap() []error })
-		if cause := context.Cause(ctx); errors.Is(cause, context.Canceled) && !multiple && errors.Is(leaf, context.Canceled) {
+		if cause := context.Cause(ctx); errors.Is(cause, context.Canceled) && !multiple &&
+			errors.Is(leaf, context.Canceled) {
 			slog.InfoContext(ctx, "shutting down", "cause", cause)
 			return nil
 		}

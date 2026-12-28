@@ -18,7 +18,9 @@ func TestParseStart(t *testing.T) {
 			t.Errorf("ParseStart(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"abc", "-5m", "1:2:3:4", "1:x", "1:75", "2562047:47:17", "2562047:48", "9223372036854775807:00"} {
+	for _, bad := range []string{
+		"abc", "-5m", "1:2:3:4", "1:x", "1:75", "2562047:47:17", "2562047:48", "9223372036854775807:00",
+	} {
 		if _, err := ParseStart(bad); err == nil {
 			t.Errorf("ParseStart(%q) succeeded", bad)
 		}

@@ -12,7 +12,7 @@ import (
 // Config is the command line's sections of castor's configuration.
 type Config struct {
 	Device  cast.Device   `yaml:"device" settings:"strict" validate:"omitzero"`
-	Sources sources.Sites `yaml:"sources" settings:"strict" validate:"dive"`
+	Sources sources.Sites `yaml:"sources" settings:"strict" validate:"min=1,dive"`
 	TMDB    tmdb.Config   `yaml:"tmdb" settings:"strict"`
 	Servers apiServers    `yaml:"servers"`
 }
@@ -34,17 +34,17 @@ type targetConfig struct {
 
 type pageCastConfig struct {
 	Device  cast.Device   `yaml:"device" settings:"strict"`
-	Sources sources.Sites `yaml:"sources" settings:"strict" validate:"dive"`
+	Sources sources.Sites `yaml:"sources" settings:"strict" validate:"min=1,dive"`
 	Servers apiServers    `yaml:"servers"`
 }
 
 type pageDryRunConfig struct {
-	Sources sources.Sites `yaml:"sources" settings:"strict" validate:"dive"`
+	Sources sources.Sites `yaml:"sources" settings:"strict" validate:"min=1,dive"`
 	Servers apiServers    `yaml:"servers"`
 }
 
 type interactiveDryRunConfig struct {
-	Sources sources.Sites `yaml:"sources" settings:"strict" validate:"dive"`
+	Sources sources.Sites `yaml:"sources" settings:"strict" validate:"min=1,dive"`
 	TMDB    tmdb.Config   `yaml:"tmdb" settings:"strict"`
 	Servers apiServers    `yaml:"servers"`
 }

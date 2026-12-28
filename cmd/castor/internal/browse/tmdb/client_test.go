@@ -103,6 +103,16 @@ func TestPosterStreamsTheImageAndRejectsMissingOnes(t *testing.T) {
 	}
 }
 
+func TestARefusedAPIKeyNamesItsSetting(t *testing.T) {
+	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	c := &Client{apiKey: "secret", base: srv.URL, http: srv.Client()}
+	if _, err := c.Trending(t.Context()); err == nil || !strings.Contains(err.Error(), "check tmdb.api_key") {
+		t.Errorf("Trending = %v, want the setting to check named", err)
+	}
+}
+
 // TMDB's payloads, as it sends them, decode into every field the browser reads.
 func TestTMDBPayloadsDecodeAsTMDBSendsThem(t *testing.T) {
 	bodies := map[string]string{
@@ -130,28 +140,46 @@ func TestTMDBPayloadsDecodeAsTMDBSendsThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if movie.Tagline != "Welcome to the Real World." || movie.RuntimeMinutes() != 136 || !slices.Equal(movie.GenreNames(), []string{"Action", "Science Fiction"}) || !slices.Equal(movie.TopCast(3), []string{"Keanu Reeves", "Laurence Fishburne"}) {
+	if movie.Tagline != "Welcome to the Real World." || movie.RuntimeMinutes() != 136 ||
+		!slices.Equal(movie.GenreNames(), []string{"Action", "Science Fiction"}) ||
+		!slices.Equal(movie.TopCast(3), []string{"Keanu Reeves", "Laurence Fishburne"}) {
 		t.Errorf("movie details = %+v", movie)
 	}
 	show, err := c.TV(t.Context(), 2316)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if show.Name != "The Office" || len(show.Seasons) != 1 || show.Seasons[0] != (Season{SeasonNumber: 1, Name: "Season 1", EpisodeCount: 6, AirDate: "2005-03-24"}) {
+	if show.Name != "The Office" || len(show.Seasons) != 1 ||
+		show.Seasons[0] != (Season{SeasonNumber: 1, Name: "Season 1", EpisodeCount: 6, AirDate: "2005-03-24"}) {
 		t.Errorf("tv details = %+v", show)
 	}
 	season, err := c.Season(t.Context(), 2316, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(season.Episodes) != 1 || season.Episodes[0] != (Episode{EpisodeNumber: 1, Name: "Pilot", Overview: "The premiere.", AirDate: "2005-03-24", StillPath: "/x.jpg"}) {
+	if len(season.Episodes) != 1 ||
+		season.Episodes[0] != (Episode{
+			EpisodeNumber: 1,
+			Name:          "Pilot",
+			Overview:      "The premiere.",
+			AirDate:       "2005-03-24",
+			StillPath:     "/x.jpg",
+		}) {
 		t.Errorf("season = %+v", season)
 	}
 	page, err := c.Discover(t.Context(), DiscoverParams{MediaType: MediaMovie})
 	if err != nil {
 		t.Fatal(err)
 	}
-	matrix := SearchResult{ID: 603, MediaType: MediaMovie, Title: "The Matrix", ReleaseDate: "1999-03-31", Overview: "A hacker learns the truth.", VoteAverage: 8.2, PosterPath: "/p.jpg"}
+	matrix := SearchResult{
+		ID:          603,
+		MediaType:   MediaMovie,
+		Title:       "The Matrix",
+		ReleaseDate: "1999-03-31",
+		Overview:    "A hacker learns the truth.",
+		VoteAverage: 8.2,
+		PosterPath:  "/p.jpg",
+	}
 	if page.TotalPages != 42 || len(page.Results) != 1 || page.Results[0] != matrix {
 		t.Errorf("discover = %+v", page)
 	}
@@ -159,7 +187,15 @@ func TestTMDBPayloadsDecodeAsTMDBSendsThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	office := SearchResult{ID: 2316, MediaType: MediaTV, Name: "The Office", FirstAirDate: "2005-03-24", Overview: "A mockumentary.", VoteAverage: 8.6, PosterPath: "/o.jpg"}
+	office := SearchResult{
+		ID:           2316,
+		MediaType:    MediaTV,
+		Name:         "The Office",
+		FirstAirDate: "2005-03-24",
+		Overview:     "A mockumentary.",
+		VoteAverage:  8.6,
+		PosterPath:   "/o.jpg",
+	}
 	if len(trending) != 1 || trending[0] != office {
 		t.Errorf("trending = %+v", trending)
 	}

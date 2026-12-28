@@ -34,7 +34,12 @@ func runes(s string) tea.KeyPressMsg { return tea.KeyPressMsg{Code: []rune(s)[0]
 func fakeResults(n int) []tmdb.SearchResult {
 	rs := make([]tmdb.SearchResult, n)
 	for i := range rs {
-		rs[i] = tmdb.SearchResult{ID: i + 1, MediaType: tmdb.MediaMovie, Title: fmt.Sprintf("Movie %d", i+1), VoteAverage: 7}
+		rs[i] = tmdb.SearchResult{
+			ID:          i + 1,
+			MediaType:   tmdb.MediaMovie,
+			Title:       fmt.Sprintf("Movie %d", i+1),
+			VoteAverage: 7,
+		}
 	}
 	return rs
 }
@@ -121,6 +126,56 @@ func TestClearingQueryClearsTransientStatus(t *testing.T) {
 	}
 }
 
+func TestClearingASearchLoadsATabThatFailedToLoad(t *testing.T) {
+	for name, clearQuery := range map[string]func(model) (model, tea.Cmd){
+		"esc": func(m model) (model, tea.Cmd) { return drive(t, m, tea.KeyPressMsg{Code: tea.KeyEscape}) },
+		"backspace": func(m model) (model, tea.Cmd) {
+			m, _ = drive(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+			return drive(t, m, searchTickMsg{tok: m.queryTok})
+		},
+	} {
+		m := newModel(t.Context(), shelf{}, "")
+		m, _ = drive(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+		m, _ = drive(t, m, topsLoadedMsg{tab: tabTrending, err: errors.New("timeout")})
+		m, _ = drive(t, m, runes("a"))
+		m, _ = drive(t, m, searchDoneMsg{tok: m.queryTok, res: fakeResults(3)})
+		m, cmd := clearQuery(m)
+		if !m.loading || cmd == nil {
+			t.Errorf("after %s: loading = %t, asked = %t, want the tab asked for again", name, m.loading, cmd != nil)
+		}
+		if n := len(m.results.Items()); n != 0 {
+			t.Errorf("after %s: %d search results stayed under the tab", name, n)
+		}
+	}
+}
+
+func TestATabAskedForTwiceShowsNoErrorBesideItsRows(t *testing.T) {
+	failed := topsLoadedMsg{tab: tabTrending, err: errors.New("timeout")}
+	loaded := topsLoadedMsg{tab: tabTrending, res: fakeResults(3)}
+	for name, answers := range map[string][]tea.Msg{
+		"failure first": {failed, loaded},
+		"failure last":  {loaded, failed},
+	} {
+		m := newModel(t.Context(), shelf{}, "")
+		m, _ = drive(t, m, runes("a"))
+		m, _ = drive(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+		for _, answer := range answers {
+			m, _ = drive(t, m, answer)
+		}
+		if n := len(m.results.Items()); n != 3 || m.err != nil {
+			t.Errorf("%s: %d rows with error %v, want the 3 rows alone", name, n, m.err)
+		}
+	}
+}
+
+func TestEscapeKeepsTheSpinnerOfATabStillLoading(t *testing.T) {
+	m := newModel(t.Context(), shelf{}, "")
+	m, _ = drive(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if !m.loading {
+		t.Error("esc hid the spinner of a tab still loading")
+	}
+}
+
 func TestReturningFromDrilldownFitsTheTerminal(t *testing.T) {
 	const height = 30
 	m := newModel(t.Context(), shelf{}, "")
@@ -150,8 +205,24 @@ func TestReturningFromDrilldownFitsTheTerminal(t *testing.T) {
 type shelf struct{}
 
 var (
-	matrix = tmdb.SearchResult{ID: 603, MediaType: tmdb.MediaMovie, Title: "The Matrix", ReleaseDate: "1999-03-31", Overview: "A hacker learns the truth about his reality.", PosterPath: "/matrix.jpg", VoteAverage: 8.2}
-	office = tmdb.SearchResult{ID: 2316, MediaType: tmdb.MediaTV, Name: "The Office", FirstAirDate: "2005-03-24", Overview: "A mockumentary about office life.", PosterPath: "/office.jpg", VoteAverage: 8.6}
+	matrix = tmdb.SearchResult{
+		ID:          603,
+		MediaType:   tmdb.MediaMovie,
+		Title:       "The Matrix",
+		ReleaseDate: "1999-03-31",
+		Overview:    "A hacker learns the truth about his reality.",
+		PosterPath:  "/matrix.jpg",
+		VoteAverage: 8.2,
+	}
+	office = tmdb.SearchResult{
+		ID:           2316,
+		MediaType:    tmdb.MediaTV,
+		Name:         "The Office",
+		FirstAirDate: "2005-03-24",
+		Overview:     "A mockumentary about office life.",
+		PosterPath:   "/office.jpg",
+		VoteAverage:  8.6,
+	}
 )
 
 func (shelf) Search(context.Context, string) ([]tmdb.SearchResult, error) {
@@ -167,14 +238,21 @@ func (shelf) Discover(context.Context, tmdb.DiscoverParams) (tmdb.Page, error) {
 }
 
 func (shelf) Genres(context.Context) (tmdb.GenreCatalog, error) {
-	return tmdb.GenreCatalog{Movie: []tmdb.Genre{{ID: 28, Name: "Action"}}, TV: []tmdb.Genre{{ID: 35, Name: "Comedy"}}}, nil
+	return tmdb.GenreCatalog{
+		Movie: []tmdb.Genre{{ID: 28, Name: "Action"}},
+		TV:    []tmdb.Genre{{ID: 35, Name: "Comedy"}},
+	}, nil
 }
 
 func (shelf) Details(_ context.Context, media tmdb.Media, _ int) (*tmdb.Details, error) {
 	if media == tmdb.MediaTV {
 		return &tmdb.Details{Tagline: "Paper is our business.", EpisodeRunTime: []int{22}}, nil
 	}
-	return &tmdb.Details{Tagline: "Welcome to the Real World.", Runtime: 136, Genres: []tmdb.Genre{{ID: 28, Name: "Action"}}}, nil
+	return &tmdb.Details{
+		Tagline: "Welcome to the Real World.",
+		Runtime: 136,
+		Genres:  []tmdb.Genre{{ID: 28, Name: "Action"}},
+	}, nil
 }
 
 func (shelf) TV(context.Context, int) (*tmdb.TVDetails, error) {
@@ -207,7 +285,9 @@ func browsing(t *testing.T) *teatest.TestModel {
 
 func showing(t *testing.T, tm *teatest.TestModel, text string) {
 	t.Helper()
-	teatest.WaitFor(t, tm.Output(), func(b []byte) bool { return bytes.Contains(b, []byte(text)) }, teatest.WithDuration(5*time.Second))
+	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
+		return bytes.Contains(b, []byte(text))
+	}, teatest.WithDuration(5*time.Second))
 }
 
 func TestEnterOnATrendingMovieCastsIt(t *testing.T) {
@@ -216,7 +296,16 @@ func TestEnterOnATrendingMovieCastsIt(t *testing.T) {
 
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	if got, want := tm.FinalModel(t, teatest.WithFinalTimeout(5*time.Second)).(model).sel, (Selection{Kind: KindMovie, TMDBID: "603", Title: "The Matrix", Synopsis: "A hacker learns the truth about his reality.", ImageURL: "https://image.tmdb.org/t/p/w500/matrix.jpg", ReleaseDate: "1999-03-31"}); got == nil || *got != want {
+	if got, want := tm.FinalModel(
+		t, teatest.WithFinalTimeout(5*time.Second),
+	).(model).sel, (Selection{
+		Kind:        KindMovie,
+		TMDBID:      "603",
+		Title:       "The Matrix",
+		Synopsis:    "A hacker learns the truth about his reality.",
+		ImageURL:    "https://image.tmdb.org/t/p/w500/matrix.jpg",
+		ReleaseDate: "1999-03-31",
+	}); got == nil || *got != want {
 		t.Errorf("selected %+v, want %+v", got, want)
 	}
 }
@@ -234,7 +323,15 @@ func TestAShowIsDrilledIntoUntilAnEpisodeIsChosen(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	want := Selection{Kind: KindEpisode, TMDBID: "2316", Title: "The Office · S01E02 · Diversity Day", ImageURL: "https://image.tmdb.org/t/p/w500/office.jpg", ReleaseDate: "2005-03-29", Season: 1, Episode: 2}
+	want := Selection{
+		Kind:        KindEpisode,
+		TMDBID:      "2316",
+		Title:       "The Office · S01E02 · Diversity Day",
+		ImageURL:    "https://image.tmdb.org/t/p/w500/office.jpg",
+		ReleaseDate: "2005-03-29",
+		Season:      1,
+		Episode:     2,
+	}
 	if got := tm.FinalModel(t, teatest.WithFinalTimeout(5*time.Second)).(model).sel; got == nil || *got != want {
 		t.Errorf("selected %+v, want %+v", got, want)
 	}
@@ -360,7 +457,10 @@ func TestDiscoverMediaKeySwitchesAppliedSelectionWithoutAnOpenEditor(t *testing.
 	m.genres.applied.selected[28] = struct{}{}
 	m, _ = drive(t, m, tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
 	if m.genres.draft != nil || m.genres.applied.media != tmdb.MediaTV || len(m.genres.applied.selected) != 0 {
-		t.Fatalf("media switch: draft open = %t, media = %s, selected = %v", m.genres.draft != nil, m.genres.applied.media, m.genres.applied.genreIDs())
+		t.Fatalf(
+			"media switch: draft open = %t, media = %s, selected = %v", m.genres.draft != nil, m.genres.applied.media,
+			m.genres.applied.genreIDs(),
+		)
 	}
 	if got := m.discParams(1); got.MediaType != tmdb.MediaTV || len(got.GenreIDs) != 0 {
 		t.Fatalf("discover query after media switch = %+v", got)
@@ -417,7 +517,9 @@ func TestATabRestoresOnlyACursorItShowed(t *testing.T) {
 	m.cycleTab(-1)
 	m, _ = drive(t, m, topsLoadedMsg{tab: tabPopularMovies, res: fakeResults(20)})
 	if got := m.results.Index(); got != 0 || m.selectedResult() == nil {
-		t.Errorf("the tab opened at row %d with a selection %t, want its first row selected", got, m.selectedResult() != nil)
+		t.Errorf(
+			"the tab opened at row %d with a selection %t, want its first row selected", got, m.selectedResult() != nil,
+		)
 	}
 }
 
@@ -438,7 +540,10 @@ func TestAShowStillLoadingIsLeftBehindByABrowseKey(t *testing.T) {
 		m, _ = drive(t, m, press)
 		m, _ = drive(t, m, tvDoneMsg{tok: pending, tv: tv})
 		if m.scr == screenDrilldown || m.drill.loading {
-			t.Errorf("after %s, the show left behind took the screen: %t, kept its spinner: %t", name, m.scr == screenDrilldown, m.drill.loading)
+			t.Errorf(
+				"after %s, the show left behind took the screen: %t, kept its spinner: %t", name,
+				m.scr == screenDrilldown, m.drill.loading,
+			)
 		}
 	}
 	pasted := newModel(t.Context(), shelf{}, "")
@@ -472,7 +577,10 @@ func TestATabKeepsNoCursorFromSearchRows(t *testing.T) {
 	m, _ = drive(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
 	m, _ = drive(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if got := m.results.Index(); got != 0 || m.selectedResult() == nil {
-		t.Errorf("the tab came back at row %d with a selection %t, want its first row selected", got, m.selectedResult() != nil)
+		t.Errorf(
+			"the tab came back at row %d with a selection %t, want its first row selected", got,
+			m.selectedResult() != nil,
+		)
 	}
 }
 
@@ -486,7 +594,10 @@ func TestATabLandingUnderAShowIsShownOnReturn(t *testing.T) {
 	tv, _ := shelf{}.TV(t.Context(), 0)
 	m.drill.begin(2316, "The Office", "")
 	m, _ = drive(t, m, tvDoneMsg{tok: m.drill.tok, tv: tv})
-	m, _ = drive(t, m, topsLoadedMsg{tab: tabPopularMovies, res: []tmdb.SearchResult{{ID: 99, MediaType: tmdb.MediaMovie, Title: "Popular"}}})
+	m, _ = drive(t, m, topsLoadedMsg{
+		tab: tabPopularMovies,
+		res: []tmdb.SearchResult{{ID: 99, MediaType: tmdb.MediaMovie, Title: "Popular"}},
+	})
 	m, _ = drive(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if r := m.selectedResult(); m.scr != screenBrowse || r == nil || r.ID != 99 {
 		t.Errorf("came back to %+v on screen %v, want the popular tab's row", r, m.scr)

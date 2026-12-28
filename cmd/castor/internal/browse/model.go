@@ -293,13 +293,12 @@ func (m model) updateBrowse(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) onBrowseBack() (tea.Model, tea.Cmd) {
-	m.loading = false
 	if m.query.Value() != "" {
 		m.query.SetValue("")
 		m.queryTok++
-		m.applyMode()
+		cmd := m.applyMode()
 		m.resize() // the discover filter bar reappears on query clear
-		return m, m.inspector.hover()
+		return m, cmd
 	}
 	if m.mode == modeDiscover {
 		return m, m.exitDiscover()
