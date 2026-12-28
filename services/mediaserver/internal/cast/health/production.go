@@ -31,7 +31,6 @@ type production struct {
 	// sinceMade is how long a fed delivery has made nothing.
 	sinceMade time.Duration
 
-	// silent is a read still going that has brought nothing for falterSpan.
 	silent bool
 
 	// ended is a producer that finished, which never stalls since its buffer will not grow again.
@@ -79,7 +78,14 @@ type productionMeter struct {
 }
 
 func newProductionMeter(now time.Time) productionMeter {
-	return productionMeter{start: now, grew: now, kept: now, made: now, brought: now, trail: media.Trail{Span: rateSpan}}
+	return productionMeter{
+		start:   now,
+		grew:    now,
+		kept:    now,
+		made:    now,
+		brought: now,
+		trail:   media.Trail{Span: rateSpan},
+	}
 }
 
 // restart judges what is made afresh, as of a read begun elsewhere.

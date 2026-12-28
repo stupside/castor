@@ -26,7 +26,9 @@ func TestDecoderDecryptsAnHLSInitSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(sealed, sealed)
-	section := timeline.Map{Key: timeline.Key{Method: "AES-128", URI: "key", IV: fmt.Sprintf("0x%x", iv), Format: timeline.IdentityFormat}}
+	section := timeline.Map{
+		Key: timeline.Key{Method: "AES-128", URI: "key", IV: fmt.Sprintf("0x%x", iv), Format: timeline.IdentityFormat},
+	}
 	keyReads := 0
 	keys := func(_ context.Context, uri string) ([]byte, error) {
 		if uri != "key" {
@@ -50,11 +52,15 @@ func TestAKeyThatIsNotTheOneThatSealedItIsCaught(t *testing.T) {
 	secret, iv := bytes.Repeat([]byte{7}, 16), bytes.Repeat([]byte{9}, 16)
 	block, _ := aes.NewCipher(secret)
 	sealed := make([]byte, 32)
-	cipher.NewCBCEncrypter(block, iv).CryptBlocks(sealed, append([]byte("sixteen bytes!!!"), bytes.Repeat([]byte{16}, 16)...))
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(
+		sealed,
+		append([]byte("sixteen bytes!!!"), bytes.Repeat([]byte{16}, 16)...),
+	)
 	if _, err := decryptAES128(sealed, bytes.Repeat([]byte{8}, 16), fmt.Sprintf("0x%x", iv)); err == nil {
 		t.Error("decrypted with the wrong key as if it were right")
 	}
-	if clear, err := decryptAES128(sealed, secret, fmt.Sprintf("0x%x", iv)); err != nil || string(clear) != "sixteen bytes!!!" {
+	if clear, err := decryptAES128(sealed, secret, fmt.Sprintf("0x%x", iv)); err != nil ||
+		string(clear) != "sixteen bytes!!!" {
 		t.Errorf("decrypted = %q (%v), want the sealed text", clear, err)
 	}
 }
@@ -102,7 +108,10 @@ func TestEncryptedPixelSegmentIsUnwrappedAfterDecryption(t *testing.T) {
 	}
 	sealed := make([]byte, len(padded))
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(sealed, padded)
-	got, unwrapped, err := (Decoder{}).Segment(t.Context(), timeline.Segment{URI: "segment", Key: timeline.Key{Method: aes128, URI: "key", IV: fmt.Sprintf("0x%x", iv)}}, sealed,
+	got, unwrapped, err := (Decoder{}).Segment(t.Context(), timeline.Segment{
+		URI: "segment",
+		Key: timeline.Key{Method: aes128, URI: "key", IV: fmt.Sprintf("0x%x", iv)},
+	}, sealed,
 		func(_ context.Context, uri string) ([]byte, error) { return secret, nil })
 	if err != nil || !bytes.Equal(got, ts) || unwrapped != envelope.TIKTIKPX {
 		t.Fatalf("decrypted envelope: %v, decoded %d bytes", err, len(got))

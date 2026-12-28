@@ -49,7 +49,9 @@ func (l *ledger) Render(view func(s timeline.Segment, sequence int64) timeline.S
 			key = seen.Key
 		}
 		if seen.Map != nil && (init == nil || *seen.Map != *init) {
-			fmt.Fprintf(&b, "%s:URI=%q%s\n", timeline.TagMap, seen.Map.URI, byteRange(",BYTERANGE=", seen.Map.Range, true))
+			fmt.Fprintf(
+				&b, "%s:URI=%q%s\n", timeline.TagMap, seen.Map.URI, byteRange(",BYTERANGE=", seen.Map.Range, true),
+			)
 			init = seen.Map
 		}
 		if seen.Range.Length > 0 {

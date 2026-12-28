@@ -17,7 +17,12 @@ import (
 )
 
 // sourceProbe binds program to the probe, each input opened with its headers and the terms given for it.
-func sourceProbe(t *testing.T, ffprobePath string, program media.Program, terms map[media.InputID][]string) media.Prober {
+func sourceProbe(
+	t *testing.T,
+	ffprobePath string,
+	program media.Program,
+	terms map[media.InputID][]string,
+) media.Prober {
 	t.Helper()
 	program, err := media.NewProgram(program)
 	if err != nil {
@@ -58,7 +63,9 @@ func TestSourceProbeOpensAMuxedSelectionOnce(t *testing.T) {
 	ffprobe, log := fakeFFprobe(t, `  *) printf '%s\n' '{"streams":[{"codec_type":"video","codec_name":"h264","width":64,"height":64},{"codec_type":"audio","codec_name":"aac","channels":2},{"codec_type":"audio","codec_name":"aac","channels":1}],"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2"}}' ;;
 `)
 	program := media.Program{
-		Inputs: []media.Input{{ID: "muxed", URL: mustURL(t, "https://signed.test/one-use.mp4"), ContentType: media.MP4}},
+		Inputs: []media.Input{
+			{ID: "muxed", URL: mustURL(t, "https://signed.test/one-use.mp4"), ContentType: media.MP4},
+		},
 		Tracks: []media.TrackRef{
 			{Input: "muxed", Kind: media.TrackVideo},
 			{Input: "muxed", Kind: media.TrackAudio, Index: 1},
@@ -84,8 +91,18 @@ func TestSourceProbeOpensEachInputAsTheReaderWill(t *testing.T) {
   *) printf '%s\n' '{"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720}],"format":{"format_name":"hls","bit_rate":"222","duration":"22"}}' ;;
 `)
 	program := media.Program{Inputs: []media.Input{
-		{ID: "audio", URL: mustURL(t, "https://audio.test/sound.m4a"), Headers: http.Header{"X-Audio": {"a"}}, ContentType: media.MP4},
-		{ID: "video", URL: mustURL(t, "https://video.test/live.m3u8"), Headers: http.Header{"X-Video": {"v"}}, ContentType: media.HLS},
+		{
+			ID:          "audio",
+			URL:         mustURL(t, "https://audio.test/sound.m4a"),
+			Headers:     http.Header{"X-Audio": {"a"}},
+			ContentType: media.MP4,
+		},
+		{
+			ID:          "video",
+			URL:         mustURL(t, "https://video.test/live.m3u8"),
+			Headers:     http.Header{"X-Video": {"v"}},
+			ContentType: media.HLS,
+		},
 	}, Tracks: []media.TrackRef{
 		{Input: "video", Kind: media.TrackVideo},
 		{Input: "audio", Kind: media.TrackAudio, Index: 1},
@@ -97,12 +114,17 @@ func TestSourceProbeOpensEachInputAsTheReaderWill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.VideoCodec != media.CodecH264 || info.VideoHeight != 720 || info.AudioCodec != media.CodecAC3 || info.AudioChannels != 6 {
-		t.Errorf("merged probe = %+v, want video from the video input and the selected audio from the audio input", info)
+	if info.VideoCodec != media.CodecH264 || info.VideoHeight != 720 || info.AudioCodec != media.CodecAC3 ||
+		info.AudioChannels != 6 {
+		t.Errorf(
+			"merged probe = %+v, want video from the video input and the selected audio from the audio input", info,
+		)
 	}
 	// A playlist's bit_rate is its own size over the runtime, so it states no rate.
 	if info.ContentType != media.HLS || info.BitRate != 0 || info.Duration != 22*time.Second {
-		t.Errorf("program facts = %s/%d/%s, want the clock input's HLS/0/22s", info.ContentType, info.BitRate, info.Duration)
+		t.Errorf(
+			"program facts = %s/%d/%s, want the clock input's HLS/0/22s", info.ContentType, info.BitRate, info.Duration,
+		)
 	}
 	argv := strings.Join(invocations(t, log), "\n")
 	for _, want := range []string{

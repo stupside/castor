@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Eyevinn/mp4ff/mp4"
+
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage/diskbudget"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
 )
@@ -102,7 +103,9 @@ func (c *captionDelivery) write(ctx context.Context, producer io.Reader) error {
 			return fmt.Errorf("caption fragment has invalid duration")
 		}
 		if math.Round(duration) > captionTargetDuration {
-			return fmt.Errorf("caption fragment duration %.3fs exceeds stable HLS target %ds", duration, captionTargetDuration)
+			return fmt.Errorf(
+				"caption fragment duration %.3fs exceeds stable HLS target %ds", duration, captionTargetDuration,
+			)
 		}
 		snapshot, err := c.awaitSettled(ctx, timing.Start-origin, timing.End-origin)
 		if err != nil {
@@ -135,7 +138,8 @@ func (c *captionDelivery) write(ctx context.Context, producer io.Reader) error {
 			retired = append(retired, retiredCaptionFragment{
 				media:    removed.media,
 				captions: removed.captions,
-				expires:  time.Now().Add(time.Duration((removed.duration + removed.longestPlaylist) * float64(time.Second))),
+				expires: time.Now().Add(time.Duration((removed.duration +
+					removed.longestPlaylist) * float64(time.Second))),
 			})
 			segments = segments[1:]
 			c.cues.DiscardBefore(segments[0].start - origin)
@@ -214,7 +218,7 @@ func (c *captionDelivery) awaitSettled(ctx context.Context, start, end float64) 
 	}
 }
 
-// publish renders the window's video and caption playlists in step; the video one lands on disk, served and probed like any castor playlist.
+// publish renders the window's video and caption playlists in step; the video one lands on disk, where castor probes it.
 func (c *captionDelivery) publish(
 	segments []captionFragment,
 	closed bool,
@@ -223,8 +227,15 @@ func (c *captionDelivery) publish(
 	origin float64,
 ) error {
 	var video, captions strings.Builder
-	fmt.Fprintf(&video, "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-MAP:URI=\"%s\"\n", captionTargetDuration, segments[0].sequence, initSection)
-	fmt.Fprintf(&captions, "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n", captionTargetDuration, segments[0].sequence)
+	fmt.Fprintf(
+		&video,
+		"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-MAP:URI=\"%s\"\n",
+		captionTargetDuration, segments[0].sequence, initSection,
+	)
+	fmt.Fprintf(
+		&captions, "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%d\n",
+		captionTargetDuration, segments[0].sequence,
+	)
 	for _, segment := range segments {
 		fmt.Fprintf(&video, "#EXTINF:%.6f,\n%s\n", segment.duration, segment.media)
 		fmt.Fprintf(&captions, "#EXTINF:%.6f,\n%s\n", segment.duration, segment.captions)
@@ -240,42 +251,25 @@ func (c *captionDelivery) publish(
 	defer c.mu.Unlock()
 	last := segments[len(segments)-1]
 	c.published = time.Duration((last.start + last.duration - origin) * float64(time.Second))
-	c.master = fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"captions\",LANGUAGE=\"%s\",NAME=\"Transcription\",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI=\"%s\"\n#EXT-X-STREAM-INF:BANDWIDTH=%d,CODECS=\"%s\",SUBTITLES=\"captions\"\n%s\n", c.language, captionPlaylist, bandwidth, codecs, c.playlist)
+	c.master = fmt.Sprintf(
+		"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"captions\",LANGUAGE=\"%s\",NAME=\"Transcription\",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI=\"%s\"\n#EXT-X-STREAM-INF:BANDWIDTH=%d,CODECS=\"%s\",SUBTITLES=\"captions\"\n%s\n",
+		c.language, captionPlaylist, bandwidth, codecs, c.playlist,
+	)
 	c.captions = captions.String()
 	return nil
 }
 
 func copyCaptionBox(root *os.Root, dst io.Writer, src io.Reader, header mp4.BoxHeader) error {
-	dir, err := root.Open(".")
-	if err != nil {
-		return err
-	}
-	entries, err := dir.ReadDir(segmentFileLimit + 1)
-	dir.Close()
-	if err != nil && !errors.Is(err, io.EOF) {
-		return err
-	}
-	if len(entries) > segmentFileLimit {
+	if header.Size > uint64(SegmentDirectoryLimit) {
 		return diskbudget.ErrLimit
 	}
-	remaining := SegmentDirectoryLimit
-	for _, entry := range entries {
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("unexpected caption output %q", entry.Name())
-		}
-		remaining -= info.Size()
-	}
-	if remaining < 0 || header.Size > uint64(remaining) {
-		return diskbudget.ErrLimit
+	if err := checkDirectory(root.Name(), SegmentDirectoryLimit-int64(header.Size), segmentFileLimit); err != nil {
+		return err
 	}
 	if err := mp4.EncodeHeaderWithSize(header.Name, header.Size, header.Hdrlen == 16, dst); err != nil {
 		return err
 	}
-	_, err = io.CopyN(dst, src, int64(header.Size)-int64(header.Hdrlen))
+	_, err := io.CopyN(dst, src, int64(header.Size)-int64(header.Hdrlen))
 	return err
 }
 

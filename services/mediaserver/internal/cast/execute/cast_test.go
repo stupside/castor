@@ -61,7 +61,10 @@ func finished(t *testing.T) *ffmpeg.Process {
 }
 
 // reader is a device client whose socket holds no more than outputtest.SocketBuffer.
-var reader = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+var reader = &http.Client{Transport: &http.Transport{DialContext: func(
+	ctx context.Context,
+	network, addr string,
+) (net.Conn, error) {
 	c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 	if tc, ok := c.(*net.TCPConn); ok {
 		_ = tc.SetReadBuffer(outputtest.SocketBuffer)
@@ -105,7 +108,15 @@ func (d *fakeDevice) AwaitEnd(ctx context.Context) error {
 func (d *fakeDevice) Capabilities() media.Capabilities { return d.caps }
 
 func dlnaLike() media.Capabilities {
-	return media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMPEGTS, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}
+	return media.Capabilities{
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportMPEGTS,
+				Video:     media.VideoSupport{Codec: media.CodecH264},
+				Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+			},
+		},
+	}
 }
 
 // TestEncoderFailureFailsTheCast is the regression test for "castor exited 0 having cast nothing".
@@ -120,12 +131,24 @@ func TestEncoderFailureFailsTheCast(t *testing.T) {
 
 	// Rejects the source container, so it is remuxed by an encoder that cannot open its input.
 	dev := &fakeDevice{
-		caps:  media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMPEGTS, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC}}}, SelfFetch: true},
+		caps: media.Capabilities{
+			Formats: []media.FormatSupport{
+				{
+					Transport: media.TransportMPEGTS,
+					Video:     media.VideoSupport{Codec: media.CodecH264},
+					Audio:     media.AudioSupport{Codec: media.CodecAAC},
+				},
+			},
+			SelfFetch: true,
+		},
 		drain: true,
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
-	err = castOnce(ctx, t, realCast(dev, ffmpegPath, ffprobePath), &source.Stream{URL: sourceURL, ContentType: media.MP4})
+	err = castOnce(ctx, t, realCast(dev, ffmpegPath, ffprobePath), &source.Stream{
+		URL:         sourceURL,
+		ContentType: media.MP4,
+	})
 	if err == nil {
 		t.Fatal("the cast reported success though its encoder died before producing anything")
 	}
@@ -185,12 +208,19 @@ func TestAResumedCastTellsTheDeviceWhereItsStreamBegins(t *testing.T) {
 	program.Start = 15 * time.Second
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
-	out := realCast(dev, ffmpegPath, ffprobePath).Run(ctx, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
+	out := realCast(dev, ffmpegPath, ffprobePath).Run(ctx, recovery.Attempt{
+		Try:     1,
+		Program: program,
+		Fetch:   sourceFetchPlan(t, program, testReadDeadline),
+	})
 	if out.Err != nil {
 		t.Fatal(out.Err)
 	}
 	if dev.handed.Begins != program.Start {
-		t.Errorf("the device was told the stream begins at %s, want %s, where the cast resumed", dev.handed.Begins, program.Start)
+		t.Errorf(
+			"the device was told the stream begins at %s, want %s, where the cast resumed", dev.handed.Begins,
+			program.Start,
+		)
 	}
 }
 
@@ -275,7 +305,11 @@ func serveSilentFixture(t *testing.T, ffmpegPath string) fixtureOrigin {
 	)
 }
 
-func serveGenerated(t *testing.T, ffmpegPath, filename, urlPath, contentType string, outputArgs ...string) fixtureOrigin {
+func serveGenerated(
+	t *testing.T,
+	ffmpegPath, filename, urlPath, contentType string,
+	outputArgs ...string,
+) fixtureOrigin {
 	t.Helper()
 	path := generateFixture(t, ffmpegPath, filename, 1, outputArgs)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

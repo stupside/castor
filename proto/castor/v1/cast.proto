@@ -179,6 +179,8 @@ message CastingStatus {
   Revision revision = 4;
   // playhead is absent until the device reports a position, and on devices that never do.
   Playhead playhead = 5;
+  // paused is set by Pause, while castor buffers, or by the device's own remote where the device reports positions.
+  bool paused = 6;
 }
 
 message Playhead {
@@ -188,8 +190,8 @@ message Playhead {
     (buf.validate.field).duration.gte = {}
   ];
   google.protobuf.Duration duration = 2 [(buf.validate.field).duration.gt = {}];
-  // paused is set by Pause, by the device's own remote, or while castor buffers.
-  bool paused = 3;
+  // paused is CastingStatus.paused, which a device that reports no position still has.
+  bool paused = 3 [deprecated = true];
 }
 
 message Ended {

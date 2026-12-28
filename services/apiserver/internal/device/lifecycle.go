@@ -65,7 +65,9 @@ type Lifecycle struct {
 
 // NewLifecycle follows a playback on a device of the family, which names the machine in traces.
 func NewLifecycle(family Type) *Lifecycle {
-	return &Lifecycle{moves: machine.New(string(family), lifeStarting, []lifeState{lifeEnded, lifeRefused, lifeFailed}, []machine.Edge[lifeState, lifeEvent]{
+	return &Lifecycle{moves: machine.New(string(family), lifeStarting, []lifeState{
+		lifeEnded, lifeRefused, lifeFailed,
+	}, []machine.Edge[lifeState, lifeEvent]{
 		{On: devicePlayed, From: []lifeState{lifeStarting}, To: lifePlaying},
 		{On: deviceStopped, From: []lifeState{lifePlaying}, To: lifeEnded},
 		{On: deviceRefused, From: []lifeState{lifeStarting}, To: lifeRefused},

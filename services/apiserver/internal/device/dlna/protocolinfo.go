@@ -40,7 +40,10 @@ func negotiateCaps(
 		slog.WarnContext(ctx, "DLNA sink unavailable or unsupported, using conservative capabilities", "error", err)
 		caps, sinks = fallbackCaps()
 	} else {
-		slog.InfoContext(ctx, "negotiated device capabilities", "formats", len(caps.Formats), "containers", containers(caps))
+		slog.InfoContext(
+			ctx, "negotiated device capabilities",
+			"formats", len(caps.Formats), "containers", containers(caps),
+		)
 	}
 	if samsungRenderer(loc) {
 		addSamsungCaptions(caps)
@@ -57,7 +60,9 @@ func querySink(ctx context.Context, loc *goupnp.RootDevice, u *url.URL) (string,
 	ctx, cancel := context.WithTimeout(ctx, capsTimeout)
 	defer cancel()
 	var response struct{ Source, Sink string }
-	if err := manager.SOAPClient.PerformActionCtx(ctx, manager.Service.ServiceType, "GetProtocolInfo", nil, &response); err != nil {
+	if err := manager.SOAPClient.PerformActionCtx(
+		ctx, manager.Service.ServiceType, "GetProtocolInfo", nil, &response,
+	); err != nil {
 		return "", err
 	}
 	return response.Sink, nil
@@ -71,7 +76,8 @@ func samsungRenderer(root *goupnp.RootDevice) bool {
 func addSamsungCaptions(caps *mediav1.Capabilities) {
 	const srt = mediav1.CaptionFormat_CAPTION_FORMAT_SRT
 	for _, format := range caps.Formats {
-		if format.GetProgressive() != nil && format.GetAv().GetVideo() != nil && !slices.Contains(format.Captions, srt) {
+		if format.GetProgressive() != nil && format.GetAv().GetVideo() != nil &&
+			!slices.Contains(format.Captions, srt) {
 			format.Captions = append(format.Captions, srt)
 		}
 	}
@@ -105,14 +111,14 @@ func containers(caps *mediav1.Capabilities) []string {
 	return slices.Compact(out)
 }
 
-// fallbackCaps provides one valid stream for renderers whose sink cannot be
-// queried. It deliberately omits receiver-specific headers and captions.
+// fallbackCaps is the one stream assumed, unverified, of a renderer whose sink cannot be queried.
 func fallbackCaps() (*mediav1.Capabilities, map[mediav1.Container]sinkEntry) {
 	const container = mediav1.Container_CONTAINER_MPEGTS
 	return &mediav1.Capabilities{
-		Provenance: "DLNA compatibility fallback: MPEG-TS, H.264 and stereo AAC (receiver support unverified)",
 		Formats: []*mediav1.FormatSupport{{
-			Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_MPEGTS}},
+			Transport: &mediav1.FormatSupport_Progressive{
+				Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_MPEGTS},
+			},
 			Tracks: &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{
 				Video: device.H264Support(),
 				Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_AAC, MaxChannels: 2},
@@ -132,7 +138,7 @@ func audioSupportFor(codec mediav1.AudioCodec) *mediav1.AudioSupport {
 
 // parseSinkProtocolInfo maps a ConnectionManager Sink protocolInfo CSV into capabilities and the device's own entry per container.
 func parseSinkProtocolInfo(sink string) (*mediav1.Capabilities, map[mediav1.Container]sinkEntry) {
-	r := &mediav1.Capabilities{Provenance: "receiver ConnectionManager protocolInfo; video envelope uses conservative family defaults"}
+	r := &mediav1.Capabilities{}
 	sinks := map[mediav1.Container]sinkEntry{}
 	var captions []mediav1.CaptionFormat
 	var unannounced []mediav1.Container
@@ -177,7 +183,10 @@ func parseSinkProtocolInfo(sink string) (*mediav1.Capabilities, map[mediav1.Cont
 			continue
 		}
 		if h264 := video.GetH264(); h264 != nil && strings.Contains(pn, "_BL_") {
-			h264.Profiles = []mediav1.H264Support_Profile{mediav1.H264Support_PROFILE_BASELINE, mediav1.H264Support_PROFILE_CONSTRAINED_BASELINE}
+			h264.Profiles = []mediav1.H264Support_Profile{
+				mediav1.H264Support_PROFILE_BASELINE,
+				mediav1.H264Support_PROFILE_CONSTRAINED_BASELINE,
+			}
 		}
 		if h264 := video.GetH264(); h264 != nil && strings.Contains(pn, "_MP_") {
 			h264.Profiles = []mediav1.H264Support_Profile{mediav1.H264Support_PROFILE_MAIN}
@@ -191,13 +200,21 @@ func parseSinkProtocolInfo(sink string) (*mediav1.Capabilities, map[mediav1.Cont
 		}
 		var row []*mediav1.FormatSupport
 		for _, a := range audios {
-			row = append(row, &mediav1.FormatSupport{Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: progressive}}, Tracks: &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: video, Audio: audioSupportFor(a)}}})
+			row = append(row, &mediav1.FormatSupport{
+				Transport: &mediav1.FormatSupport_Progressive{
+					Progressive: &mediav1.ProgressiveSupport{Container: progressive},
+				},
+				Tracks: &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: video, Audio: audioSupportFor(a)}},
+			})
 		}
 		alternative := slices.ContainsFunc(r.Formats, func(existing *mediav1.FormatSupport) bool {
-			return existing.GetProgressive().GetContainer() == progressive && !slices.ContainsFunc(row, func(f *mediav1.FormatSupport) bool { return proto.Equal(existing, f) })
+			return existing.GetProgressive().GetContainer() == progressive &&
+				!slices.ContainsFunc(row, func(f *mediav1.FormatSupport) bool { return proto.Equal(existing, f) })
 		})
 		for _, format := range row {
-			if !slices.ContainsFunc(r.Formats, func(existing *mediav1.FormatSupport) bool { return proto.Equal(existing, format) }) {
+			if !slices.ContainsFunc(r.Formats, func(existing *mediav1.FormatSupport) bool {
+				return proto.Equal(existing, format)
+			}) {
 				r.Formats = append(r.Formats, format)
 			}
 		}
@@ -234,12 +251,17 @@ func parseSinkProtocolInfo(sink string) (*mediav1.Capabilities, map[mediav1.Cont
 // videoFromProfile reads the DLNA.ORG_PN token (already upper-cased), failing that the MIME type.
 func videoFromProfile(mime, pn string) *mediav1.VideoSupport {
 	switch {
-	case strings.Contains(pn, "HEVC") || strings.Contains(pn, "H265") || strings.Contains(mime, "hevc") || strings.Contains(mime, "h265"):
+	case strings.Contains(pn, "HEVC") || strings.Contains(pn, "H265") || strings.Contains(mime, "hevc") ||
+		strings.Contains(mime, "h265"):
 		return &mediav1.VideoSupport{Codec: &mediav1.VideoSupport_Hevc{Hevc: &mediav1.HEVCSupport{
-			Profiles:  []mediav1.HEVCSupport_Profile{mediav1.HEVCSupport_PROFILE_MAIN, mediav1.HEVCSupport_PROFILE_MAIN_10},
+			Profiles: []mediav1.HEVCSupport_Profile{
+				mediav1.HEVCSupport_PROFILE_MAIN,
+				mediav1.HEVCSupport_PROFILE_MAIN_10,
+			},
 			BitDepths: []uint32{8, 10},
 		}}}
-	case strings.Contains(pn, "AVC") || strings.Contains(pn, "H264") || strings.Contains(mime, "avc") || strings.Contains(mime, "h264"):
+	case strings.Contains(pn, "AVC") || strings.Contains(pn, "H264") || strings.Contains(mime, "avc") ||
+		strings.Contains(mime, "h264"):
 		return device.H264Support()
 	}
 	return nil
@@ -256,7 +278,11 @@ func audioFromProfile(mime, pn string) []mediav1.AudioCodec {
 		return []mediav1.AudioCodec{mediav1.AudioCodec_AUDIO_CODEC_AAC}
 	case strings.Contains(pn, "_TS_NA"):
 		// SCTE's profiles name no sound: they admit AC-3, E-AC-3, HE-AAC v2 or MPEG-1 Layer II.
-		return []mediav1.AudioCodec{mediav1.AudioCodec_AUDIO_CODEC_AC3, mediav1.AudioCodec_AUDIO_CODEC_EAC3, mediav1.AudioCodec_AUDIO_CODEC_AAC}
+		return []mediav1.AudioCodec{
+			mediav1.AudioCodec_AUDIO_CODEC_AC3,
+			mediav1.AudioCodec_AUDIO_CODEC_EAC3,
+			mediav1.AudioCodec_AUDIO_CODEC_AAC,
+		}
 	}
 	return nil
 }
@@ -266,7 +292,6 @@ func timestampedProfile(profile string) bool {
 	return !strings.HasSuffix(strings.ToUpper(profile), "_ISO")
 }
 
-// containerFromMIME reads the MIME spellings renderers give the containers castor serves.
 func containerFromMIME(mime string) (mediav1.Container, bool) {
 	switch mime {
 	case "video/mp2t", "video/vnd.dlna.mpeg-tts", "video/x-mpegts":

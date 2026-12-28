@@ -46,7 +46,8 @@ var audioRules = []rule{
 var videoRules = []rule{
 	// MPEG-TS has a stream type for four video codecs only; any other becomes unreadable private data.
 	func(c media.Codec, _ media.ProbeInfo, into Format) bool {
-		return inBand(into) && !slices.Contains([]media.Codec{media.CodecH264, media.CodecHEVC, "mpeg2video", media.CodecMPEG4}, c)
+		return inBand(into) &&
+			!slices.Contains([]media.Codec{media.CodecH264, media.CodecHEVC, "mpeg2video", media.CodecMPEG4}, c)
 	},
 	// The codecs the mp4 family has no tag for.
 	func(c media.Codec, _ media.ProbeInfo, into Format) bool {

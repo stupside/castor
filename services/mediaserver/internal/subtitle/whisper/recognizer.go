@@ -70,7 +70,11 @@ func (r recognizer) Recognize(ctx context.Context, samples []float32, offset flo
 				text.WriteString(token.Text)
 			}
 		}
-		pieces = append(pieces, subtitle.Piece{Start: seg.Start.Seconds() + offset, End: seg.End.Seconds() + offset, Text: text.String()})
+		pieces = append(pieces, subtitle.Piece{
+			Start: seg.Start.Seconds() + offset,
+			End:   seg.End.Seconds() + offset,
+			Text:  text.String(),
+		})
 	}
 	return withoutAnnotations(subtitle.GroupPieces(pieces)), nil
 }

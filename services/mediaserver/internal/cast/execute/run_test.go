@@ -34,14 +34,26 @@ func (a countedPublisher) Publish(context.Context, http.Handler) (output.Publica
 
 func handoffStream() *source.Stream {
 	c := &source.Stream{URL: &url.URL{Scheme: "https", Host: "cdn.example", Path: "/movie.mp4"}, ContentType: media.MP4}
-	c.Probe = &media.ProbeInfo{VideoCodec: media.CodecH264, VideoHeight: 360, VideoBitDepth: 8, AudioCodec: media.CodecAAC, AudioChannels: 2}
+	c.Probe = &media.ProbeInfo{
+		VideoCodec:    media.CodecH264,
+		VideoHeight:   360,
+		VideoBitDepth: 8,
+		AudioCodec:    media.CodecAAC,
+		AudioChannels: 2,
+	}
 	return c
 }
 
 func TestAHandoffBuildsNoLocalMachinery(t *testing.T) {
 	var asked atomic.Int64
 	dev := &fakeDevice{caps: outputtest.ChromecastLike(media.MP4), ended: true}
-	got := Cast{Timelines: direct{}, Outputs: outputtest.Factory(), MaxHeight: 1080, Device: dev, Publisher: countedPublisher{asked: &asked}}.Run(t.Context(),
+	got := Cast{
+		Timelines: direct{},
+		Outputs:   outputtest.Factory(),
+		MaxHeight: 1080,
+		Device:    dev,
+		Publisher: countedPublisher{asked: &asked},
+	}.Run(t.Context(),
 		recovery.Attempt{Program: programFromStream(t, handoffStream())})
 	if got.Err != nil {
 		t.Fatalf("a handoff depended on local relay resources: %v", got.Err)
@@ -67,13 +79,23 @@ func TestADeviceIsHandedWhetherTheSourceItFetchesEnds(t *testing.T) {
 			program := programFromStream(t, handoffStream())
 			program.Inputs[0].Fetch.Live = tt.live
 			dev := &fakeDevice{caps: outputtest.ChromecastLike(media.MP4), ended: true}
-			got := Cast{Timelines: direct{}, Outputs: outputtest.Factory(), MaxHeight: 1080, Device: dev, Publisher: countedPublisher{asked: new(atomic.Int64)}}.Run(t.Context(),
+			got := Cast{
+				Timelines: direct{},
+				Outputs:   outputtest.Factory(),
+				MaxHeight: 1080,
+				Device:    dev,
+				Publisher: countedPublisher{asked: new(atomic.Int64)},
+			}.Run(t.Context(),
 				recovery.Attempt{Program: program, Origin: source.Origin{Live: tt.live, Duration: tt.runtime}})
 			if got.Err != nil {
 				t.Fatal(got.Err)
 			}
-			if handed, ok := dev.handed.Stream.(playback.Source); !ok || handed.IsLive() != tt.live || handed.Length() != tt.runtime {
-				t.Errorf("the device was handed %+v, want live=%v and a runtime of %v", dev.handed.Stream, tt.live, tt.runtime)
+			if handed, ok := dev.handed.Stream.(playback.Source); !ok || handed.IsLive() != tt.live ||
+				handed.Length() != tt.runtime {
+				t.Errorf(
+					"the device was handed %+v, want live=%v and a runtime of %v", dev.handed.Stream, tt.live,
+					tt.runtime,
+				)
 			}
 		})
 	}
@@ -100,7 +122,10 @@ func TestADeviceThatRefusesPlayIsBlamed(t *testing.T) {
 func TestEveryAttemptOwnsAFreshWorkDirectoryAndLeavesNoneBehind(t *testing.T) {
 	var dirs []string
 	for range 2 {
-		s := testPreparation(t.Context(), Cast{Timelines: direct{}, Outputs: outputtest.Factory()}, recovery.Attempt{Program: programFromStream(t, handoffStream())})
+		s := testPreparation(t.Context(), Cast{
+			Timelines: direct{},
+			Outputs:   outputtest.Factory(),
+		}, recovery.Attempt{Program: programFromStream(t, handoffStream())})
 		work, _, err := s.prepare()
 		if err != nil {
 			t.Fatal(err)
@@ -135,7 +160,11 @@ func TestABufferCopiedWholeIsServedAsItIs(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
-	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
+	s := testPreparation(ctx, c, recovery.Attempt{
+		Try:     1,
+		Program: program,
+		Fetch:   sourceFetchPlan(t, program, testReadDeadline),
+	})
 	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.present()
 	r := p.reached
@@ -188,7 +217,8 @@ func TestEachAttemptSelectsItsOwnTranscription(t *testing.T) {
 	}
 	second.subtitles(t.Context())
 	first.subtitles(t.Context())
-	if len(selected) != 2 || selected[0] != "en" || selected[1] != "fr" || len(started) != 2 || started[0] != "fr" || started[1] != "en" {
+	if len(selected) != 2 || selected[0] != "en" || selected[1] != "fr" || len(started) != 2 || started[0] != "fr" ||
+		started[1] != "en" {
 		t.Fatalf("attempt selections leaked: selected=%v started=%v", selected, started)
 	}
 }
@@ -302,7 +332,12 @@ func TestFailedProductionCannotStartPlayback(t *testing.T) {
 				wait:  blocking,
 			}
 			// Only the start is asked, since the watch on the read would end the cast just as well.
-			player := newPlayer(t.Context(), Cast{Device: dev}, recovery.Attempt{}, shownFixture(d, feed{buffered: p.buf}))
+			player := newPlayer(
+				t.Context(),
+				Cast{Device: dev},
+				recovery.Attempt{},
+				shownFixture(d, feed{buffered: p.buf}),
+			)
 			if err := player.start(t.Context()); !errors.Is(err, failure) || started.Load() {
 				t.Fatalf("started playback %v with a known failure, reported as %v", started.Load(), err)
 			}
@@ -321,9 +356,15 @@ func TestAStorageFailureEndsTheAttemptWithItself(t *testing.T) {
 		// An acquisition already in progress can finish after the failure.
 		l.scope.Push(func() error { cleaned = true; return nil })
 		p := took(t, blocking)
-		_, err := newPlayer(l.ctx, Cast{Device: p.dev}, recovery.Attempt{}, shownFixture(p.delivery(), feed{buffered: p.buf})).play()
+		_, err := newPlayer(
+			l.ctx,
+			Cast{Device: p.dev},
+			recovery.Attempt{},
+			shownFixture(p.delivery(), feed{buffered: p.buf}),
+		).play()
 		err = l.end(err)
-		if _, interrupted := errors.AsType[*recovery.Interrupted](err); interrupted || !errors.Is(err, failure) || !cleaned {
+		if _, interrupted := errors.AsType[*recovery.Interrupted](err); interrupted || !errors.Is(err, failure) ||
+			!cleaned {
 			t.Fatalf("failure=%v cleaned=%v", err, cleaned)
 		}
 	})

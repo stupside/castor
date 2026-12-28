@@ -8,7 +8,6 @@ type sinkEntry struct {
 	features string
 }
 
-// kind is the top-level type of the entry's MIME, such as video or audio.
 func (e sinkEntry) kind() string {
 	kind, _, _ := strings.Cut(strings.ToLower(e.mime), "/")
 	return kind
@@ -16,10 +15,10 @@ func (e sinkEntry) kind() string {
 
 const profileParam = "DLNA.ORG_PN"
 
-// profile is the DLNA media profile the entry names, if it names one.
 func (e sinkEntry) profile() (string, bool) {
 	for param := range strings.SplitSeq(e.features, ";") {
-		if name, value, found := strings.Cut(param, "="); found && strings.EqualFold(strings.TrimSpace(name), profileParam) {
+		if name, value, found := strings.Cut(param, "="); found &&
+			strings.EqualFold(strings.TrimSpace(name), profileParam) {
 			return strings.TrimSpace(value), true
 		}
 	}
@@ -49,5 +48,8 @@ func parseProtocolInfo(row string) (protocolInfo, bool) {
 	if len(fields) != 4 {
 		return protocolInfo{}, false
 	}
-	return protocolInfo{protocol: strings.ToLower(fields[0]), entry: sinkEntry{mime: fields[2], features: fields[3]}}, true
+	return protocolInfo{
+		protocol: strings.ToLower(fields[0]),
+		entry:    sinkEntry{mime: fields[2], features: fields[3]},
+	}, true
 }

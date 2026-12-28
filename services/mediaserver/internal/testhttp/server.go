@@ -24,7 +24,13 @@ func (p *Publication) Close() error             { return p.close() }
 // Publish serves h on ln until Close; ctx supplies values for its requests.
 func Publish(ctx context.Context, ln net.Listener, h http.Handler) *Publication {
 	base, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	server := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return base }}
+	server := &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		BaseContext: func(net.Listener) context.Context {
+			return base
+		},
+	}
 	server.RegisterOnShutdown(cancel)
 	go func() {
 		defer cancel()

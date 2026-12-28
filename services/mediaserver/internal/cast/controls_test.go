@@ -34,6 +34,8 @@ type room struct {
 	// playTakes is how long it takes to take its stream.
 	playTakes time.Duration
 	live      bool
+	// silent has the device never say where it plays.
+	silent bool
 	// seeks has the device told that it may ask for a position, and asks has it do so once told to seek.
 	seeks, asks bool
 	// sought is how the attempt ends when the device is told to seek, nil for one that plays on.
@@ -49,7 +51,11 @@ type room struct {
 
 // Gigaset's speakers answer Pause with UPnP 401.
 func pauseless() *mediav1.DeviceError {
-	return &mediav1.DeviceError{Error: &mediav1.DeviceError_Unsupported_{Unsupported: &mediav1.DeviceError_Unsupported{Cause: "UPnPError 401 Invalid Action"}}}
+	return &mediav1.DeviceError{
+		Error: &mediav1.DeviceError_Unsupported_{
+			Unsupported: &mediav1.DeviceError_Unsupported{Cause: "UPnPError 401 Invalid Action"},
+		},
+	}
 }
 
 func busy() *mediav1.DeviceError {
@@ -85,7 +91,10 @@ func (r *room) did(t *testing.T, when string, want ...string) {
 }
 
 func (r *room) answer(call *mediav1.DeviceCommand_Call) *mediav1.AnswerRequest {
-	answer := &mediav1.AnswerRequest{CommandId: call.GetId(), Answer: &mediav1.AnswerRequest_Done_{Done: &mediav1.AnswerRequest_Done{}}}
+	answer := &mediav1.AnswerRequest{
+		CommandId: call.GetId(),
+		Answer:    &mediav1.AnswerRequest_Done_{Done: &mediav1.AnswerRequest_Done{}},
+	}
 	refuse := func(e *mediav1.DeviceError) { answer.Answer = &mediav1.AnswerRequest_Error{Error: e} }
 	switch op := call.GetOperation().(type) {
 	case *mediav1.DeviceCommand_Call_Play:
@@ -111,8 +120,13 @@ func (r *room) answer(call *mediav1.DeviceCommand_Call) *mediav1.AnswerRequest {
 		}
 		r.end(deviceStopped)
 	case *mediav1.DeviceCommand_Call_Position:
+		if r.silent {
+			break
+		}
 		r.mu.Lock()
-		answer.Answer = &mediav1.AnswerRequest_Position_{Position: &mediav1.AnswerRequest_Position{At: durationpb.New(time.Since(r.played))}}
+		answer.Answer = &mediav1.AnswerRequest_Position_{
+			Position: &mediav1.AnswerRequest_Position{At: durationpb.New(time.Since(r.played))},
+		}
 		r.mu.Unlock()
 	}
 	return answer
@@ -126,11 +140,29 @@ func (r *room) Measure(_ context.Context, stream *source.Stream) (*source.Stream
 	return stream, nil
 }
 
-func (r *room) Play(ctx context.Context, device playback.Device, _ output.Publisher, streams []*source.Stream, start time.Duration, turns recovery.Turns, helm *recovery.Helm) error {
-	return recovery.Cast(ctx, recovery.Intent{Candidates: streams, Deadline: time.Minute, Start: start, Turns: turns, Helm: helm}, attempts{room: r, device: device}, r)
+func (r *room) Play(
+	ctx context.Context,
+	device playback.Device,
+	_ output.Publisher,
+	streams []*source.Stream,
+	start time.Duration,
+	turns recovery.Turns,
+	helm *recovery.Helm,
+) error {
+	return recovery.Cast(
+		ctx,
+		recovery.Intent{Candidates: streams, Deadline: time.Minute, Start: start, Turns: turns, Helm: helm},
+		attempts{room: r, device: device},
+		r,
+	)
 }
 
-func (r *room) Resolve(_ context.Context, s *source.Stream, _ source.Rendition, _ media.Bitrate) (source.Resolution, error) {
+func (r *room) Resolve(
+	_ context.Context,
+	s *source.Stream,
+	_ source.Rendition,
+	_ media.Bitrate,
+) (source.Resolution, error) {
 	program, err := source.ProgramFor(s)
 	if err != nil {
 		return source.Resolution{}, err
@@ -151,7 +183,11 @@ type attempts struct {
 func (a attempts) Run(ctx context.Context, attempt recovery.Attempt) recovery.Outcome {
 	r := a.room
 	r.record(fmt.Sprintf("play from %s", attempt.Program.Start))
-	request := playback.Request{URL: &url.URL{Scheme: "http", Host: "castor"}, Stream: playback.Progressive(media.MPEGTS, attempt.Timeline(), r.seeks), Begins: attempt.Program.Start}
+	request := playback.Request{
+		URL:    &url.URL{Scheme: "http", Host: "castor"},
+		Stream: playback.Progressive(media.MPEGTS, attempt.Timeline(), r.seeks),
+		Begins: attempt.Program.Start,
+	}
 	if r.seeks {
 		r.pending = new(playback.SeekConfirmation)
 		request.Seeks = r.pending
@@ -163,14 +199,19 @@ func (a attempts) Run(ctx context.Context, attempt recovery.Attempt) recovery.Ou
 	case out := <-r.ended:
 		return out
 	case <-ctx.Done():
-		return recovery.Outcome{Err: context.Cause(ctx), Evidence: recovery.Evidence{Reached: health.Playing, Cancelled: true}}
+		return recovery.Outcome{
+			Err:      context.Cause(ctx),
+			Evidence: recovery.Evidence{Reached: health.Playing, Cancelled: true},
+		}
 	}
 }
 
 // casting is a cast the device has played for 32 seconds.
 func (r *room) casting(t *testing.T) *cast {
 	t.Helper()
-	stream := &mediav1.Source{Source: &mediav1.Source_Stream{Stream: &castorv1.Stream{Url: "https://cdn.example/direct"}}}
+	stream := &mediav1.Source{
+		Source: &mediav1.Source_Stream{Stream: &castorv1.Stream{Url: "https://cdn.example/direct"}},
+	}
 	c := newCast(t.Context(), "cast", nil, r, stream, 0)
 	go func() {
 		for {
@@ -209,9 +250,13 @@ func shows(t *testing.T, c *cast, at time.Duration, paused bool) {
 	t.Helper()
 	synctest.Wait()
 	now, _ := c.now.Load()
-	head := now.status.GetCasting().GetPlayhead()
-	if now.ended != nil || head.GetPosition().AsDuration() != at || head.GetPaused() != paused || head.GetDuration().AsDuration() != time.Hour {
-		t.Errorf("the cast shows %v, ended %v; want %s of the hour, paused %t", head, now.ended, at, paused)
+	casting := now.status.GetCasting()
+	head := casting.GetPlayhead()
+	//lint:ignore SA1019 released clients read the pause here.
+	deprecated := head.GetPaused()
+	if now.ended != nil || head.GetPosition().AsDuration() != at || casting.GetPaused() != paused ||
+		deprecated != paused || head.GetDuration().AsDuration() != time.Hour {
+		t.Errorf("the cast shows %v, ended %v; want %s of the hour, paused %t", casting, now.ended, at, paused)
 	}
 }
 
@@ -263,6 +308,47 @@ func TestADeviceWithoutAPauseIsStoppedWhereItPlaysAndResumedFromThere(t *testing
 	})
 }
 
+func TestAPauseShowsWithoutAPlayheadOnADeviceThatNeverSaysWhereItPlays(t *testing.T) {
+	for name, tt := range map[string]struct {
+		room  *room
+		state castState
+	}{
+		"the device made the pause": {&room{silent: true}, stateCasting},
+		"castor made the pause":     {&room{silent: true, refusal: pauseless()}, stateParked},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := tt.room.casting(t)
+				showsPaused := func(paused bool) {
+					t.Helper()
+					synctest.Wait()
+					now, _ := c.now.Load()
+					if casting := now.status.GetCasting(); casting.GetPaused() != paused ||
+						casting.GetPlayhead() != nil {
+						t.Errorf("the cast shows %v, want paused %t and no playhead", casting, paused)
+					}
+				}
+				showsPaused(false)
+				if err := c.hold(t.Context(), true); err != nil {
+					t.Fatal(err)
+				}
+				showsPaused(true)
+				if !c.machine.Is(tt.state) {
+					t.Errorf("the paused cast is %s, want %s", c.machine.State(), tt.state)
+				}
+				if err := c.seek(t.Context(), 20*time.Minute); err != nil {
+					t.Fatal(err)
+				}
+				showsPaused(true)
+				if err := c.hold(t.Context(), false); err != nil {
+					t.Fatal(err)
+				}
+				showsPaused(false)
+			})
+		})
+	}
+}
+
 func TestAPauseCastorCannotMakeAnotherWayIsRefused(t *testing.T) {
 	for name, tt := range map[string]struct {
 		room     *room
@@ -271,7 +357,11 @@ func TestAPauseCastorCannotMakeAnotherWayIsRefused(t *testing.T) {
 	}{
 		"the device has a pause and refused it": {&room{refusal: busy()}, []string{"pause"}, true},
 		"the media is live":                     {&room{refusal: pauseless(), live: true}, []string{"pause"}, false},
-		"the device refuses to stop":            {&room{refusal: pauseless(), refuseStop: true}, []string{"pause", "stop"}, true},
+		"the device refuses to stop": {
+			&room{refusal: pauseless(), refuseStop: true},
+			[]string{"pause", "stop"},
+			true,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -282,7 +372,8 @@ func TestAPauseCastorCannotMakeAnotherWayIsRefused(t *testing.T) {
 				}
 				time.Sleep(10 * time.Second)
 				tt.room.did(t, name, tt.pressed...)
-				if now, _ := c.now.Load(); now.ended != nil || now.status.GetCasting().GetPlayhead().GetPaused() || !c.machine.Is(stateCasting) {
+				if now, _ := c.now.Load(); now.ended != nil || now.status.GetCasting().GetPaused() ||
+					!c.machine.Is(stateCasting) {
 					t.Errorf("the cast shows %v and is %s, want it playing on", now.status, c.machine.State())
 				}
 			})
@@ -339,9 +430,12 @@ func TestASeekOfAPausedCastLeavesItPausedThere(t *testing.T) {
 		room *room
 		want []string
 	}{
-		"the device made the pause":                      {&room{}, []string{"pause", "stop"}},
-		"castor made the pause":                          {&room{refusal: pauseless()}, []string{"pause", "stop"}},
-		"the device made the pause and seeks its stream": {&room{seeks: true, asks: true}, []string{"pause", "seek 20m0s"}},
+		"the device made the pause": {&room{}, []string{"pause", "stop"}},
+		"castor made the pause":     {&room{refusal: pauseless()}, []string{"pause", "stop"}},
+		"the device made the pause and seeks its stream": {
+			&room{seeks: true, asks: true},
+			[]string{"pause", "seek 20m0s"},
+		},
 		"the device made the pause and ignores the seek": {&room{seeks: true}, []string{"pause", "seek 20m0s", "stop"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -389,7 +483,10 @@ func TestAParkedCastNobodyResumesEndsStopped(t *testing.T) {
 			time.Sleep(time.Hour)
 			synctest.Wait()
 			if now, _ := c.now.Load(); now.ended.GetStopped() == nil {
-				t.Errorf("moved %t, six hours later the cast shows %v, ended %v; want it stopped", moved, now.status, now.ended)
+				t.Errorf(
+					"moved %t, six hours later the cast shows %v, ended %v; want it stopped", moved, now.status,
+					now.ended,
+				)
 			}
 		})
 	}
@@ -424,7 +521,8 @@ func TestAResumedCastIsShownPlayingBeforeItsNextAttempt(t *testing.T) {
 			t.Fatal(err)
 		}
 		now, changed := c.now.Load()
-		if casting := now.status.GetCasting(); casting.GetAttempt() != 1 || casting.GetPlayhead().GetPaused() || !c.machine.Is(stateCasting) {
+		if casting := now.status.GetCasting(); casting.GetAttempt() != 1 || casting.GetPaused() ||
+			!c.machine.Is(stateCasting) {
 			t.Errorf("once resumed the cast shows %v", casting)
 		}
 		<-changed
@@ -448,8 +546,16 @@ func TestTheDeviceMakesTheSeekOrIsStoppedBeforeCastorDoes(t *testing.T) {
 		"it does not":                   {false, time.Hour, nil, reloaded},
 		"it asks, but its attempt ends": {true, time.Hour, &deviceStopped, reloaded},
 		"it stops instead":              {false, time.Hour, &deviceStopped, reloaded},
-		"the attempt fails meanwhile":   {false, time.Hour, &recovery.Outcome{Err: starved, Evidence: recovery.Evidence{Reached: health.Playing, Verdict: health.Starved, Vitals: starved.Vitals}}, reloaded},
-		"the caller leaves meanwhile":   {false, 500 * time.Millisecond, nil, reloaded},
+		"the attempt fails meanwhile": {
+			false,
+			time.Hour,
+			&recovery.Outcome{
+				Err:      starved,
+				Evidence: recovery.Evidence{Reached: health.Playing, Verdict: health.Starved, Vitals: starved.Vitals},
+			},
+			reloaded,
+		},
+		"the caller leaves meanwhile": {false, 500 * time.Millisecond, nil, reloaded},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

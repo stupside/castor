@@ -35,6 +35,5 @@ type Request struct {
 	Stream   Stream
 	// Begins is where in the media the stream starts.
 	Begins time.Duration
-	// Seeks confirms receiver-side seeks on streams that support them.
-	Seeks *SeekConfirmation
+	Seeks  *SeekConfirmation
 }

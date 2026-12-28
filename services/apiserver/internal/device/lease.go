@@ -46,7 +46,13 @@ var errLeaseClosed = errors.New("device lease is closed")
 
 func newLease(dir *Directory, owner string) *lease {
 	lifetime, cancel := context.WithCancelCause(context.Background())
-	l := &lease{owner: owner, released: make(chan struct{}), dir: dir, commands: semaphore.NewWeighted(1), lifetime: lifetime}
+	l := &lease{
+		owner:    owner,
+		released: make(chan struct{}),
+		dir:      dir,
+		commands: semaphore.NewWeighted(1),
+		lifetime: lifetime,
+	}
 	l.shutdown = sync.OnceValue(func() error {
 		l.mu.Lock()
 		cancel(errLeaseClosed)

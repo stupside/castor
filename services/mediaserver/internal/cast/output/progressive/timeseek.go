@@ -17,14 +17,12 @@ import (
 const (
 	// timeSeekHeader is how a DLNA renderer asks for a stream from a position in time, and how it is told which it got.
 	timeSeekHeader = "TimeSeekRange.dlna.org"
-	// seekableHeader is how a response says which positions a renderer may ask for.
 	seekableHeader = "X-AvailableSeekRange"
 	// Samsung renderers ask how long what they are served plays.
 	lengthAskedHeader = "getMediaInfo.sec"
 	lengthHeader      = "MediaInfo.sec"
 )
 
-// timeSeeks answers a device that asks for the stream from a position in time.
 type timeSeeks struct {
 	*runs
 	// told is how the device is told that it may, nil for one that is not.
@@ -33,7 +31,6 @@ type timeSeeks struct {
 	seeker  output.Seeker
 }
 
-// SeekWith lets a device ask for the stream from a position within runtime.
 func (s *Stream) SeekWith(runtime time.Duration, seek output.Seeker) bool {
 	s.seeks = &timeSeeks{runs: &s.runs, told: s.o.TimeSeek, runtime: runtime, seeker: seek}
 	return s.o.TimeSeek != nil
@@ -67,7 +64,6 @@ func (s *timeSeeks) stateRange(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(timeSeekHeader, s.rangeFrom(from))
 }
 
-// rangeFrom is the TimeSeekRange of a response from at to the end of the stream.
 func (s *timeSeeks) rangeFrom(at time.Duration) string {
 	end := s.runtime.Seconds()
 	return fmt.Sprintf("npt=%.3f-%.3f/%.3f", at.Seconds(), end, end)

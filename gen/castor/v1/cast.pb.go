@@ -1015,7 +1015,9 @@ type CastingStatus struct {
 	Attempt  uint32                 `protobuf:"varint,3,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	Revision *Revision              `protobuf:"bytes,4,opt,name=revision,proto3" json:"revision,omitempty"`
 	// playhead is absent until the device reports a position, and on devices that never do.
-	Playhead      *Playhead `protobuf:"bytes,5,opt,name=playhead,proto3" json:"playhead,omitempty"`
+	Playhead *Playhead `protobuf:"bytes,5,opt,name=playhead,proto3" json:"playhead,omitempty"`
+	// paused is set by Pause, while castor buffers, or by the device's own remote where the device reports positions.
+	Paused        bool `protobuf:"varint,6,opt,name=paused,proto3" json:"paused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1085,12 +1087,21 @@ func (x *CastingStatus) GetPlayhead() *Playhead {
 	return nil
 }
 
+func (x *CastingStatus) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
 type Playhead struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// position counts from the media's start, wherever the cast began.
 	Position *durationpb.Duration `protobuf:"bytes,1,opt,name=position,proto3" json:"position,omitempty"`
 	Duration *durationpb.Duration `protobuf:"bytes,2,opt,name=duration,proto3" json:"duration,omitempty"`
-	// paused is set by Pause, by the device's own remote, or while castor buffers.
+	// paused is CastingStatus.paused, which a device that reports no position still has.
+	//
+	// Deprecated: Marked as deprecated in castor/v1/cast.proto.
 	Paused        bool `protobuf:"varint,3,opt,name=paused,proto3" json:"paused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1140,6 +1151,7 @@ func (x *Playhead) GetDuration() *durationpb.Duration {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in castor/v1/cast.proto.
 func (x *Playhead) GetPaused() bool {
 	if x != nil {
 		return x.Paused
@@ -1939,18 +1951,19 @@ const file_castor_v1_cast_proto_rawDesc = "" +
 	"\astreams\x18\x01 \x01(\rR\astreams\x12\x1f\n" +
 	"\bcastable\x18\x02 \x01(\rH\x00R\bcastable\x88\x01\x01:}\xbaHz\x1ax\n" +
 	"\x12measuring.castable\x12,castable cannot exceed the number of streams\x1a4!has(this.castable) || this.castable <= this.streamsB\v\n" +
-	"\t_castable\"\xb0\x02\n" +
+	"\t_castable\"\xc8\x02\n" +
 	"\rCastingStatus\x12\x18\n" +
 	"\astreams\x18\x01 \x01(\rR\astreams\x12\x1a\n" +
 	"\bcastable\x18\x02 \x01(\rR\bcastable\x12!\n" +
 	"\aattempt\x18\x03 \x01(\rB\a\xbaH\x04*\x02(\x01R\aattempt\x12/\n" +
 	"\brevision\x18\x04 \x01(\v2\x13.castor.v1.RevisionR\brevision\x12/\n" +
-	"\bplayhead\x18\x05 \x01(\v2\x13.castor.v1.PlayheadR\bplayhead:d\xbaHa\x1a_\n" +
-	"\x10casting.castable\x12,castable cannot exceed the number of streams\x1a\x1dthis.castable <= this.streams\"\xa7\x01\n" +
+	"\bplayhead\x18\x05 \x01(\v2\x13.castor.v1.PlayheadR\bplayhead\x12\x16\n" +
+	"\x06paused\x18\x06 \x01(\bR\x06paused:d\xbaHa\x1a_\n" +
+	"\x10casting.castable\x12,castable cannot exceed the number of streams\x1a\x1dthis.castable <= this.streams\"\xab\x01\n" +
 	"\bPlayhead\x12B\n" +
 	"\bposition\x18\x01 \x01(\v2\x19.google.protobuf.DurationB\v\xbaH\b\xc8\x01\x01\xaa\x01\x022\x00R\bposition\x12?\n" +
-	"\bduration\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\bduration\x12\x16\n" +
-	"\x06paused\x18\x03 \x01(\bR\x06paused\"\xb2\x01\n" +
+	"\bduration\x18\x02 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\bduration\x12\x1a\n" +
+	"\x06paused\x18\x03 \x01(\bB\x02\x18\x01R\x06paused\"\xb2\x01\n" +
 	"\x05Ended\x126\n" +
 	"\tcompleted\x18\x01 \x01(\v2\x16.google.protobuf.EmptyH\x00R\tcompleted\x122\n" +
 	"\astopped\x18\x02 \x01(\v2\x16.google.protobuf.EmptyH\x00R\astopped\x12,\n" +

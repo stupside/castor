@@ -102,7 +102,9 @@ func TestListedSourcesCopyOnlyPublicFields(t *testing.T) {
 
 	// Future request fields must stay private until explicitly published.
 	stream.Headers = map[string]string{"Cookie": "session=private"}
-	for _, message := range []proto.Message{direct, resolved, unresolved, stream, stream.Captions[0], candidates, candidates.Streams[0], pages} {
+	for _, message := range []proto.Message{
+		direct, resolved, unresolved, stream, stream.Captions[0], candidates, candidates.Streams[0], pages,
+	} {
 		message.ProtoReflect().SetUnknown([]byte{0x78, 1})
 	}
 	for i, source := range []*castorv1.Source{direct, resolved, unresolved} {

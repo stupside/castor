@@ -14,6 +14,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"golang.org/x/sync/semaphore"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/admission"
@@ -22,7 +24,6 @@ import (
 	"github.com/stupside/castor/internal/registry"
 	"github.com/stupside/castor/internal/telemetry"
 	"github.com/stupside/castor/services/apiserver/internal/device"
-	"golang.org/x/sync/semaphore"
 )
 
 // linger keeps an ended cast findable, so a watcher that arrives late still learns how it ended.
@@ -44,9 +45,18 @@ type Devices interface {
 	Connect(ctx context.Context, target device.Info) (device.Device, error)
 }
 
-// Media is the media server a cast plays through: the cast it runs on a lent device, the streams it ranks, and the control of a cast that plays.
+// Media is the media server: it runs and steers casts on lent devices, and ranks streams.
 type Media interface {
-	Run(ctx context.Context, id string, source *mediav1.Source, asked *mediav1.PlaybackSettings, lent device.Device, info *castorv1.MediaInfo, start time.Duration, status func(*castorv1.CastStatus)) (*castorv1.Ended, error)
+	Run(
+		ctx context.Context,
+		id string,
+		source *mediav1.Source,
+		asked *mediav1.PlaybackSettings,
+		lent device.Device,
+		info *castorv1.MediaInfo,
+		start time.Duration,
+		status func(*castorv1.CastStatus),
+	) (*castorv1.Ended, error)
 	Rank(ctx context.Context, source *mediav1.Source, asked *mediav1.PlaybackSettings) ([]*castorv1.RankedStream, error)
 	Pause(context.Context, *castorv1.PauseRequest) (*castorv1.PauseResponse, error)
 	Resume(context.Context, *castorv1.ResumeRequest) (*castorv1.ResumeResponse, error)
@@ -77,7 +87,18 @@ type Service struct {
 func New(defaults *mediav1.PlaybackSettings, devices Devices, media Media, scraping Resolver) *Service {
 	// Casts outlive the request that started them, and end only once the server shuts down.
 	running, shut := context.WithCancelCause(context.Background())
-	return &Service{watchers: semaphore.NewWeighted(256), resolutions: admission.New(running, resolutionCapacity), targets: admission.New(running, targetCapacity), ctx: running, shut: shut, media: media, scraping: scraping, defaults: proto.CloneOf(defaults), devices: devices, casts: registry.New[*cast](linger)}
+	return &Service{
+		watchers:    semaphore.NewWeighted(256),
+		resolutions: admission.New(running, resolutionCapacity),
+		targets:     admission.New(running, targetCapacity),
+		ctx:         running,
+		shut:        shut,
+		media:       media,
+		scraping:    scraping,
+		defaults:    proto.CloneOf(defaults),
+		devices:     devices,
+		casts:       registry.New[*cast](linger),
+	}
 }
 
 // admit lets work of a kind in through its gate, or names why it cannot.
@@ -85,7 +106,9 @@ func admit(ctx context.Context, gate *admission.Gate, kind string) (working cont
 	working, leave, err = gate.Enter(ctx)
 	switch {
 	case errors.Is(err, admission.ErrFull):
-		return nil, nil, connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("concurrent %s capacity exhausted", kind))
+		return nil, nil, connect.NewError(
+			connect.CodeResourceExhausted, fmt.Errorf("concurrent %s capacity exhausted", kind),
+		)
 	case err != nil:
 		return nil, nil, connect.NewError(connect.CodeUnavailable, errShutdown)
 	}
@@ -125,7 +148,10 @@ func (s *Service) Cast(ctx context.Context, req *castorv1.CastRequest) (*castorv
 		defer awake.Hold()()
 		ended := s.play(run, c, target, asked)
 		c.end(ended)
-		slog.InfoContext(run, "cast ended", "device", cmp.Or(c.device.GetName(), c.device.GetAddress()), "result", result(ended))
+		slog.InfoContext(
+			run, "cast ended",
+			"device", cmp.Or(c.device.GetName(), c.device.GetAddress()), "result", result(ended),
+		)
 	}()
 	return &castorv1.CastResponse{CastId: c.id}, nil
 }
@@ -194,14 +220,13 @@ func (s *Service) resolve(ctx context.Context, source *castorv1.Source) (*mediav
 	if ready := source.GetStreams(); ready != nil {
 		return &mediav1.Source{Source: &mediav1.Source_Streams{Streams: ready}}, nil
 	}
-	if s.scraping == nil {
-		return nil, connect.NewError(connect.CodeUnavailable, errors.New("page resolution requires scrapingserver"))
-	}
 	streams, err := s.scraping.ResolvePages(ctx, source.GetPages().GetUrls())
 	if err != nil {
 		return nil, err
 	}
-	return &mediav1.Source{Source: &mediav1.Source_Streams{Streams: &castorv1.Source_ResolvedStreams{Streams: streams}}}, nil
+	return &mediav1.Source{
+		Source: &mediav1.Source_Streams{Streams: &castorv1.Source_ResolvedStreams{Streams: streams}},
+	}, nil
 }
 
 func (s *Service) Stop(_ context.Context, req *castorv1.StopRequest) (*castorv1.StopResponse, error) {
@@ -226,7 +251,11 @@ func (s *Service) Seek(ctx context.Context, req *castorv1.SeekRequest) (*castorv
 }
 
 // forward has the media server, which knows a cast once it plays, run call on it.
-func (s *Service) forward[Req interface{ GetCastId() string }, Res any](ctx context.Context, req Req, call func(context.Context, Req) (*Res, error)) (*Res, error) {
+func (s *Service) forward[Req interface{ GetCastId() string }, Res any](
+	ctx context.Context,
+	req Req,
+	call func(context.Context, Req) (*Res, error),
+) (*Res, error) {
 	c, err := s.find(req.GetCastId())
 	if err != nil {
 		return nil, err
@@ -237,7 +266,9 @@ func (s *Service) forward[Req interface{ GetCastId() string }, Res any](ctx cont
 	res, err := call(ctx, req)
 	switch {
 	case connect.CodeOf(err) == connect.CodeNotFound:
-		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("cast %q is not playing on its device yet", c.id))
+		return nil, connect.NewError(
+			connect.CodeFailedPrecondition, fmt.Errorf("cast %q is not playing on its device yet", c.id),
+		)
 	case err != nil:
 		return nil, err
 	}
@@ -255,7 +286,12 @@ func (s *Service) ListCasts(context.Context, *castorv1.ListCastsRequest) (*casto
 	listed := make([]*castorv1.Cast, len(playing))
 	for i, c := range playing {
 		v, _ := c.now.Load()
-		listed[i] = &castorv1.Cast{Id: c.id, Device: proto.CloneOf(c.device), Source: shareable(c.source), Status: proto.CloneOf(v.status)}
+		listed[i] = &castorv1.Cast{
+			Id:     c.id,
+			Device: proto.CloneOf(c.device),
+			Source: shareable(c.source),
+			Status: proto.CloneOf(v.status),
+		}
 	}
 	return &castorv1.ListCastsResponse{Casts: listed}, nil
 }

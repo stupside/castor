@@ -50,7 +50,10 @@ func write(t *testing.T, yaml, local string) string {
 }
 
 func TestTheOverlayThenTheEnvironmentWinOverTheFileAndTheDefaults(t *testing.T) {
-	path := write(t, "cast:\n  max_height: 1080\nservers:\n  api:\n    network:\n      timeout: 2s\n", "cast:\n  max_height: 720\n")
+	path := write(
+		t, "cast:\n  max_height: 1080\nservers:\n  api:\n    network:\n      timeout: 2s\n",
+		"cast:\n  max_height: 720\n",
+	)
 	got, err := read([]string{path}, defaulted())
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +90,10 @@ func TestTheNamedFileThenTheWorkingDirectoryWinOverTheUserConfig(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(userDir, "castor"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(userDir, "castor", "config.yaml"), []byte("cast:\n  max_height: 1080\nservers:\n  api:\n    network:\n      timeout: 2s\n"), 0o600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(userDir, "castor", "config.yaml"),
+		[]byte("cast:\n  max_height: 1080\nservers:\n  api:\n    network:\n      timeout: 2s\n"), 0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(filepath.Dir(write(t, "cast:\n  max_height: 720\n", "")))
@@ -96,7 +102,10 @@ func TestTheNamedFileThenTheWorkingDirectoryWinOverTheUserConfig(t *testing.T) {
 	load := func(args ...string) sections {
 		t.Helper()
 		var got *sections
-		cmd := &cli.Command{Name: "castor", Flags: []cli.Flag{Flag()}, Action: func(_ context.Context, cmd *cli.Command) (err error) {
+		cmd := &cli.Command{Name: "castor", Flags: []cli.Flag{Flag()}, Action: func(
+			_ context.Context,
+			cmd *cli.Command,
+		) (err error) {
 			got, err = Load(cmd, defaulted())
 			return err
 		}}
@@ -112,7 +121,9 @@ func TestTheNamedFileThenTheWorkingDirectoryWinOverTheUserConfig(t *testing.T) {
 		t.Errorf("loaded %+v with --config, want the named file's height over both, and the user's timeout", got)
 	}
 	if got := load(); got.Cast.MaxHeight != 720 {
-		t.Errorf("height after a previous command used --config = %d, want the working directory's 720", got.Cast.MaxHeight)
+		t.Errorf(
+			"height after a previous command used --config = %d, want the working directory's 720", got.Cast.MaxHeight,
+		)
 	}
 }
 
@@ -131,8 +142,24 @@ func TestAValidationFailureNamesTheConfigurationKeyAndAnEmptyRequiredSectionFail
 		} `yaml:"servers"`
 	}
 	_, err := read([]string{write(t, "", "")}, cfg)
-	if err == nil || !strings.Contains(err.Error(), "'cast'") || !strings.Contains(err.Error(), "'servers.media.token'") {
-		t.Errorf("read = %v, want the empty cast section and servers.media.token named", err)
+	if want := "validating config: cast is required\nservers.media.token is required"; err == nil ||
+		err.Error() != want {
+		t.Errorf("read = %v, want %q", err, want)
+	}
+}
+
+type validated struct {
+	API struct {
+		URL string `yaml:"url" validate:"omitempty,http_url"`
+	} `yaml:"api"`
+	Sources []string `yaml:"sources" validate:"min=1"`
+}
+
+func TestAValidationFailureLeavesOutTheNameOfTheConfigurationType(t *testing.T) {
+	_, err := read([]string{write(t, "api:\n  url: nas\n", "")}, validated{})
+	if want := "validating config: api.url must be an http URL\nsources needs at least 1"; err == nil ||
+		err.Error() != want {
+		t.Errorf("read = %v, want %q", err, want)
 	}
 }
 
@@ -155,7 +182,8 @@ func TestUnknownKeysFailInACommandOwnedSection(t *testing.T) {
 		t.Errorf("config returned %v, want the unknown cast key", err)
 	}
 	t.Setenv("CASTOR_CAST__MAX_HEIGTH", "720")
-	if _, err := read([]string{filepath.Join(t.TempDir(), "config.yaml")}, ownedSections{}); err == nil || !strings.Contains(err.Error(), "max_heigth") {
+	if _, err := read([]string{filepath.Join(t.TempDir(), "config.yaml")}, ownedSections{}); err == nil ||
+		!strings.Contains(err.Error(), "max_heigth") {
 		t.Errorf("environment returned %v, want the unknown cast key", err)
 	}
 }
@@ -168,7 +196,11 @@ func TestOtherCommandsSectionsAreIgnoredByAnOwnedSectionCheck(t *testing.T) {
 }
 
 func TestKnownKeysInOtherCommandsSectionsRemainValid(t *testing.T) {
-	path := write(t, "servers:\n  api:\n    token: secret\n  scraping:\n    browser:\n      timeout: 30s\nsources:\n  - proxies: [https://example.com]\n    templates:\n      movie: /watch\n      episode: /episode\n", "")
+	path := write(
+		t,
+		"servers:\n  api:\n    token: secret\n  scraping:\n    browser:\n      timeout: 30s\nsources:\n  - proxies: [https://example.com]\n    templates:\n      movie: /watch\n      episode: /episode\n",
+		"",
+	)
 	if _, err := read([]string{path}, defaulted()); err != nil {
 		t.Fatalf("known keys used by other commands were rejected: %v", err)
 	}

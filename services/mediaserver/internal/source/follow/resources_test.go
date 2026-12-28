@@ -48,7 +48,9 @@ func TestACancelledResourceCallerDoesNotWaitForTheSharedRead(t *testing.T) {
 func TestResourceCacheBoundsBytes(t *testing.T) {
 	var cache resources[int]
 	for i := range 10 {
-		_, err := cache.get(t.Context(), t.Context(), i, func(context.Context) ([]byte, error) { return make([]byte, 8<<20), nil })
+		_, err := cache.get(t.Context(), t.Context(), i, func(context.Context) ([]byte, error) {
+			return make([]byte, 8<<20), nil
+		})
 		if err != nil {
 			t.Fatal(err)
 		}

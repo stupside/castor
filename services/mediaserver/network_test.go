@@ -12,7 +12,11 @@ func TestReachableByDevices(t *testing.T) {
 		want string
 	}{
 		{"lan IPv4", []string{"192.168.1.20", "2a01:cb0a:8001:c063::1"}, "192.168.1.20"},
-		{"CLAT IPv4 only translates, so the IPv6 address is the one", []string{"192.0.0.2", "fe80::1", "2a01:cb0a:8001:c063:2dd0::1"}, "2a01:cb0a:8001:c063:2dd0::1"},
+		{
+			"CLAT IPv4 only translates, so the IPv6 address is the one",
+			[]string{"192.0.0.2", "fe80::1", "2a01:cb0a:8001:c063:2dd0::1"},
+			"2a01:cb0a:8001:c063:2dd0::1",
+		},
 		{"link-local addresses never reach a device", []string{"169.254.3.4", "fe80::1"}, ""},
 		{"nothing held", nil, ""},
 	}

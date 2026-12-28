@@ -75,14 +75,19 @@ func (m *MachineTrace) enter(ctx context.Context, state string, at time.Time, ev
 	if id, ok := castid.From(ctx); ok {
 		attrs = append(attrs, attribute.String(keyCastID, id))
 	}
-	_, m.span = otel.Tracer(scope).Start(ctx, m.machine+"."+state, trace.WithTimestamp(at), trace.WithAttributes(attrs...))
+	_, m.span = otel.Tracer(scope).Start(
+		ctx, m.machine+"."+state, trace.WithTimestamp(at), trace.WithAttributes(attrs...),
+	)
 	m.state, m.since = state, at
 }
 
 func (m *MachineTrace) leave(ctx context.Context, at time.Time) {
 	m.span.End(trace.WithTimestamp(at))
 	m.span = nil
-	hist, err := otel.Meter(scope).Float64Histogram(metricStateDuration, metric.WithUnit("s"), metric.WithDescription("Time a state machine spent in a state"), durationBuckets)
+	hist, err := otel.Meter(scope).Float64Histogram(
+		metricStateDuration, metric.WithUnit("s"), metric.WithDescription("Time a state machine spent in a state"),
+		durationBuckets,
+	)
 	if err != nil {
 		otel.Handle(err)
 		return

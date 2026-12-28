@@ -165,7 +165,8 @@ func TestAStreamOfSoundAloneIsCutAtItsFramesAndCounted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ffprobe: %v", err)
 	}
-	if pts, err := strconv.ParseFloat(strings.Split(strings.TrimSpace(string(out)), ",")[0], 64); err != nil || math.Abs(pts-cut.PTS.Seconds()) > 0.001 {
+	if pts, err := strconv.ParseFloat(strings.Split(strings.TrimSpace(string(out)), ",")[0], 64); err != nil ||
+		math.Abs(pts-cut.PTS.Seconds()) > 0.001 {
 		t.Errorf("the first sound at the cut is at %q, the index said %s", out, cut.PTS.Round(time.Millisecond))
 	}
 }

@@ -55,7 +55,8 @@ func TestResolveNarrowsAMasterToTheRungUnderTheCap(t *testing.T) {
 	if len(origin.Renditions) != 3 {
 		t.Errorf("renditions = %v, want the whole three-rung ladder", origin.Renditions)
 	}
-	if origin.Framing != media.FramingOutOfBand || origin.Duration != 18*time.Second || origin.Live || origin.Protection != "" {
+	if origin.Framing != media.FramingOutOfBand || origin.Duration != 18*time.Second || origin.Live ||
+		origin.Protection != "" {
 		t.Errorf("origin = %+v, want the chosen rendition's facts: out-of-band, 18s, VOD, clear", origin)
 	}
 	if got := playlists.Asked(); !slices.Equal(got, []string{"/master_ladder.m3u8", "/ladder_1080.m3u8"}) {
@@ -69,7 +70,9 @@ func TestRecoveryKeepsTheHLSRungSettledEarlier(t *testing.T) {
 		"/low.m3u8":    mediaPlaylist, "/high.m3u8": mediaPlaylist,
 	}}
 	chosen := source.Rendition{URL: sourcetest.URL(t, "https://origin.example/low.m3u8")}
-	resolved, err := newTestResolver(client).Resolve(t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), chosen, 0)
+	resolved, err := newTestResolver(client).Resolve(
+		t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), chosen, 0,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +118,9 @@ func TestTheRungAskedForIsTheOneReadUnderANewSignature(t *testing.T) {
 			}
 			return hd + sdBackup + sd
 		}, "https://cdn.example/sd.m3u8?token=2"},
-		{"a height measured only for the first choice", func(int) string { return unsized }, "https://cdn.example/sd.m3u8?token=2"},
+		{"a height measured only for the first choice", func(int) string {
+			return unsized
+		}, "https://cdn.example/sd.m3u8?token=2"},
 		{"a rung that is gone", func(read int) string {
 			if read == 1 {
 				return unsized
@@ -125,7 +130,14 @@ func TestTheRungAskedForIsTheOneReadUnderANewSignature(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			measured := 0
-			resolver := source.NewResolver(&signing{Documents: &sourcetest.Documents{}, rungs: tt.rungs}, 1080, nil, source.Formats{Format{ProbeRendition: func(context.Context, *url.URL, http.Header) (media.ProbeInfo, error) {
+			resolver := source.NewResolver(&signing{
+				Documents: &sourcetest.Documents{},
+				rungs:     tt.rungs,
+			}, 1080, nil, source.Formats{Format{ProbeRendition: func(
+				context.Context,
+				*url.URL,
+				http.Header,
+			) (media.ProbeInfo, error) {
 				measured++
 				return media.ProbeInfo{VideoHeight: 720}, nil
 			}}})
@@ -157,7 +169,9 @@ func TestTheRungAskedForIsTheOneReadUnderANewSignature(t *testing.T) {
 
 func TestARungAskedOfAMasterThatCannotBeReadIsRefused(t *testing.T) {
 	chosen := source.Rendition{URL: sourcetest.URL(t, "https://origin.example/low.m3u8"), Bitrate: 1_000_000}
-	resolved, err := newTestResolver(&sourcetest.Document{Status: http.StatusForbidden}).Resolve(t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), chosen, 0)
+	resolved, err := newTestResolver(&sourcetest.Document{Status: http.StatusForbidden}).Resolve(
+		t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), chosen, 0,
+	)
 	if err == nil {
 		t.Errorf("read %s in place of the rung asked for", sourcetest.PrimaryInput(t, resolved.Program).URL)
 	}
@@ -169,7 +183,12 @@ func TestCompanionAudioProtectionRefusesTheProgram(t *testing.T) {
 		"/v/1080.m3u8":    mediaPlaylist,
 		"/audio/eng.m3u8": "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://key\",KEYFORMAT=\"com.apple.streamingkeydelivery\"\n#EXTINF:4,\na.m4s\n#EXT-X-ENDLIST\n",
 	}}
-	_, err := newTestResolver(client).Resolve(t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), source.Rendition{}, 0)
+	_, err := newTestResolver(client).Resolve(
+		t.Context(),
+		hlsAt(t, "https://origin.example/master.m3u8"),
+		source.Rendition{},
+		0,
+	)
 	if err == nil {
 		t.Fatal("a program with DRM-protected companion audio was accepted")
 	}
@@ -262,14 +281,19 @@ func TestThePreferredLanguageIsKeptWhenItIsMuxedIntoTheVariant(t *testing.T) {
 #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=854x480,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="a"
 low.m3u8
 `
-	client := &sourcetest.Documents{ByPath: map[string]string{"/master.m3u8": master, "/low.m3u8": mediaPlaylist, "/audio/fr.m3u8": mediaPlaylist}}
+	client := &sourcetest.Documents{
+		ByPath: map[string]string{"/master.m3u8": master, "/low.m3u8": mediaPlaylist, "/audio/fr.m3u8": mediaPlaylist},
+	}
 	resolver := source.NewResolver(client, 1080, []string{"en", "fr"}, source.Formats{Format{}})
 	got, err := resolver.Resolve(t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), source.Rendition{}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Rendition.AudioLanguage != "en" || got.Rendition.AudioURL != nil {
-		t.Fatalf("selected %q from %v, want the English muxed into the variant", got.Rendition.AudioLanguage, got.Rendition.AudioURL)
+		t.Fatalf(
+			"selected %q from %v, want the English muxed into the variant", got.Rendition.AudioLanguage,
+			got.Rendition.AudioURL,
+		)
 	}
 }
 
@@ -302,12 +326,24 @@ https://media.origin.example/low.m3u8
 `
 	const elsewhere = "#EXTM3U\n#EXTINF:6,\nhttps://segments.test/0.ts\n#EXT-X-ENDLIST\n"
 	client := &guarded{
-		Documents: &sourcetest.Documents{ByPath: map[string]string{"/master.m3u8": master, "/low.m3u8": elsewhere, "/en.m3u8": elsewhere, "/0.ts": "media"}},
-		cookied:   map[string]bool{}, unsure: map[string]bool{},
+		Documents: &sourcetest.Documents{
+			ByPath: map[string]string{
+				"/master.m3u8": master,
+				"/low.m3u8":    elsewhere,
+				"/en.m3u8":     elsewhere,
+				"/0.ts":        "media",
+			},
+		},
+		cookied: map[string]bool{}, unsure: map[string]bool{},
 	}
 	stream := hlsAt(t, "https://www.origin.example/master.m3u8")
 	stream.Headers = http.Header{"Cookie": {"session=1"}, "Referer": {"https://player.example/"}}
-	resolved, err := source.NewResolver(client, 1080, nil, source.Formats{Format{}}).Resolve(t.Context(), stream, source.Rendition{}, 0)
+	resolved, err := source.NewResolver(
+		client,
+		1080,
+		nil,
+		source.Formats{Format{}},
+	).Resolve(t.Context(), stream, source.Rendition{}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +357,12 @@ https://media.origin.example/low.m3u8
 			t.Fatal(err)
 		}
 	}
-	want := map[string]bool{"www.origin.example": true, "media.origin.example": true, "sound.test": false, "segments.test": false}
+	want := map[string]bool{
+		"www.origin.example":   true,
+		"media.origin.example": true,
+		"sound.test":           false,
+		"segments.test":        false,
+	}
 	if !maps.Equal(client.cookied, want) {
 		t.Errorf("cookies sent = %v, want them on the link's own site alone", client.cookied)
 	}
@@ -339,7 +380,12 @@ https://media.origin.example/low.m3u8
 func TestAudioOnlyMasterIsNotAVideoRendition(t *testing.T) {
 	const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS=\"mp4a.40.2\"\naudio.m3u8\n"
 	client := &sourcetest.Documents{ByPath: map[string]string{"/master.m3u8": master}}
-	_, err := newTestResolver(client).Resolve(t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), source.Rendition{}, 0)
+	_, err := newTestResolver(client).Resolve(
+		t.Context(),
+		hlsAt(t, "https://origin.example/master.m3u8"),
+		source.Rendition{},
+		0,
+	)
 	if err == nil {
 		t.Fatal("audio-only master was accepted as a video rendition")
 	}
@@ -352,7 +398,9 @@ func TestFreshManifestDoesNotInheritOldCompanionTracks(t *testing.T) {
 		URL:           sourcetest.URL(t, "https://origin.example/video.m3u8"),
 		AudioURL:      sourcetest.URL(t, "https://origin.example/old-audio.m3u8"),
 		AudioLanguage: "fr",
-		Captions:      []source.Caption{{URL: sourcetest.URL(t, "https://origin.example/old-captions.vtt"), Language: "fr"}},
+		Captions: []source.Caption{
+			{URL: sourcetest.URL(t, "https://origin.example/old-captions.vtt"), Language: "fr"},
+		},
 	}
 	got, err := newTestResolver(client).Resolve(t.Context(), hlsAt(t, "https://origin.example/master.m3u8"), prior, 0)
 	if err != nil {
@@ -372,15 +420,31 @@ func TestResolveDescribesTheChosenRungFromWhatTheMasterDeclared(t *testing.T) {
 		codecs string
 		want   *media.Declaration
 	}{
-		{"avc1.640028,mp4a.40.2", &media.Declaration{VideoCodec: media.CodecH264, VideoProfile: "High", VideoHeight: 1080, VideoBitDepth: 8, VideoLevel: 40, AudioCodec: media.CodecAAC}},
+		{
+			"avc1.640028,mp4a.40.2",
+			&media.Declaration{
+				VideoCodec:    media.CodecH264,
+				VideoProfile:  "High",
+				VideoHeight:   1080,
+				VideoBitDepth: 8,
+				VideoLevel:    40,
+				AudioCodec:    media.CodecAAC,
+			},
+		},
 		// Main 10 does not fix the bit depth, so it declares too little to act on.
 		{"hvc1.2.4.L120.90,mp4a.40.2", nil},
 		{"mp4a.40.2", nil},
 	} {
 		t.Run(tt.codecs, func(t *testing.T) {
 			stream := hlsAt(t, "https://origin.example/master.m3u8")
-			stream.Probe = &media.ProbeInfo{VideoCodec: media.CodecHEVC, VideoProfile: "Main 10", VideoHeight: 2160, VideoBitDepth: 10}
-			master := "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,CODECS=\"" + tt.codecs + "\"\nvideo.m3u8\n"
+			stream.Probe = &media.ProbeInfo{
+				VideoCodec:    media.CodecHEVC,
+				VideoProfile:  "Main 10",
+				VideoHeight:   2160,
+				VideoBitDepth: 10,
+			}
+			master := "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,CODECS=\"" + tt.codecs +
+				"\"\nvideo.m3u8\n"
 			resolved := resolve(t, &sourcetest.Documents{ByPath: map[string]string{
 				"/master.m3u8": master,
 				"/video.m3u8":  mediaPlaylist,
@@ -408,11 +472,17 @@ func TestAPlaylistUnderDRMIsRefusedAndAClearKeyIsNot(t *testing.T) {
 		key     string
 		refused bool
 	}{
-		{`#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"`, true},
+		{
+			`#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"`,
+			true,
+		},
 		{`#EXT-X-KEY:METHOD=AES-128,URI="key.bin"`, false},
 	} {
 		body := "#EXTM3U\n#EXT-X-TARGETDURATION:4\n" + tt.key + "\n#EXTINF:4.0,\nseg0.ts\n#EXT-X-ENDLIST\n"
-		_, err := newTestResolver(&sourcetest.Document{Body: body, Status: http.StatusOK}).Resolve(t.Context(), hlsAt(t, "http://a.example/media.m3u8"), source.Rendition{}, 0)
+		_, err := newTestResolver(&sourcetest.Document{
+			Body:   body,
+			Status: http.StatusOK,
+		}).Resolve(t.Context(), hlsAt(t, "http://a.example/media.m3u8"), source.Rendition{}, 0)
 		if refused := err != nil; refused != tt.refused {
 			t.Errorf("%s: Resolve = %v, want refused %v", tt.key, err, tt.refused)
 		}
@@ -426,7 +496,11 @@ func TestHeightsAreMeasuredOnlyForAChoiceToMake(t *testing.T) {
 		"/low.m3u8":    mediaPlaylist, "/high.m3u8": mediaPlaylist, "/media.m3u8": mediaPlaylist,
 	}}
 	var measured []string
-	resolver := source.NewResolver(client, 1080, nil, source.Formats{Format{ProbeRendition: func(_ context.Context, u *url.URL, _ http.Header) (media.ProbeInfo, error) {
+	resolver := source.NewResolver(client, 1080, nil, source.Formats{Format{ProbeRendition: func(
+		_ context.Context,
+		u *url.URL,
+		_ http.Header,
+	) (media.ProbeInfo, error) {
 		measured = append(measured, u.Path)
 		return media.ProbeInfo{VideoHeight: 720}, nil
 	}}})
@@ -436,7 +510,12 @@ func TestHeightsAreMeasuredOnlyForAChoiceToMake(t *testing.T) {
 		want      int
 	}{
 		{"a master to choose in", "https://origin.example/master.m3u8", source.Rendition{}, 2},
-		{"a master with a rung settled earlier", "https://origin.example/master.m3u8", source.Rendition{URL: sourcetest.URL(t, "https://origin.example/low.m3u8")}, 0},
+		{
+			"a master with a rung settled earlier",
+			"https://origin.example/master.m3u8",
+			source.Rendition{URL: sourcetest.URL(t, "https://origin.example/low.m3u8")},
+			0,
+		},
 		{"a lone media playlist", "https://origin.example/media.m3u8", source.Rendition{}, 0},
 	} {
 		measured = nil

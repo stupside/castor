@@ -87,7 +87,6 @@ func (s *Segments) Close() error { return s.store.Close() }
 // Audience is what the device fetched of the fragments.
 func (s *Segments) Audience() health.Audience { return s }
 
-// Transfer tracks media fragments across the whole HLS session.
 func (s *Segments) Transfer() health.Transfer {
 	s.mu.Lock()
 	defer s.mu.Unlock()

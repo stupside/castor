@@ -31,7 +31,9 @@ func TestAMasterNamesItsRenditionsAndCompanion(t *testing.T) {
 		got = append(got, rung.URL.String(), rung.AudioURL.String())
 	}
 	slices.Sort(got)
-	if want := []string{"https://cdn.example/hls/audio/eng.m3u8", "https://cdn.example/hls/v/1080.m3u8"}; !slices.Equal(got, want) {
+	if want := []string{
+		"https://cdn.example/hls/audio/eng.m3u8", "https://cdn.example/hls/v/1080.m3u8",
+	}; !slices.Equal(got, want) {
 		t.Errorf("names = %q, want %q", got, want)
 	}
 }
@@ -43,7 +45,11 @@ func TestOnlyAPlaylistThatEndedStatesARuntime(t *testing.T) {
 		body string
 		want time.Duration
 	}{
-		{"an ended playlist runs its segments' sum", "#EXTM3U\n#EXTINF:6.000,\na.ts\n#EXTINF:4.500,\nb.ts\n#EXT-X-ENDLIST\n", 10500 * time.Millisecond},
+		{
+			"an ended playlist runs its segments' sum",
+			"#EXTM3U\n#EXTINF:6.000,\na.ts\n#EXTINF:4.500,\nb.ts\n#EXT-X-ENDLIST\n",
+			10500 * time.Millisecond,
+		},
 		{"a playlist still growing says nothing", "#EXTM3U\n#EXTINF:6.000,\na.ts\n", 0},
 		{"a master says nothing", multivariantPlaylist, 0},
 	} {
@@ -69,7 +75,11 @@ func input(t *testing.T, live bool) media.Input {
 }
 
 func TestAPlaylistThatEndedIsFollowedToo(t *testing.T) {
-	follow := (Format{}).Timeline(&sourcetest.Document{Body: mediaPlaylist, Status: http.StatusOK}, input(t, false), media.TrackVideo)
+	follow := (Format{}).Timeline(
+		&sourcetest.Document{Body: mediaPlaylist, Status: http.StatusOK},
+		input(t, false),
+		media.TrackVideo,
+	)
 	w, err := follow.Source.Window(t.Context())
 	if err != nil || !w.Closed || len(w.Segments) == 0 {
 		t.Errorf("an ended playlist read as %+v (%v), want its closed list of segments", w, err)

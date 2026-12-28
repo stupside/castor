@@ -9,8 +9,9 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage/diskbudget"
 	"golang.org/x/sync/semaphore"
+
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage/diskbudget"
 )
 
 func TestDirectoryBudgetCountsPlaylistInitSegmentsAndTemporaryFiles(t *testing.T) {

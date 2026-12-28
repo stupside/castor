@@ -116,7 +116,10 @@ func kind(s *mpd.AdaptationSetType, r *mpd.RepresentationType) media.TrackKind {
 	for _, declared := range []string{string(s.ContentType), r.MimeType, s.MimeType} {
 		if k, _, _ := strings.Cut(strings.ToLower(declared), "/"); k != "" {
 			// Subtitles packaged as fMP4 declare application/mp4, and only their codecs say what they carry.
-			if k == "application" && slices.ContainsFunc([]string{"stpp", "wvtt"}, func(c string) bool { return strings.Contains(codecs(s, r), c) }) {
+			if k == "application" &&
+				slices.ContainsFunc([]string{"stpp", "wvtt"}, func(c string) bool {
+					return strings.Contains(codecs(s, r), c)
+				}) {
 				return kindText
 			}
 			return media.TrackKind(k)
@@ -139,7 +142,9 @@ func codecs(s *mpd.AdaptationSetType, r *mpd.RepresentationType) string {
 
 // trickMode is a set of keyframes only, for scrubbing, never something to cast (DASH-IF writes it as .../guidelines/trickmode).
 func trickMode(s *mpd.AdaptationSetType) bool {
-	return slices.ContainsFunc(s.EssentialProperties, func(e *mpd.DescriptorType) bool { return strings.HasSuffix(string(e.SchemeIdUri), "trickmode") })
+	return slices.ContainsFunc(s.EssentialProperties, func(e *mpd.DescriptorType) bool {
+		return strings.HasSuffix(string(e.SchemeIdUri), "trickmode")
+	})
 }
 
 func channels(s *mpd.AdaptationSetType, r *mpd.RepresentationType) int {

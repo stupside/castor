@@ -33,7 +33,6 @@ type player struct {
 	// draining is a device that took the whole stream and plays out what it holds, nil otherwise.
 	draining *watch
 
-	// followed is the device's seeks, as far as the watches were started anew for them.
 	followed followedSeeks
 
 	observer *health.Observer

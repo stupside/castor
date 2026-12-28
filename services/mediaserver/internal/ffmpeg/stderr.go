@@ -50,7 +50,7 @@ func drainStderr(ctx context.Context, r io.Reader, tail *ringTail, markers *mark
 	buffered := bufio.NewReaderSize(r, stderrLineBuffer)
 	for {
 		chunk, err := buffered.ReadSlice('\n')
-		if line := strings.TrimRight(string(chunk), "\r\n"); line != "" {
+		if line := strings.TrimRight(strings.ToValidUTF8(string(chunk), "\uFFFD"), "\r\n"); line != "" {
 			tail.Observe(line)
 			markers.Observe(line)
 			if isComplaint(line) {

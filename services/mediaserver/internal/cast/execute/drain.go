@@ -23,7 +23,10 @@ func drain(ctx context.Context, device playback.Device, output producer) error {
 		slog.WarnContext(ctx, "the device castor held would not resume", "error", err)
 	}
 	last := askDrainPosition(ctx, device, output)
-	slog.InfoContext(ctx, "the device took the whole stream and plays out what it holds", "left", last.left.Round(time.Second), "known", last.known)
+	slog.InfoContext(
+		ctx, "the device took the whole stream and plays out what it holds",
+		"left", last.left.Round(time.Second), "known", last.known,
+	)
 	for {
 		select {
 		case <-time.After(last.wait()):

@@ -19,7 +19,9 @@ func (a addressed) template() *mpd.SegmentTemplateType {
 	return inherit(func(out, t *mpd.SegmentTemplateType) {
 		out.Media = cmp.Or(out.Media, t.Media)
 		out.Initialization = cmp.Or(out.Initialization, t.Initialization)
-		out.SegmentBaseType.Initialization = cmp.Or(out.SegmentBaseType.Initialization, t.SegmentBaseType.Initialization)
+		out.SegmentBaseType.Initialization = cmp.Or(
+			out.SegmentBaseType.Initialization, t.SegmentBaseType.Initialization,
+		)
 		out.StartNumber = cmp.Or(out.StartNumber, t.StartNumber)
 		out.Timescale = cmp.Or(out.Timescale, t.Timescale)
 		out.Duration = cmp.Or(out.Duration, t.Duration)
@@ -37,7 +39,7 @@ func early(t *mpd.SegmentTemplateType, length time.Duration) time.Duration {
 	return length
 }
 
-// templating is what the two ways a SegmentTemplate names its segments share: its clock, where its numbers begin, and how one segment is addressed.
+// templating is what both kinds of SegmentTemplate share: clock, first number, and how one segment is addressed.
 type templating struct {
 	addressed
 	t         *mpd.SegmentTemplateType
@@ -84,7 +86,16 @@ func (a addressed) templated(t *mpd.SegmentTemplateType, e edge) ([]timeline.Seg
 			return nil, err
 		}
 	}
-	x := templating{addressed: a, t: t, e: e, timescale: timescale, first: first, offset: offset, periodEnd: math.MaxInt64, init: init}
+	x := templating{
+		addressed: a,
+		t:         t,
+		e:         e,
+		timescale: timescale,
+		first:     first,
+		offset:    offset,
+		periodEnd: math.MaxInt64,
+		init:      init,
+	}
 	if e.live {
 		for _, elapsed := range []time.Duration{a.elapsed(e), e.depth} {
 			if math.Abs(elapsed.Seconds()*float64(timescale)) > float64(math.MaxInt64/4) {
@@ -113,7 +124,12 @@ func (x templating) add(out []timeline.Segment, number, at, d int64, place timel
 	if err != nil {
 		return nil, err
 	}
-	return append(out, timeline.Segment{URI: u.String(), Duration: ticks(d, x.timescale), Map: x.init, Place: place}), nil
+	return append(out, timeline.Segment{
+		URI:      u.String(),
+		Duration: ticks(d, x.timescale),
+		Map:      x.init,
+		Place:    place,
+	}), nil
 }
 
 func (x templating) tick(d time.Duration) int64 { return int64(d.Seconds() * float64(x.timescale)) }

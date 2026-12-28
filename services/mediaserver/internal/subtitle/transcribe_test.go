@@ -219,7 +219,10 @@ func TestAWordTheHypothesesNeverAgreeOnDoesNotHoldBackTheWordsAfterIt(t *testing
 		}
 	}
 	if !slices.Equal(got, want) {
-		t.Fatalf("committed %d of the %d steady words, want every one in order; first missing: %v", len(got), len(want), firstMissing(want, got))
+		t.Fatalf(
+			"committed %d of the %d steady words, want every one in order; first missing: %v", len(got), len(want),
+			firstMissing(want, got),
+		)
 	}
 }
 

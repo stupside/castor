@@ -8,9 +8,10 @@ import (
 	"log/slog"
 	"sync"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/stupside/castor/internal/telemetry"
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
-	"golang.org/x/sync/semaphore"
 )
 
 // Config holds settings for the isolated whisper.cpp transcriber.

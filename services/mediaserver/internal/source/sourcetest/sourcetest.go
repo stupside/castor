@@ -128,7 +128,9 @@ func PrimaryInput(t *testing.T, program media.Program) media.Input {
 	t.Helper()
 	input, ok := program.PrimaryInput()
 	if !ok {
-		t.Fatalf("program has no primary input: its clock names %q, and it carries %+v", program.ClockInput, program.Inputs)
+		t.Fatalf(
+			"program has no primary input: its clock names %q, and it carries %+v", program.ClockInput, program.Inputs,
+		)
 	}
 	return input
 }

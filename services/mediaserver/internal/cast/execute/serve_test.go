@@ -324,7 +324,9 @@ func TestTeardownStopsAnEncoderParkedOnAnInputThatWentQuiet(t *testing.T) {
 	}, {
 		name: "reading an origin that went quiet",
 		setup: func(t *testing.T, s *preparation, _ string) (feed, encoding.EncodeOptions) {
-			return feed{}, copying(encoding.FromSource(programSourceWithin(t, quietOrigin(t, head), media.MPEGTS, time.Hour)))
+			return feed{}, copying(encoding.FromSource(programSourceWithin(
+				t, quietOrigin(t, head), media.MPEGTS, time.Hour,
+			)))
 		},
 	}} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -338,7 +340,10 @@ func TestTeardownStopsAnEncoderParkedOnAnInputThatWentQuiet(t *testing.T) {
 			if err := awaitArtifact(t.Context(), d); err != nil {
 				t.Fatal(err)
 			}
-			if err := hand(t.Context(), probingDevice{}, playback.Request{URL: d.URL(), Stream: playback.Served{ContentType: opts.Format.ContentType}}); err != nil {
+			if err := hand(t.Context(), probingDevice{}, playback.Request{
+				URL:    d.URL(),
+				Stream: playback.Served{ContentType: opts.Format.ContentType},
+			}); err != nil {
 				t.Fatal(err)
 			}
 

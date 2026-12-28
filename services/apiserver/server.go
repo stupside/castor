@@ -51,7 +51,7 @@ func New(b Backend, cfg CastConfig) (*Server, error) {
 	return &Server{Handler: mux, devices: devices, casts: casts}, nil
 }
 
-// Shutdown ends every device watch, takes no new cast, ends those running, failed as the server shuts down, and waits until they let go of their devices, or ctx ends.
+// Shutdown ends watches and casts, takes no new one, and waits until they let go of their devices or ctx ends.
 func (s *Server) Shutdown(ctx context.Context) {
 	s.devices.Shutdown()
 	s.casts.Drain(ctx)

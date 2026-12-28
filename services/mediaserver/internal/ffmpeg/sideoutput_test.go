@@ -17,11 +17,16 @@ func TestSideOutputProcessOwnership(t *testing.T) {
 	if err != nil {
 		t.Skip("ffmpeg not on PATH")
 	}
-	for _, mode := range []string{"transfer", "start failure", "input failure", "cancel before start", "cancel while running"} {
+	for _, mode := range []string{
+		"transfer", "start failure", "input failure", "cancel before start", "cancel while running",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			args := []string{"-hide_banner", "-f", "lavfi", "-i", "sine=sample_rate=8000", "-t", "0.1", "-progress", ProgressPipe, "-f", "s16le", PCMPipe}
+			args := []string{
+				"-hide_banner", "-f", "lavfi", "-i", "sine=sample_rate=8000", "-t", "0.1", "-progress", ProgressPipe,
+				"-f", "s16le", PCMPipe,
+			}
 			path := binary
 			switch mode {
 			case "start failure":
@@ -31,12 +36,17 @@ func TestSideOutputProcessOwnership(t *testing.T) {
 			case "cancel before start":
 				cancel()
 			case "cancel while running":
-				args = []string{"-re", "-f", "lavfi", "-i", "sine=sample_rate=8000", "-progress", ProgressPipe, "-f", "s16le", PCMPipe}
+				args = []string{
+					"-re", "-f", "lavfi", "-i", "sine=sample_rate=8000", "-progress", ProgressPipe, "-f", "s16le",
+					PCMPipe,
+				}
 			}
 			var pcm bytes.Buffer
 			ready := make(chan struct{})
 			signal := sync.OnceFunc(func() { close(ready) })
-			proc, err := Start(ctx, path, NewCommand(args), Options{PCM: &pcm, Progress: func(media.Progress) { signal() }})
+			proc, err := Start(ctx, path, NewCommand(args), Options{PCM: &pcm, Progress: func(media.Progress) {
+				signal()
+			}})
 			if mode == "start failure" || mode == "cancel before start" {
 				if err == nil {
 					proc.Kill()

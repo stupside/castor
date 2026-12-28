@@ -30,7 +30,8 @@ const startFragments = 3
 
 // startable is a playlist a device can start on: it lists startFragments or has ended.
 func startable(playlist []byte) bool {
-	return bytes.Count(playlist, []byte("#EXTINF:")) >= startFragments || bytes.Contains(playlist, []byte("#EXT-X-ENDLIST"))
+	return bytes.Count(playlist, []byte("#EXTINF:")) >= startFragments ||
+		bytes.Contains(playlist, []byte("#EXT-X-ENDLIST"))
 }
 
 func (s *segmentStore) landed() (int64, error) {

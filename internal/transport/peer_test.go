@@ -24,12 +24,51 @@ func TestAPeerIsNamedForWhatItDid(t *testing.T) {
 		say  string
 		not  string
 	}{
-		{"credentials it refused", connect.NewWireError(connect.CodeUnauthenticated, errors.New("bad token")), connect.CodeInternal, "check servers.media.token", ""},
-		{"a caller it does not allow", connect.NewWireError(connect.CodePermissionDenied, errors.New("no")), connect.CodeInternal, "check servers.media.token", ""},
-		{"a request it rejected", connect.NewWireError(connect.CodeInvalidArgument, errors.New("source: required")), connect.CodeInternal, "rejected this server's request", "check servers"},
-		{"a stream cut short", connect.NewError(connect.CodeInvalidArgument, errors.Join(errors.New("protocol error: incomplete envelope"), io.ErrUnexpectedEOF)), connect.CodeUnavailable, "the media server went away", "check servers"},
-		{"a peer reporting its own EOF", connect.NewWireError(connect.CodeInternal, io.ErrUnexpectedEOF), connect.CodeInternal, "unexpected EOF", "went away"},
-		{"a cast it never heard of", connect.NewWireError(connect.CodeNotFound, errors.New("no cast")), connect.CodeNotFound, "no cast", ""},
+		{
+			"credentials it refused",
+			connect.NewWireError(connect.CodeUnauthenticated, errors.New("bad token")),
+			connect.CodeInternal,
+			"check servers.media.token",
+			"",
+		},
+		{
+			"a caller it does not allow",
+			connect.NewWireError(connect.CodePermissionDenied, errors.New("no")),
+			connect.CodeInternal,
+			"check servers.media.token",
+			"",
+		},
+		{
+			"a request it rejected",
+			connect.NewWireError(connect.CodeInvalidArgument, errors.New("source: required")),
+			connect.CodeInternal,
+			"rejected this server's request",
+			"check servers",
+		},
+		{
+			"a stream cut short",
+			connect.NewError(
+				connect.CodeInvalidArgument,
+				errors.Join(errors.New("protocol error: incomplete envelope"), io.ErrUnexpectedEOF),
+			),
+			connect.CodeUnavailable,
+			"the media server went away",
+			"check servers",
+		},
+		{
+			"a peer reporting its own EOF",
+			connect.NewWireError(connect.CodeInternal, io.ErrUnexpectedEOF),
+			connect.CodeInternal,
+			"unexpected EOF",
+			"went away",
+		},
+		{
+			"a cast it never heard of",
+			connect.NewWireError(connect.CodeNotFound, errors.New("no cast")),
+			connect.CodeNotFound,
+			"no cast",
+			"",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := media.Reported(tt.err)
@@ -67,7 +106,9 @@ func TestACallToAPeerIsReportedWhereverItFails(t *testing.T) {
 	call := func(t *testing.T, h http.Handler, stream bool) error {
 		server := httptest.NewServer(h)
 		defer server.Close()
-		client := connect.NewClient[emptypb.Empty, emptypb.Empty](server.Client(), server.URL+"/castor.media.v1.Media/Run", connect.WithProtoJSON(), Peering(media))
+		client := connect.NewClient[emptypb.Empty, emptypb.Empty](
+			server.Client(), server.URL+"/castor.media.v1.Media/Run", connect.WithProtoJSON(), Peering(media),
+		)
 		if !stream {
 			_, err := client.CallUnary(context.Background(), connect.NewRequest(&emptypb.Empty{}))
 			return err
@@ -87,10 +128,28 @@ func TestACallToAPeerIsReportedWhereverItFails(t *testing.T) {
 		code   connect.Code
 		say    string
 	}{
-		{"a unary call it refused", refusing("unauthenticated", "bad token", http.StatusUnauthorized), false, connect.CodeInternal, "check servers.media.token"},
-		{"a unary call it rejected", refusing("invalid_argument", "source: required", http.StatusBadRequest), false, connect.CodeInternal, "rejected this server's request"},
+		{
+			"a unary call it refused",
+			refusing("unauthenticated", "bad token", http.StatusUnauthorized),
+			false,
+			connect.CodeInternal,
+			"check servers.media.token",
+		},
+		{
+			"a unary call it rejected",
+			refusing("invalid_argument", "source: required", http.StatusBadRequest),
+			false,
+			connect.CodeInternal,
+			"rejected this server's request",
+		},
 		{"a stream it cut short", cut([]byte{0, 0, 0, 0}), true, connect.CodeUnavailable, "the media server went away"},
-		{"a truncated payload", cut([]byte{0, 0, 0, 0, 2, '{'}), true, connect.CodeUnavailable, "the media server went away"},
+		{
+			"a truncated payload",
+			cut([]byte{0, 0, 0, 0, 2, '{'}),
+			true,
+			connect.CodeUnavailable,
+			"the media server went away",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			err := call(t, tt.h, tt.stream)

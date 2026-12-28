@@ -16,7 +16,7 @@ const (
 // UnreachableWindow is how long a device may go unanswered before it is gone, whatever each poll costs.
 const UnreachableWindow = 150 * time.Second
 
-// AwaitPolledEnd asks the device question on every interval, each within PollTimeout, until poll says it is over, it goes unanswered for the window, or ctx ends.
+// AwaitPolledEnd polls the device every interval until poll says it is over, it stays silent for the window, or ctx ends.
 func AwaitPolledEnd(ctx context.Context, name, question string, poll func(context.Context) (bool, error)) error {
 	ticker := time.NewTicker(PollInterval)
 	defer ticker.Stop()

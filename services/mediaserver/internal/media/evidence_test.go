@@ -10,8 +10,17 @@ import (
 func observedProgram(t *testing.T) Program {
 	t.Helper()
 	p, err := NewProgram(Program{
-		Inputs:     []Input{{ID: PrimaryInputID, URL: &url.URL{Scheme: "https", Host: "origin.example", Path: "/video.m3u8"}, Headers: http.Header{"Referer": {"https://player.example/"}}}},
-		Tracks:     []TrackRef{{Input: PrimaryInputID, Kind: TrackVideo, Optional: true}, {Input: PrimaryInputID, Kind: TrackAudio, Optional: true}},
+		Inputs: []Input{
+			{
+				ID:      PrimaryInputID,
+				URL:     &url.URL{Scheme: "https", Host: "origin.example", Path: "/video.m3u8"},
+				Headers: http.Header{"Referer": {"https://player.example/"}},
+			},
+		},
+		Tracks: []TrackRef{
+			{Input: PrimaryInputID, Kind: TrackVideo, Optional: true},
+			{Input: PrimaryInputID, Kind: TrackAudio, Optional: true},
+		},
 		ClockInput: PrimaryInputID, EndPolicy: EndAtLongest,
 	})
 	if err != nil {

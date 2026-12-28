@@ -104,7 +104,7 @@ func (s *preparation) present() (presentation, error) {
 		return p, err
 	}
 	p.feed = feed{program: program}
-	var burn burnRenderer
+	var burn *subtitle.CueFile
 	if kind == compose.ReadOnce {
 		buf, err := s.read(work, program)
 		if err != nil {

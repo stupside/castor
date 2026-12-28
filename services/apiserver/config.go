@@ -7,12 +7,13 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/types/known/emptypb"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/settings"
 	"github.com/stupside/castor/internal/transport"
 	"github.com/stupside/castor/services/apiserver/internal/device/roku"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // Config is the API server's sections of castor's configuration.
@@ -40,7 +41,7 @@ type CastConfig struct {
 	Audio AudioConfig `yaml:"audio"`
 }
 
-// AudioConfig accepts a single legacy language or an ordered list.
+// AudioConfig accepts one language or an ordered list.
 type AudioConfig struct {
 	Languages []string `yaml:"languages"`
 }
@@ -61,9 +62,6 @@ type SubtitleConfig struct {
 
 func (c *SubtitleConfig) UnmarshalText(value []byte) error {
 	*c = SubtitleConfig{}
-	if string(value) == "auto" {
-		return fmt.Errorf("subtitle selection %q is unsupported; choose preferred languages", value)
-	}
 	if len(value) > 0 {
 		c.Languages = []string{string(value)}
 	}
@@ -130,7 +128,12 @@ func defaults() Config {
 func (c CastConfig) settings() *mediav1.PlaybackSettings {
 	subtitles := &castorv1.SubtitleSelection{}
 	if len(c.Subtitles.Languages) > 0 {
-		subtitles.Mode = &castorv1.SubtitleSelection_Preferences{Preferences: &castorv1.SubtitlePreferences{Languages: c.Subtitles.Languages, TranscribeIfMissing: c.Subtitles.TranscribeIfMissing}}
+		subtitles.Mode = &castorv1.SubtitleSelection_Preferences{
+			Preferences: &castorv1.SubtitlePreferences{
+				Languages:           c.Subtitles.Languages,
+				TranscribeIfMissing: c.Subtitles.TranscribeIfMissing,
+			},
+		}
 	} else {
 		subtitles.Mode = &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}}
 	}

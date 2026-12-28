@@ -62,7 +62,11 @@ func (r *Ranker) Rank(ctx context.Context, streams []*source.Stream) (rankedStre
 
 	order := ranked(pool, r.maxHeight, r.languages)
 	for i, c := range order[1:] {
-		slog.DebugContext(ctx, "candidate ranked", "rank", i+2, "url", c.URL.String(), "height", height(c, r.maxHeight), "bitrate_bps", int64(c.Bitrate()), "spoken", spoken(c, r.languages), "last_resort", c.LastResort)
+		slog.DebugContext(
+			ctx, "candidate ranked",
+			"rank", i+2, "url", c.URL.String(), "height", height(c, r.maxHeight), "bitrate_bps", int64(c.Bitrate()),
+			"spoken", spoken(c, r.languages), "last_resort", c.LastResort,
+		)
 	}
 	best := order[0]
 	slog.InfoContext(ctx, "best stream selected", "url", best.URL.String(),

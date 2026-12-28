@@ -18,7 +18,11 @@ import (
 func TestTheWatchEndsOnAVerdictCarryingTheProducersError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sentinel := errors.New("upstream pull: exit status 183")
-		producer := &fakeProducer{done: make(chan struct{}), err: sentinel, evidence: []string{"HTTP error 404 Not Found"}}
+		producer := &fakeProducer{
+			done:     make(chan struct{}),
+			err:      sentinel,
+			evidence: []string{"HTTP error 404 Not Found"},
+		}
 		close(producer.done)
 
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -87,10 +91,21 @@ func (f *frozenProducer) Evidence() []string { return nil }
 // A trickle never goes silent, so only growth judged against playback pace sees it stop.
 func TestATrickleUnderHalfOfPlaybackIsAStall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		producer := &pacedProducer{done: make(chan struct{}), start: time.Now(), made: func(d time.Duration) time.Duration { return d / time.Minute * time.Second }}
+		producer := &pacedProducer{
+			done:  make(chan struct{}),
+			start: time.Now(),
+			made: func(d time.Duration) time.Duration {
+				return d / time.Minute * time.Second
+			},
+		}
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 		defer cancel()
-		err := watchFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer})
+		err := watchFixture(ctx, Monitor{
+			Subject:   "the playing cast",
+			Phase:     Playing,
+			Producer:  producer,
+			Telemetry: producer,
+		})
 		if fault, ok := errors.AsType[*Fault](err); !ok || fault.Kind != Stalled {
 			t.Fatalf("Watch = %v, want a stall from a producer making a second of media a minute", err)
 		}
@@ -100,10 +115,21 @@ func TestATrickleUnderHalfOfPlaybackIsAStall(t *testing.T) {
 // A producer slower than playback but past half of it is still delivering, whatever it lost before.
 func TestAProducerKeepingHalfOfPlaybackIsNotAStall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		producer := &pacedProducer{done: make(chan struct{}), start: time.Now(), made: func(d time.Duration) time.Duration { return d * 6 / 10 }}
+		producer := &pacedProducer{
+			done:  make(chan struct{}),
+			start: time.Now(),
+			made: func(d time.Duration) time.Duration {
+				return d * 6 / 10
+			},
+		}
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 		defer cancel()
-		err := watchFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer})
+		err := watchFixture(ctx, Monitor{
+			Subject:   "the playing cast",
+			Phase:     Playing,
+			Producer:  producer,
+			Telemetry: producer,
+		})
 		if _, judged := errors.AsType[*Fault](err); judged {
 			t.Fatalf("Watch = %v, want no verdict against a producer at 0.6x", err)
 		}
@@ -130,10 +156,24 @@ func (p *pacedProducer) Evidence() []string { return nil }
 // A read too slow to land even the cushion is given up before any device is pointed at it.
 func TestAReadThatCannotLandItsCushionIsUndeliverable(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		producer := &pacedProducer{done: make(chan struct{}), start: time.Now(), made: func(d time.Duration) time.Duration { return d * 2 / 10 }}
+		producer := &pacedProducer{
+			done:  make(chan struct{}),
+			start: time.Now(),
+			made: func(d time.Duration) time.Duration {
+				return d * 2 / 10
+			},
+		}
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 		defer cancel()
-		err := watchFixture(ctx, Monitor{Subject: "playback gate", Phase: Reading, Producer: producer, Telemetry: producer, Landed: func() (int64, error) { return 1 << 20, nil }})
+		err := watchFixture(ctx, Monitor{
+			Subject:   "playback gate",
+			Phase:     Reading,
+			Producer:  producer,
+			Telemetry: producer,
+			Landed: func() (int64, error) {
+				return 1 << 20, nil
+			},
+		})
 		fault, ok := errors.AsType[*Fault](err)
 		if !ok || fault.Kind != Undeliverable || !fault.Revise {
 			t.Fatalf("Watch = %v, want a revisable undeliverable verdict against a 0.2x read", err)
@@ -147,10 +187,24 @@ func TestAReadThatCannotLandItsCushionIsUndeliverable(t *testing.T) {
 // A read at playback pace opens the gate once the cushion is landed.
 func TestAReadKeepingPaceOpensOnItsCushion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		producer := &pacedProducer{done: make(chan struct{}), start: time.Now(), made: func(d time.Duration) time.Duration { return d * 12 / 10 }}
+		producer := &pacedProducer{
+			done:  make(chan struct{}),
+			start: time.Now(),
+			made: func(d time.Duration) time.Duration {
+				return d * 12 / 10
+			},
+		}
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 		defer cancel()
-		if err := watchFixture(ctx, Monitor{Subject: "playback gate", Phase: Reading, Producer: producer, Telemetry: producer, Landed: func() (int64, error) { return 1 << 20, nil }}); err != nil {
+		if err := watchFixture(ctx, Monitor{
+			Subject:   "playback gate",
+			Phase:     Reading,
+			Producer:  producer,
+			Telemetry: producer,
+			Landed: func() (int64, error) {
+				return 1 << 20, nil
+			},
+		}); err != nil {
 			t.Fatalf("Watch = %v, want the gate open", err)
 		}
 		if waited := time.Since(producer.start); waited > readCushion+time.Second {
@@ -215,12 +269,16 @@ func (d *askingDevice) Transfer() Transfer {
 	return x
 }
 
-// The reading that finds the device asked for the stream from elsewhere sees a read that has made nothing yet, which is no reason to hold the device.
+// A device that just asked from elsewhere finds a read that has made nothing yet, which is no reason to hold it.
 func TestADeviceThatSoughtIsNotHeldOnTheReadingThatFindsItsNewReadEmpty(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		to := 29 * time.Minute
-		seek := &askingDevice{heldDevice: &heldDevice{}, seekAt: start.Add(30*time.Second + 50*time.Millisecond), fetch: Fetch{}.Restart(to)}
+		seek := &askingDevice{
+			heldDevice: &heldDevice{},
+			seekAt:     start.Add(30*time.Second + 50*time.Millisecond),
+			fetch:      Fetch{}.Restart(to),
+		}
 		// The new read has made a second when the watch first sees it, and the rest of the minute 100ms later.
 		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
 			switch since := d - 30*time.Second - 50*time.Millisecond; {
@@ -238,14 +296,27 @@ func TestADeviceThatSoughtIsNotHeldOnTheReadingThatFindsItsNewReadEmpty(t *testi
 			<-ctx.Done()
 			close(producer.done)
 		}()
-		err := watchFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: seek, Holdable: true}, seek.heldDevice)
+		err := watchFixture(
+			ctx,
+			Monitor{
+				Subject:   "the playing cast",
+				Phase:     Playing,
+				Producer:  producer,
+				Telemetry: producer,
+				Audience:  seek,
+				Holdable:  true,
+			},
+			seek.heldDevice,
+		)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Watch = %v, want it still watching a cast that sought", err)
 		}
 		seek.mu.Lock()
 		defer seek.mu.Unlock()
 		if len(seek.holds) != 0 {
-			t.Errorf("held %d times, want the device left playing while its new read landed within a poll", len(seek.holds))
+			t.Errorf(
+				"held %d times, want the device left playing while its new read landed within a poll", len(seek.holds),
+			)
 		}
 	})
 }
@@ -272,7 +343,18 @@ func TestADeviceOutrunningItsReadIsHeldThenReleased(t *testing.T) {
 			<-ctx.Done()
 			close(producer.done)
 		}()
-		err := watchFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Holdable: true}, dev)
+		err := watchFixture(
+			ctx,
+			Monitor{
+				Subject:   "the playing cast",
+				Phase:     Playing,
+				Producer:  producer,
+				Telemetry: producer,
+				Audience:  dev,
+				Holdable:  true,
+			},
+			dev,
+		)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Watch = %v, want it still watching a cast that recovered", err)
 		}
@@ -286,7 +368,8 @@ func TestADeviceOutrunningItsReadIsHeldThenReleased(t *testing.T) {
 			t.Errorf("held at %v, want about 1m10s when the device came within the low-water mark", held)
 		}
 		// Racing from 2:00 at 3x, the read is the high-water mark ahead of the device held at 1:10 some 5s later.
-		if released := dev.releases[0].Sub(start); released < 2*time.Minute+4*time.Second || released > 2*time.Minute+7*time.Second {
+		if released := dev.releases[0].Sub(start); released < 2*time.Minute+4*time.Second ||
+			released > 2*time.Minute+7*time.Second {
 			t.Errorf("released at %v, want about 2m05s when the read was the high-water mark ahead again", released)
 		}
 	})
@@ -313,7 +396,13 @@ func TestADeviceIsHeldAndReleasedByWhatItCanFetchNotByWhatIsMade(t *testing.T) {
 					return time.Minute + 12*time.Second + 3*(d-2*time.Minute)
 				}
 			}
-			m := Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Holdable: true}
+			m := Monitor{
+				Subject:   "the playing cast",
+				Phase:     Playing,
+				Producer:  producer,
+				Telemetry: producer,
+				Holdable:  true,
+			}
 			if published {
 				m.Published = listed
 			}
@@ -340,7 +429,10 @@ func TestADeviceIsHeldAndReleasedByWhatItCanFetchNotByWhatIsMade(t *testing.T) {
 		return holds, releases
 	}
 	if holds, releases := run(t, false); len(holds) != 0 || len(releases) != 0 {
-		t.Errorf("a read half a minute ahead held the device at %v and released it at %v, want it left to play", holds, releases)
+		t.Errorf(
+			"a read half a minute ahead held the device at %v and released it at %v, want it left to play", holds,
+			releases,
+		)
 	}
 	holds, releases := run(t, true)
 	if len(holds) != 1 || len(releases) != 1 {
@@ -348,11 +440,16 @@ func TestADeviceIsHeldAndReleasedByWhatItCanFetchNotByWhatIsMade(t *testing.T) {
 	}
 	// What is listed freezes at 1:12 and the device is 5s from it at 1:07.
 	if holds[0] < time.Minute+6*time.Second || holds[0] > time.Minute+9*time.Second {
-		t.Errorf("held at %v, want about 1m07s, as the device came within the low-water mark of what it can fetch", holds[0])
+		t.Errorf(
+			"held at %v, want about 1m07s, as the device came within the low-water mark of what it can fetch", holds[0],
+		)
 	}
 	// Listing at 3x from 2:00, what is listed is the high-water mark ahead of the device held at 1:07 some 5s on.
 	if releases[0] < 2*time.Minute+4*time.Second || releases[0] > 2*time.Minute+7*time.Second {
-		t.Errorf("released at %v, want about 2m05s, as what the device can fetch was the high-water mark ahead again", releases[0])
+		t.Errorf(
+			"released at %v, want about 2m05s, as what the device can fetch was the high-water mark ahead again",
+			releases[0],
+		)
 	}
 }
 
@@ -363,7 +460,18 @@ func TestADeviceHeldPastThePauseBudgetIsStarved(t *testing.T) {
 		dev := &heldDevice{}
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 		defer cancel()
-		err := watchFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Holdable: true}, dev)
+		err := watchFixture(
+			ctx,
+			Monitor{
+				Subject:   "the playing cast",
+				Phase:     Playing,
+				Producer:  producer,
+				Telemetry: producer,
+				Audience:  dev,
+				Holdable:  true,
+			},
+			dev,
+		)
 		fault, ok := errors.AsType[*Fault](err)
 		if !ok || fault.Kind != Starved || fault.Revise {
 			t.Fatalf("Watch = %v, want a starved verdict after the pause budget", err)
@@ -374,7 +482,9 @@ func TestADeviceHeldPastThePauseBudgetIsStarved(t *testing.T) {
 		dev.mu.Lock()
 		defer dev.mu.Unlock()
 		if len(dev.holds) != 1 || len(dev.releases) != 0 {
-			t.Errorf("held %d times and released %d, want held once and never released", len(dev.holds), len(dev.releases))
+			t.Errorf(
+				"held %d times and released %d, want held once and never released", len(dev.holds), len(dev.releases),
+			)
 		}
 	})
 }
@@ -386,7 +496,18 @@ func TestADeviceThatRefusesToPauseIsJudgedUnholdable(t *testing.T) {
 		dev := &heldDevice{refuse: errors.New("UPnP 701: transition not available")}
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 		defer cancel()
-		err := watchFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Holdable: true}, dev)
+		err := watchFixture(
+			ctx,
+			Monitor{
+				Subject:   "the playing cast",
+				Phase:     Playing,
+				Producer:  producer,
+				Telemetry: producer,
+				Audience:  dev,
+				Holdable:  true,
+			},
+			dev,
+		)
 		if fault, ok := errors.AsType[*Fault](err); !ok || fault.Kind != Stalled {
 			t.Fatalf("Watch = %v, want a stall once the device played out what the silent read had made", err)
 		}
@@ -465,7 +586,7 @@ func (d *burstingDevice) Transfer() Transfer {
 	return Transfer{Bytes: int64(burstFor*d.burst + (t-burstFor)*d.rate), Last: time.Now()}
 }
 
-// weighing is a delivery whose media weighs a rate that a switch changes, made a lead ahead of what its device took, as a paced delivery is.
+// weighing is a delivery made a lead ahead of what its device took, whose rate a switch changes.
 type weighing struct {
 	pacedProducer
 	dev     Audience
@@ -479,7 +600,9 @@ type weighing struct {
 const deliveryLead = 10 * time.Second
 
 func newWeighing(start time.Time, dev Audience, bytesPerSecond float64) *weighing {
-	return &weighing{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + 90*time.Second }, dev: dev, perSec: bytesPerSecond}
+	return &weighing{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
+		return d + 90*time.Second
+	}, dev: dev, perSec: bytesPerSecond}
 }
 
 // took is the media the device has taken, at the rates it was made at.
@@ -560,7 +683,20 @@ func TestADeviceTakingHalfOfPlaybackIsAskedForALighterCast(t *testing.T) {
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 		defer cancel()
-		asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Switchable: true}, w, nil)
+		asked := rateFixture(
+			ctx,
+			Monitor{
+				Subject:    "the playing cast",
+				Phase:      Playing,
+				Producer:   w,
+				Telemetry:  &w.pacedProducer,
+				Served:     w,
+				Audience:   dev,
+				Switchable: true,
+			},
+			w,
+			nil,
+		)
 		if len(asked) != 1 || asked[0].move != rateLightened {
 			t.Fatalf("asked %+v, want one lighter cast", asked)
 		}
@@ -582,7 +718,20 @@ func TestADeviceThatBurstsThenSettlesUnderPlaybackIsAskedForWhatItSettledTo(t *t
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 		defer cancel()
-		asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Switchable: true}, w, nil)
+		asked := rateFixture(
+			ctx,
+			Monitor{
+				Subject:    "the playing cast",
+				Phase:      Playing,
+				Producer:   w,
+				Telemetry:  &w.pacedProducer,
+				Served:     w,
+				Audience:   dev,
+				Switchable: true,
+			},
+			w,
+			nil,
+		)
 		if len(asked) == 0 || asked[0].move != rateLightened {
 			t.Fatalf("asked %+v, want a lighter cast", asked)
 		}
@@ -601,7 +750,20 @@ func TestADeviceIsAskedForALighterCastBeforeItRunsDry(t *testing.T) {
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 		defer cancel()
-		asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Switchable: true}, w, nil)
+		asked := rateFixture(
+			ctx,
+			Monitor{
+				Subject:    "the playing cast",
+				Phase:      Playing,
+				Producer:   w,
+				Telemetry:  &w.pacedProducer,
+				Served:     w,
+				Audience:   dev,
+				Switchable: true,
+			},
+			w,
+			nil,
+		)
 		if len(asked) == 0 || asked[0].move != rateLightened {
 			t.Fatalf("asked %+v, want a lighter cast", asked)
 		}
@@ -625,7 +787,13 @@ func TestADeviceWithEnoughInHandIsNotTakenForAChokedOne(t *testing.T) {
 		"15% short and behind already":          {0.85, -time.Second, true},
 		"at playback pace with nothing in hand": {1, 0, false},
 	} {
-		h := Vitals{Position: 10 * time.Minute, weight: weight, intake: tt.intake * weight, intakeKnown: true, fetching: true}
+		h := Vitals{
+			Position:    10 * time.Minute,
+			weight:      weight,
+			intake:      tt.intake * weight,
+			intakeKnown: true,
+			fetching:    true,
+		}
 		h.took = h.at() + tt.held
 		if got := h.chokingByBytes(); got != tt.want {
 			t.Errorf("%s: choking %t, want %t", name, got, tt.want)
@@ -641,13 +809,26 @@ func TestADeviceTakingPlaybackPaceIsLeftAlone(t *testing.T) {
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 		defer cancel()
-		if asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Switchable: true}, w, nil); len(asked) != 0 {
+		if asked := rateFixture(
+			ctx,
+			Monitor{
+				Subject:    "the playing cast",
+				Phase:      Playing,
+				Producer:   w,
+				Telemetry:  &w.pacedProducer,
+				Served:     w,
+				Audience:   dev,
+				Switchable: true,
+			},
+			w,
+			nil,
+		); len(asked) != 0 {
 			t.Fatalf("asked %+v of a device keeping pace", asked)
 		}
 	})
 }
 
-// startingDevice takes the cast at playback pace but plays it only some seconds after it was asked to, as a device filling its own buffer does.
+// startingDevice takes the cast at playback pace but plays it some seconds after, as one filling its own buffer does.
 type startingDevice struct {
 	takingDevice
 	after time.Duration
@@ -665,7 +846,21 @@ func TestADeviceSlowToStartPlayingIsLeftAlone(t *testing.T) {
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 		defer cancel()
-		if asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Player: dev, Switchable: true}, w, nil); len(asked) != 0 {
+		if asked := rateFixture(
+			ctx,
+			Monitor{
+				Subject:    "the playing cast",
+				Phase:      Playing,
+				Producer:   w,
+				Telemetry:  &w.pacedProducer,
+				Served:     w,
+				Audience:   dev,
+				Player:     dev,
+				Switchable: true,
+			},
+			w,
+			nil,
+		); len(asked) != 0 {
 			t.Fatalf("asked %+v of a device keeping pace once it started", asked)
 		}
 	})
@@ -729,8 +924,24 @@ func TestOnlyALinkThatFallsShortByItselfLightensTheCast(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 				defer cancel()
-				asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Player: dev, Switchable: true}, w, nil)
-				if lightened := slices.ContainsFunc(asked, func(r rated) bool { return r.move == rateLightened }); lightened != tt.want {
+				asked := rateFixture(
+					ctx,
+					Monitor{
+						Subject:    "the playing cast",
+						Phase:      Playing,
+						Producer:   w,
+						Telemetry:  &w.pacedProducer,
+						Served:     w,
+						Audience:   dev,
+						Player:     dev,
+						Switchable: true,
+					},
+					w,
+					nil,
+				)
+				if lightened := slices.ContainsFunc(asked, func(r rated) bool {
+					return r.move == rateLightened
+				}); lightened != tt.want {
 					t.Errorf("asked %+v, want lightened %t", asked, tt.want)
 				}
 			})
@@ -755,7 +966,20 @@ func TestAShortOutageOfTheWholeNetworkCostsNoQuality(t *testing.T) {
 			w.made = func(time.Duration) time.Duration { return network.carried(0) + 40*time.Second }
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 			defer cancel()
-			if asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Switchable: true}, w, nil); len(asked) != 0 {
+			if asked := rateFixture(
+				ctx,
+				Monitor{
+					Subject:    "the playing cast",
+					Phase:      Playing,
+					Producer:   w,
+					Telemetry:  &w.pacedProducer,
+					Served:     w,
+					Audience:   dev,
+					Switchable: true,
+				},
+				w,
+				nil,
+			); len(asked) != 0 {
 				t.Errorf("a network down for %v had the cast changed: %+v", length, asked)
 			}
 		})
@@ -770,13 +994,25 @@ func TestADeliveryThatCannotChangeIsLeftToPlay(t *testing.T) {
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 		defer cancel()
-		if asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev}, w, nil); len(asked) != 0 {
+		if asked := rateFixture(
+			ctx,
+			Monitor{
+				Subject:   "the playing cast",
+				Phase:     Playing,
+				Producer:  w,
+				Telemetry: &w.pacedProducer,
+				Served:    w,
+				Audience:  dev,
+			},
+			w,
+			nil,
+		); len(asked) != 0 {
 			t.Fatalf("asked %+v of a delivery that cannot change", asked)
 		}
 	})
 }
 
-// A link with room for the lighter cast is asked for more once the cast has run well for a while, never past the rate it was first asked, and never the rate it was seen not to carry soon again.
+// A link with room is asked for more once the cast ran well, never past the first rate, nor soon again for one it failed.
 func TestACastThatRunsWellIsLiftedButNotBackToWhatTheLinkDroppedTooSoon(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
@@ -785,7 +1021,20 @@ func TestACastThatRunsWellIsLiftedButNotBackToWhatTheLinkDroppedTooSoon(t *testi
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 		defer cancel()
-		asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Switchable: true}, w, nil)
+		asked := rateFixture(
+			ctx,
+			Monitor{
+				Subject:    "the playing cast",
+				Phase:      Playing,
+				Producer:   w,
+				Telemetry:  &w.pacedProducer,
+				Served:     w,
+				Audience:   dev,
+				Switchable: true,
+			},
+			w,
+			nil,
+		)
 		if len(asked) < 2 || asked[0].move != rateLightened {
 			t.Fatalf("asked %+v, want a lighter cast first", asked)
 		}
@@ -810,7 +1059,20 @@ func TestARefusedChangeIsNotTriedAgainAtOnce(t *testing.T) {
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 		defer cancel()
-		asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Switchable: true}, w, errors.New("no keyframe soon"))
+		asked := rateFixture(
+			ctx,
+			Monitor{
+				Subject:    "the playing cast",
+				Phase:      Playing,
+				Producer:   w,
+				Telemetry:  &w.pacedProducer,
+				Served:     w,
+				Audience:   dev,
+				Switchable: true,
+			},
+			w,
+			errors.New("no keyframe soon"),
+		)
 		if len(asked) < 2 {
 			t.Fatalf("asked %+v, want it asked again after a while", asked)
 		}
@@ -829,7 +1091,20 @@ func TestAHeavierRateTheLinkCannotCarryIsGivenBackAtOnce(t *testing.T) {
 		w := newWeighing(start, dev, weight)
 		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
 		defer cancel()
-		asked := rateFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: w, Telemetry: &w.pacedProducer, Served: w, Audience: dev, Switchable: true}, w, nil)
+		asked := rateFixture(
+			ctx,
+			Monitor{
+				Subject:    "the playing cast",
+				Phase:      Playing,
+				Producer:   w,
+				Telemetry:  &w.pacedProducer,
+				Served:     w,
+				Audience:   dev,
+				Switchable: true,
+			},
+			w,
+			nil,
+		)
 		given := slices.IndexFunc(asked[1:], func(r rated) bool { return r.move == rateGivenBack }) + 1
 		if given < 2 {
 			t.Fatalf("asked %+v, want a lift that fell short and was given back", asked)
@@ -882,8 +1157,17 @@ func TestADeviceThatSeeksIsMeasuredFromWhereItAsked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		dev := &seekingDevice{since: start, rate: weight}
-		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + time.Minute }}
-		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Player: dev})
+		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
+			return d + time.Minute
+		}}
+		o := Observe(Monitor{
+			Subject:   "the playing cast",
+			Phase:     Playing,
+			Producer:  producer,
+			Telemetry: producer,
+			Audience:  dev,
+			Player:    dev,
+		})
 		for range 40 {
 			time.Sleep(time.Second)
 			if _, err := o.read(t.Context()); err != nil {
@@ -901,8 +1185,12 @@ func TestADeviceThatSeeksIsMeasuredFromWhereItAsked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if after.began != 20*time.Minute || after.intakeKnown || after.headKnown && after.head < 20*time.Minute || after.played > 2*time.Second {
-			t.Errorf("right after the seek: began %v, intake known %t, head %v (known %t), played %v; want the measures started over at 20m", after.began, after.intakeKnown, after.head, after.headKnown, after.played)
+		if after.began != 20*time.Minute || after.intakeKnown || after.headKnown && after.head < 20*time.Minute ||
+			after.played > 2*time.Second {
+			t.Errorf(
+				"right after the seek: began %v, intake known %t, head %v (known %t), played %v; want the measures started over at 20m",
+				after.began, after.intakeKnown, after.head, after.headKnown, after.played,
+			)
 		}
 		if got, _ := after.Reached(); got < 20*time.Minute || got > 20*time.Minute+2*time.Second {
 			t.Errorf("reached %v right after the seek, want about 20m", got)
@@ -914,7 +1202,9 @@ func TestADeviceThatSeeksIsMeasuredFromWhereItAsked(t *testing.T) {
 			}
 		}
 		if later, _ := o.read(t.Context()); !later.headKnown || later.head < 20*time.Minute+5*time.Second {
-			t.Errorf("10s after the seek the device's word is %v (known %t), want past 20m05s", later.head, later.headKnown)
+			t.Errorf(
+				"10s after the seek the device's word is %v (known %t), want past 20m05s", later.head, later.headKnown,
+			)
 		}
 	})
 }
@@ -979,8 +1269,17 @@ func TestADevicesOwnPauseIsAHoldNotAStall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		dev := &pausingDevice{since: start, handed: 1 << 20}
-		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + time.Minute }}
-		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Player: dev})
+		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
+			return d + time.Minute
+		}}
+		o := Observe(Monitor{
+			Subject:   "the playing cast",
+			Phase:     Playing,
+			Producer:  producer,
+			Telemetry: producer,
+			Audience:  dev,
+			Player:    dev,
+		})
 		read := func() Vitals {
 			h, err := o.read(t.Context())
 			if err != nil {
@@ -1002,7 +1301,10 @@ func TestADevicesOwnPauseIsAHoldNotAStall(t *testing.T) {
 		}
 		held := read()
 		if !held.viewerHeld || held.played != before.played {
-			t.Errorf("after a minute's hold by its viewer: held %t, played %v more; want held, the hold not counted as playing", held.viewerHeld, held.played-before.played)
+			t.Errorf(
+				"after a minute's hold by its viewer: held %t, played %v more; want held, the hold not counted as playing",
+				held.viewerHeld, held.played-before.played,
+			)
 		}
 		if held.held != 0 {
 			t.Errorf("the viewer's hold counts %v as castor's, which would starve a cast it later holds", held.held)
@@ -1018,8 +1320,17 @@ func TestADeviceThatSeeksBackToWhereItBeganIsMeasuredAfresh(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		dev := &seekingDevice{since: start, rate: weight}
-		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return d + time.Minute }}
-		o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: dev, Player: dev})
+		producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
+			return d + time.Minute
+		}}
+		o := Observe(Monitor{
+			Subject:   "the playing cast",
+			Phase:     Playing,
+			Producer:  producer,
+			Telemetry: producer,
+			Audience:  dev,
+			Player:    dev,
+		})
 		for range 40 {
 			time.Sleep(time.Second)
 			if _, err := o.read(t.Context()); err != nil {
@@ -1033,7 +1344,10 @@ func TestADeviceThatSeeksBackToWhereItBeganIsMeasuredAfresh(t *testing.T) {
 			t.Fatal(err)
 		}
 		if after.played > 2*time.Second || after.intakeKnown {
-			t.Errorf("right after seeking back to the start: played %v, intake known %t; want the measures started over", after.played, after.intakeKnown)
+			t.Errorf(
+				"right after seeking back to the start: played %v, intake known %t; want the measures started over",
+				after.played, after.intakeKnown,
+			)
 		}
 	})
 }
@@ -1047,18 +1361,33 @@ func TestAnEncoderFedButMakingNothingIsWedged(t *testing.T) {
 		making func(time.Duration) media.Progress
 		want   bool
 	}{
-		{"fed and silent", true, func(time.Duration) media.Progress { return media.Progress{Position: 30 * time.Second, Bytes: 1 << 20} }, true},
-		{"held back by its device and silent", false, func(time.Duration) media.Progress { return media.Progress{Position: 30 * time.Second, Bytes: 1 << 20} }, false},
-		{"fed and making", true, func(d time.Duration) media.Progress { return media.Progress{Position: d, Bytes: int64(d)} }, false},
-		{"fed and making bytes between the keyframes its position is counted at", true, func(d time.Duration) media.Progress {
-			return media.Progress{Position: 30 * time.Second, Bytes: int64(d)}
+		{"fed and silent", true, func(time.Duration) media.Progress {
+			return media.Progress{Position: 30 * time.Second, Bytes: 1 << 20}
+		}, true},
+		{"held back by its device and silent", false, func(time.Duration) media.Progress {
+			return media.Progress{Position: 30 * time.Second, Bytes: 1 << 20}
 		}, false},
-		{"fed and making media it states no bytes of", true, func(d time.Duration) media.Progress { return media.Progress{Position: d} }, false},
+		{"fed and making", true, func(d time.Duration) media.Progress {
+			return media.Progress{Position: d, Bytes: int64(d)}
+		}, false},
+		{"fed and making bytes between the keyframes its position is counted at", true,
+			func(d time.Duration) media.Progress {
+				return media.Progress{Position: 30 * time.Second, Bytes: int64(d)}
+			}, false},
+		{"fed and making media it states no bytes of", true, func(d time.Duration) media.Progress {
+			return media.Progress{Position: d}
+		}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
-				read := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration { return 2 * d }}
+				read := &pacedProducer{
+					done:  make(chan struct{}),
+					start: start,
+					made: func(d time.Duration) time.Duration {
+						return 2 * d
+					},
+				}
 				delivery := makingFor{start: start, making: tt.making}
 				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 				defer cancel()
@@ -1127,7 +1456,9 @@ func TestATrialNeitherHoldsNorFailsWhileTheViewerHoldsTheDevice(t *testing.T) {
 		dev.hold(true)
 		watch(5 * time.Minute)
 		if !o.asked.onTrial() {
-			t.Fatalf("the rate is %s after five minutes held by the viewer, want it still on trial", o.asked.machine.State())
+			t.Fatalf(
+				"the rate is %s after five minutes held by the viewer, want it still on trial", o.asked.machine.State(),
+			)
 		}
 		dev.hold(false)
 		watch(probeFor)
@@ -1137,7 +1468,7 @@ func TestATrialNeitherHoldsNorFailsWhileTheViewerHoldsTheDevice(t *testing.T) {
 	})
 }
 
-// A viewer who presses Play has a Samsung ask for the stream again: its new read takes seconds to get ahead, which is no reason to hold what they just resumed.
+// A Samsung asks for the stream again when its viewer presses Play, and the new read takes seconds to get ahead.
 func TestADeviceThatSoughtIsHeldOnlyOnceItsNewReadHadTimeToGetAhead(t *testing.T) {
 	for name, tc := range map[string]struct {
 		pace  float64
@@ -1152,19 +1483,34 @@ func TestADeviceThatSoughtIsHeldOnlyOnceItsNewReadHadTimeToGetAhead(t *testing.T
 				const sought = 30 * time.Second
 				to := 29 * time.Minute
 				seek := &askingDevice{heldDevice: &heldDevice{}, seekAt: start.Add(sought), fetch: Fetch{}.Restart(to)}
-				producer := &pacedProducer{done: make(chan struct{}), start: start, made: func(d time.Duration) time.Duration {
-					if d < sought {
-						return d + readCushion
-					}
-					return to + time.Second + time.Duration(tc.pace*float64(d-sought))
-				}}
+				producer := &pacedProducer{
+					done:  make(chan struct{}),
+					start: start,
+					made: func(d time.Duration) time.Duration {
+						if d < sought {
+							return d + readCushion
+						}
+						return to + time.Second + time.Duration(tc.pace*float64(d-sought))
+					},
+				}
 				ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 				defer cancel()
 				go func() {
 					<-ctx.Done()
 					close(producer.done)
 				}()
-				_ = watchFixture(ctx, Monitor{Subject: "the playing cast", Phase: Playing, Producer: producer, Telemetry: producer, Audience: seek, Holdable: true}, seek.heldDevice)
+				_ = watchFixture(
+					ctx,
+					Monitor{
+						Subject:   "the playing cast",
+						Phase:     Playing,
+						Producer:  producer,
+						Telemetry: producer,
+						Audience:  seek,
+						Holdable:  true,
+					},
+					seek.heldDevice,
+				)
 				seek.mu.Lock()
 				defer seek.mu.Unlock()
 				if held := len(seek.holds) > 0; held != tc.holds {
@@ -1183,7 +1529,10 @@ func TestReplayKeepsMeasurementsOnlyForTheSameBuffer(t *testing.T) {
 	now := time.Now()
 	meter := newUptakeMeter(now)
 	for i := 1; i <= 60; i++ {
-		meter.weigh(now.Add(time.Duration(i)*time.Second), media.Progress{Bytes: int64(i) * weight, Position: time.Duration(i) * time.Second})
+		meter.weigh(now.Add(time.Duration(i)*time.Second), media.Progress{
+			Bytes:    int64(i) * weight,
+			Position: time.Duration(i) * time.Second,
+		})
 	}
 	audience := &replayAudience{}
 	audience.snapshot.Fetch = audience.snapshot.Fetch.Replay(40 * time.Second)
@@ -1210,7 +1559,10 @@ func TestWhatADeviceTookIsKnownAnywhereInTheBuffer(t *testing.T) {
 		served := &servedSoFar{}
 		m := Monitor{Audience: audience, Served: served}
 		for i, minutes := range seen {
-			served.progress = media.Progress{Bytes: int64(minutes) * minute * weight, Position: time.Duration(minutes) * time.Minute}
+			served.progress = media.Progress{
+				Bytes:    int64(minutes) * minute * weight,
+				Position: time.Duration(minutes) * time.Minute,
+			}
 			audience.snapshot.Bytes = served.progress.Bytes
 			meter.read(m, now.Add(time.Duration(i)*time.Second))
 		}
@@ -1228,7 +1580,11 @@ func TestWhatADeviceTookIsKnownOnBothSidesOfAChangeOfRate(t *testing.T) {
 	meter.weigh(now, media.Progress{Bytes: 90 * weight, Position: 90 * time.Second})
 	meter.rateChanged(20 * weight)
 	meter.weigh(now.Add(time.Second), media.Progress{Bytes: 25 * weight, Position: 30 * time.Second})
-	for bytes, want := range map[int64]time.Duration{15 * weight: 15 * time.Second, 20 * weight: 20 * time.Second, 22.5 * weight: 25 * time.Second} {
+	for bytes, want := range map[int64]time.Duration{
+		15 * weight:   15 * time.Second,
+		20 * weight:   20 * time.Second,
+		22.5 * weight: 25 * time.Second,
+	} {
 		if got := meter.mediaAt(bytes); got != want {
 			t.Errorf("%d bytes are %v of media, want %v", bytes, got, want)
 		}

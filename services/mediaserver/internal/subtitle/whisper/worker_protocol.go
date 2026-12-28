@@ -12,6 +12,7 @@ import (
 	"os/signal"
 
 	wcpp "github.com/ggerganov/whisper.cpp/bindings/go/pkg/whisper"
+
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
 )
 
@@ -81,7 +82,8 @@ func readFrame(r io.Reader, value any) error {
 	return json.Unmarshal(payload, value)
 }
 func (r workerRequest) validate() error {
-	if len(r.Samples) > 30*subtitle.SampleRate || len(r.ModelPath) > 8192 || len(r.VADPath) > 8192 || len(r.Language) > 32 || math.IsNaN(r.Offset) || math.IsInf(r.Offset, 0) {
+	if len(r.Samples) > 30*subtitle.SampleRate || len(r.ModelPath) > 8192 || len(r.VADPath) > 8192 ||
+		len(r.Language) > 32 || math.IsNaN(r.Offset) || math.IsInf(r.Offset, 0) {
 		return errors.New("native recognition request exceeds limits")
 	}
 	return nil
@@ -122,7 +124,11 @@ func serveWorker(in io.Reader, out io.Writer) error {
 		if req.workerConfig != config {
 			return errors.New("native worker configuration changed")
 		}
-		words, err := (recognizer{model: model, language: req.Language, vadModelPath: req.VADPath}).Recognize(context.Background(), req.Samples, req.Offset)
+		words, err := (recognizer{
+			model:        model,
+			language:     req.Language,
+			vadModelPath: req.VADPath,
+		}).Recognize(context.Background(), req.Samples, req.Offset)
 		response := workerResponse{Words: words}
 		if err != nil {
 			response.Error = err.Error()

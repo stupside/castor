@@ -32,7 +32,10 @@ func TestEncoderOutputDropsOverlappingAudioAfterReadingItsOwnTables(t *testing.T
 	}
 	want := bytes.Join([][]byte{tables, picture, future}, nil)
 	if !bytes.Equal(got, want) {
-		t.Fatalf("trimmed TS has %d bytes, want exactly the tables, video and subsequent audio (%d bytes)", len(got), len(want))
+		t.Fatalf(
+			"trimmed TS has %d bytes, want exactly the tables, video and subsequent audio (%d bytes)", len(got),
+			len(want),
+		)
 	}
 }
 

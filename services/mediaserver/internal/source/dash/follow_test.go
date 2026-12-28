@@ -25,7 +25,12 @@ func at(seconds int) time.Time { return time.Date(2026, 1, 1, 0, 0, seconds, 0, 
 // window is what castor republishes for representation id of a presentation served at /live/manifest.mpd.
 func window(t *testing.T, docs map[string]string, kind media.TrackKind, id string, now time.Time) timeline.Window {
 	t.Helper()
-	in := media.Input{ID: media.PrimaryInputID, URL: sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"), Representation: id, ContentType: media.DASH}
+	in := media.Input{
+		ID:             media.PrimaryInputID,
+		URL:            sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"),
+		Representation: id,
+		ContentType:    media.DASH,
+	}
 	var w timeline.Window
 	// The bubble's clock is the presentation's: it starts in 2000 and is moved on to now.
 	synctest.Test(t, func(t *testing.T) {
@@ -67,7 +72,8 @@ func TestANumberedTimelineRunsEachRepeatToTheNextEntry(t *testing.T) {
 		"https://cdn.example/live/v/hd-005.m4s", "https://cdn.example/live/v/hd-006.m4s",
 		"https://cdn.example/live/v/hd-007.m4s", "https://cdn.example/live/v/hd-008.m4s",
 	})
-	if s := w.Segments[3]; s.Duration != 4*time.Second || s.Map == nil || s.Map.URI != "https://cdn.example/live/v/hd-init.mp4" || s.Place.Start != 6000 {
+	if s := w.Segments[3]; s.Duration != 4*time.Second || s.Map == nil ||
+		s.Map.URI != "https://cdn.example/live/v/hd-init.mp4" || s.Place.Start != 6000 {
 		t.Errorf("last segment = %+v", s)
 	}
 	if !w.Closed {
@@ -91,7 +97,9 @@ func TestALiveDurationTemplateListsOnlyWhatHasBeenPublished(t *testing.T) {
     <Representation id="v" height="360"/></AdaptationSet></Period></MPD>`
 	// 21 seconds in, segments 1 to 10 have been produced; the buffer keeps the last three.
 	w := window(t, map[string]string{"/live/manifest.mpd": body}, media.TrackVideo, "v", at(21))
-	same(t, uris(w), []string{"https://cdn.example/live/8.m4s", "https://cdn.example/live/9.m4s", "https://cdn.example/live/10.m4s"})
+	same(t, uris(w), []string{
+		"https://cdn.example/live/8.m4s", "https://cdn.example/live/9.m4s", "https://cdn.example/live/10.m4s",
+	})
 	if w.Closed {
 		t.Error("a live presentation's window is closed")
 	}
@@ -100,12 +108,15 @@ func TestALiveDurationTemplateListsOnlyWhatHasBeenPublished(t *testing.T) {
 // Packagers write the start with no zone or as +0000; either still places the edge, read as UTC.
 func TestALiveStartWrittenWithoutARFC3339ZoneStillPlacesTheEdge(t *testing.T) {
 	for _, start := range []string{"2026-01-01T00:00:00", "2026-01-01T00:00:00+0000"} {
-		body := `<MPD type="dynamic" availabilityStartTime="` + start + `" timeShiftBufferDepth="PT6S" xmlns="urn:mpeg:dash:schema:mpd:2011">
+		body := `<MPD type="dynamic" availabilityStartTime="` + start +
+			`" timeShiftBufferDepth="PT6S" xmlns="urn:mpeg:dash:schema:mpd:2011">
   <Period start="PT0S"><AdaptationSet contentType="video">
     <SegmentTemplate timescale="1" duration="2" media="$Number$.m4s" startNumber="1"/>
     <Representation id="v" height="360"/></AdaptationSet></Period></MPD>`
 		w := window(t, map[string]string{"/live/manifest.mpd": body}, media.TrackVideo, "v", at(21))
-		same(t, uris(w), []string{"https://cdn.example/live/8.m4s", "https://cdn.example/live/9.m4s", "https://cdn.example/live/10.m4s"})
+		same(t, uris(w), []string{
+			"https://cdn.example/live/8.m4s", "https://cdn.example/live/9.m4s", "https://cdn.example/live/10.m4s",
+		})
 	}
 }
 
@@ -137,7 +148,10 @@ func TestEachPeriodPlaysTheRepresentationNearestTheOneChosen(t *testing.T) {
     <Representation id="hd" height="720"/></AdaptationSet></Period>
 </MPD>`
 	w := window(t, map[string]string{"/live/manifest.mpd": body}, media.TrackVideo, "hd", time.Time{})
-	same(t, uris(w), []string{"https://cdn.example/live/film/hd/1.m4s", "https://cdn.example/live/ad/ad-480/1.m4s", "https://cdn.example/live/film/hd/2.m4s"})
+	same(t, uris(w), []string{
+		"https://cdn.example/live/film/hd/1.m4s", "https://cdn.example/live/ad/ad-480/1.m4s",
+		"https://cdn.example/live/film/hd/2.m4s",
+	})
 	if w.Segments[1].Place.Period != "ad" || w.Segments[2].Place.Period != "film2" {
 		t.Errorf("segments are not keyed by their Period: %+v", w.Segments)
 	}
@@ -158,7 +172,9 @@ func TestSoundKeepsItsLanguageAndLayoutAcrossPeriods(t *testing.T) {
     </AdaptationSet></Period>
 </MPD>`
 	w := window(t, map[string]string{"/live/manifest.mpd": body}, media.TrackAudio, "fr-51", time.Time{})
-	same(t, uris(w), []string{"https://cdn.example/live/film/fr-51/1.m4s", "https://cdn.example/live/next/fr-51b/1.m4s"})
+	same(t, uris(w), []string{
+		"https://cdn.example/live/film/fr-51/1.m4s", "https://cdn.example/live/next/fr-51b/1.m4s",
+	})
 }
 
 func TestAnIdIsTheRepresentationOfTheKindTheInputReads(t *testing.T) {
@@ -196,7 +212,9 @@ func TestAFiniteLiveTimelineDoesNotPublishFutureSegments(t *testing.T) {
     <SegmentTimeline><S t="0" d="2" r="20"/></SegmentTimeline></SegmentTemplate>
     <Representation id="v" height="360"/></AdaptationSet></Period></MPD>`
 	w := window(t, map[string]string{"/live/manifest.mpd": body}, media.TrackVideo, "v", at(21))
-	same(t, uris(w), []string{"https://cdn.example/live/14.m4s", "https://cdn.example/live/16.m4s", "https://cdn.example/live/18.m4s"})
+	same(t, uris(w), []string{
+		"https://cdn.example/live/14.m4s", "https://cdn.example/live/16.m4s", "https://cdn.example/live/18.m4s",
+	})
 }
 
 func TestATimelineStopsListingAtThePeriodEnd(t *testing.T) {
@@ -241,10 +259,16 @@ func silent(ctx context.Context) (string, error) {
 // readClocked reads the presentation client's clock times, and returns what lists its next window within patience.
 func readClocked(t *testing.T, client *clocked) func(patience time.Duration) (timeline.Window, error) {
 	t.Helper()
-	client.ByPath = map[string]string{"/live/manifest.mpd": mpdOpen + `type="dynamic" availabilityStartTime="2000-01-01T00:00:00Z"><Period id="p" start="PT0S">
+	client.ByPath = map[string]string{"/live/manifest.mpd": mpdOpen +
+		`type="dynamic" availabilityStartTime="2000-01-01T00:00:00Z"><Period id="p" start="PT0S">
   <AdaptationSet contentType="video"><SegmentTemplate timescale="1" duration="4" media="$Number$.m4s"/><Representation id="hd" height="720"/></AdaptationSet></Period>
   <UTCTiming schemeIdUri="urn:mpeg:dash:utc:http-iso:2014" value="https://clock.example/a https://clock.example/b"/></MPD>`}
-	in := media.Input{ID: media.PrimaryInputID, URL: sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"), Representation: "hd", ContentType: media.DASH}
+	in := media.Input{
+		ID:             media.PrimaryInputID,
+		URL:            sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"),
+		Representation: "hd",
+		ContentType:    media.DASH,
+	}
 	follow := Format{}.Timeline(client, in, media.TrackVideo).Source
 	return func(patience time.Duration) (timeline.Window, error) {
 		ctx, cancel := context.WithTimeout(t.Context(), patience)
@@ -322,7 +346,11 @@ func TestAnOffsetAvailabilityListsTheSegmentStillInProduction(t *testing.T) {
 func TestALivePresentationWithNoStartIsRefused(t *testing.T) {
 	const body = mpdOpen + `type="dynamic"><Period><AdaptationSet contentType="video">
     <SegmentTemplate timescale="1" duration="2" media="$Number$.m4s"/><Representation id="v" height="360"/></AdaptationSet></Period></MPD>`
-	in := media.Input{ID: media.PrimaryInputID, URL: sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"), Representation: "v"}
+	in := media.Input{
+		ID:             media.PrimaryInputID,
+		URL:            sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"),
+		Representation: "v",
+	}
 	f := Format{}.Timeline(&sourcetest.Document{Body: body, Status: http.StatusOK}, in, media.TrackVideo)
 	if _, err := f.Source.Window(t.Context()); err == nil {
 		t.Error("placed a live edge with no availabilityStartTime")
@@ -335,7 +363,8 @@ func TestAListInheritsFromItsSetAttributeByAttribute(t *testing.T) {
   <Representation id="v" height="360"><SegmentList><SegmentURL media="1.m4s"/><SegmentURL media="2.m4s"/></SegmentList></Representation>
   </AdaptationSet></Period></MPD>`
 	w := window(t, map[string]string{"/live/manifest.mpd": body}, media.TrackVideo, "v", time.Time{})
-	if len(w.Segments) != 2 || w.Segments[1].Duration != 2*time.Second || w.Segments[1].Map == nil || w.Segments[1].Map.URI != "https://cdn.example/live/init.mp4" {
+	if len(w.Segments) != 2 || w.Segments[1].Duration != 2*time.Second || w.Segments[1].Map == nil ||
+		w.Segments[1].Map.URI != "https://cdn.example/live/init.mp4" {
 		t.Errorf("segments = %+v, want two 2s segments under the set's init", w.Segments)
 	}
 }
@@ -345,7 +374,8 @@ func TestATemplatesInitializationElementNamesItsInit(t *testing.T) {
   <SegmentTemplate media="$Number$.m4s" duration="1"><Initialization sourceURL="head.mp4"/></SegmentTemplate>
   <Representation id="v" height="360"/></AdaptationSet></Period></MPD>`
 	w := window(t, map[string]string{"/live/manifest.mpd": body}, media.TrackVideo, "v", time.Time{})
-	if len(w.Segments) != 2 || w.Segments[0].Map == nil || w.Segments[0].Map.URI != "https://cdn.example/live/head.mp4" {
+	if len(w.Segments) != 2 || w.Segments[0].Map == nil ||
+		w.Segments[0].Map.URI != "https://cdn.example/live/head.mp4" {
 		t.Errorf("segments = %+v, want the Initialization element's init", w.Segments)
 	}
 }
@@ -367,8 +397,13 @@ func TestAnIndexWithNoStatedInitTakesWhatPrecedesIt(t *testing.T) {
 }
 
 func TestARepresentationNamingNothingIsRefused(t *testing.T) {
-	const body = mpdOpen + `type="static"><Period duration="PT2S"><AdaptationSet contentType="video"><Representation id="v" height="360"/></AdaptationSet></Period></MPD>`
-	in := media.Input{ID: media.PrimaryInputID, URL: sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"), Representation: "v"}
+	const body = mpdOpen +
+		`type="static"><Period duration="PT2S"><AdaptationSet contentType="video"><Representation id="v" height="360"/></AdaptationSet></Period></MPD>`
+	in := media.Input{
+		ID:             media.PrimaryInputID,
+		URL:            sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"),
+		Representation: "v",
+	}
 	f := Format{}.Timeline(&sourcetest.Document{Body: body, Status: http.StatusOK}, in, media.TrackVideo)
 	if _, err := f.Source.Window(t.Context()); err == nil {
 		t.Error("read the presentation itself as the representation's media")
@@ -385,7 +420,10 @@ func TestAnIdReusedAcrossPeriodsIsReadAsTheOneChosen(t *testing.T) {
     <Representation id="x" height="1080"/><Representation id="y" height="360"/></AdaptationSet></Period>
 </MPD>`
 	w := window(t, map[string]string{"/live/manifest.mpd": body}, media.TrackVideo, "0", time.Time{})
-	same(t, uris(w), []string{"https://cdn.example/live/ad/0/1.m4s", "https://cdn.example/live/f/0/1.m4s", "https://cdn.example/live/ad2/y/1.m4s"})
+	same(t, uris(w), []string{
+		"https://cdn.example/live/ad/0/1.m4s", "https://cdn.example/live/f/0/1.m4s",
+		"https://cdn.example/live/ad2/y/1.m4s",
+	})
 }
 
 func TestTheLastNumberedSegmentOfAPeriodStopsWhereThePeriodDoes(t *testing.T) {
@@ -402,7 +440,12 @@ func TestATemplateLongerThanTheURLBudgetIsRefused(t *testing.T) {
 	body := mpdOpen + `type="static"><Period duration="PT4S"><AdaptationSet contentType="video">
   <SegmentTemplate timescale="1" duration="2" media="` + strings.Repeat("a", 4100) + `$Number$.m4s"/>
   <Representation id="v" height="360"/></AdaptationSet></Period></MPD>`
-	in := media.Input{ID: media.PrimaryInputID, URL: sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"), Representation: "v", ContentType: media.DASH}
+	in := media.Input{
+		ID:             media.PrimaryInputID,
+		URL:            sourcetest.URL(t, "https://cdn.example/live/manifest.mpd"),
+		Representation: "v",
+		ContentType:    media.DASH,
+	}
 	f := Format{}.Timeline(&sourcetest.Document{Body: body, Status: http.StatusOK}, in, media.TrackVideo)
 	if _, err := f.Source.Window(t.Context()); err == nil || !strings.Contains(err.Error(), "URL budget") {
 		t.Errorf("Window = %v, want the template refused for its length", err)

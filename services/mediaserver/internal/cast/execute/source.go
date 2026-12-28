@@ -28,8 +28,11 @@ func (s *sourceReads) open(program media.Program) (encoding.ProgramSource, error
 	return encoding.NewProgramSource(program, s.attempt.Fetch, s.Binary, s.InputArgs)
 }
 
-// follow points the inputs whose timelines castor keeps at castor's republished playlists, which unfollow gives back; ctx bounds only opening them.
-func (s *sourceReads) follow(ctx context.Context, program media.Program) (followed media.Program, unfollow func() error, err error) {
+// follow points inputs at castor's republished playlists, which unfollow gives back; ctx bounds only opening them.
+func (s *sourceReads) follow(
+	ctx context.Context,
+	program media.Program,
+) (followed media.Program, unfollow func() error, err error) {
 	serving, stop := context.WithCancel(s.ctx)
 	detach := context.AfterFunc(ctx, stop)
 	followed, release, err := s.Timelines.Republish(serving, program)
@@ -57,7 +60,7 @@ func (e *timelineUnreadable) Error() string {
 
 func (e *timelineUnreadable) Unwrap() error { return e.err }
 
-// at starts reading program, as rung, from start into spool on the clock of from, released with rel; a known probe of the program spares measuring it again.
+// at reads program from start into spool on the clock of from, released with rel; a known probe spares measuring again.
 func (s *sourceReads) at(
 	ctx context.Context,
 	rel *teardown.Scope,
@@ -87,7 +90,9 @@ func (s *sourceReads) at(
 	if known != nil {
 		probe = *known
 	} else {
-		measured := inspection.Measure(ctx, "the source this cast reads again", s.Probes.Source(followed, read.ProbeInputs()))
+		measured := inspection.Measure(
+			ctx, "the source this cast reads again", s.Probes.Source(followed, read.ProbeInputs()),
+		)
 		if !measured.Complete {
 			return nil, first, fmt.Errorf("the source could not be measured to read it again")
 		}

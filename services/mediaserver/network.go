@@ -43,7 +43,9 @@ func lanIP(ctx context.Context, iface string) (string, error) {
 	if iface == "" {
 		var err error
 		if held, err = defaultRouteAddrs(ctx); err != nil {
-			return "", fmt.Errorf("detecting default-route address (set servers.media.network.interface to pin one): %w", err)
+			return "", fmt.Errorf(
+				"detecting default-route address (set servers.media.network.interface to pin one): %w", err,
+			)
 		}
 	} else {
 		pinned, err := net.InterfaceByName(iface)
@@ -72,7 +74,10 @@ func lanIP(ctx context.Context, iface string) (string, error) {
 func defaultRouteAddrs(ctx context.Context) ([]netip.Addr, error) {
 	var held []netip.Addr
 	var failed []error
-	for _, probe := range []struct{ network, target string }{{"udp4", "8.8.8.8:53"}, {"udp6", "[2001:4860:4860::8888]:53"}} {
+	for _, probe := range []struct{ network, target string }{
+		{"udp4", "8.8.8.8:53"},
+		{"udp6", "[2001:4860:4860::8888]:53"},
+	} {
 		conn, err := (&net.Dialer{}).DialContext(ctx, probe.network, probe.target)
 		if err != nil {
 			failed = append(failed, err)

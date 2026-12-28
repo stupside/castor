@@ -31,8 +31,11 @@ func TestAudioLeadingVideoRetainsNormalizedPictureOffset(t *testing.T) {
 	}
 	// AAC priming may shift the common origin by one packet, but may not erase
 	// the two-second delay before the selected picture begins.
-	if info.VideoStartOffset == nil || *info.VideoStartOffset < 2*time.Second || *info.VideoStartOffset > 2100*time.Millisecond {
-		t.Fatalf("picture offset=%v known=%v, want approximately 2s", info.VideoStartOffset, info.VideoStartOffset != nil)
+	if info.VideoStartOffset == nil || *info.VideoStartOffset < 2*time.Second ||
+		*info.VideoStartOffset > 2100*time.Millisecond {
+		t.Fatalf(
+			"picture offset=%v known=%v, want approximately 2s", info.VideoStartOffset, info.VideoStartOffset != nil,
+		)
 	}
 	if info.Start < 6*time.Second {
 		t.Fatalf("fixture lost its nonzero origin: %v", info.Start)

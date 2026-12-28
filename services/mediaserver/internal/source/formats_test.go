@@ -31,7 +31,12 @@ func TestIdentifyKeepsNamedFormatsAndSniffsIncompleteManifests(t *testing.T) {
 			t.Errorf("a named format fetched %v, want no request", asked)
 		}
 	}
-	if got := formats.Identify(t.Context(), &sourcetest.Document{Status: 403}, sourcetest.URL(t, "https://cdn.example/index"), nil); got != "" {
+	if got := formats.Identify(
+		t.Context(),
+		&sourcetest.Document{Status: 403},
+		sourcetest.URL(t, "https://cdn.example/index"),
+		nil,
+	); got != "" {
 		t.Errorf("a refused sniff identified %q, want unknown", got)
 	}
 }
@@ -51,7 +56,9 @@ func TestALinkIsNamedByTheFormatThatDeclaresItsName(t *testing.T) {
 
 func TestAMIMETypeAnnouncesItsFormatUnderAnyAlias(t *testing.T) {
 	formats := source.Formats{hls.Format{}, dash.Format{}}
-	for _, read := range []string{media.HLS, media.DASH, media.MP4, media.MKV, media.WebM, media.AVI, media.MOV, media.MPEGTS, media.FLV} {
+	for _, read := range []string{
+		media.HLS, media.DASH, media.MP4, media.MKV, media.WebM, media.AVI, media.MOV, media.MPEGTS, media.FLV,
+	} {
 		if got := formats.Announced(read); got != read {
 			t.Errorf("Announced(%q) = %q, want it unchanged", read, got)
 		}

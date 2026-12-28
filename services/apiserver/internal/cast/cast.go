@@ -35,10 +35,15 @@ type view struct {
 
 func newCast(id string, device *castorv1.Device, req *castorv1.CastRequest, stop context.CancelCauseFunc) *cast {
 	return &cast{
-		id: id, device: device,
-		source: proto.CloneOf(req.GetSource()), mediaInfo: proto.CloneOf(req.GetMediaInfo()), start: req.GetStart().AsDuration(),
-		stop: stop,
-		now:  latest.New(view{status: &castorv1.CastStatus{State: &castorv1.CastStatus_Connecting{Connecting: &emptypb.Empty{}}}}),
+		id:        id,
+		device:    device,
+		source:    proto.CloneOf(req.GetSource()),
+		mediaInfo: proto.CloneOf(req.GetMediaInfo()),
+		start:     req.GetStart().AsDuration(),
+		stop:      stop,
+		now: latest.New(view{
+			status: &castorv1.CastStatus{State: &castorv1.CastStatus_Connecting{Connecting: &emptypb.Empty{}}},
+		}),
 		done: make(chan struct{}),
 	}
 }

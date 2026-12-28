@@ -42,7 +42,11 @@ func (Family) Discover(ctx context.Context) ([]device.Info, error) {
 }
 
 // readDescriptions reads the answering devices' descriptions together, so one that never answers hides no other.
-func readDescriptions(ctx context.Context, responses []*http.Response, read func(context.Context, *url.URL) (*goupnp.RootDevice, error)) []device.Info {
+func readDescriptions(
+	ctx context.Context,
+	responses []*http.Response,
+	read func(context.Context, *url.URL) (*goupnp.RootDevice, error),
+) []device.Info {
 	found := make([]device.Info, len(responses))
 	var readers errgroup.Group
 	readers.SetLimit(descriptionReaders)
@@ -54,7 +58,10 @@ func readDescriptions(ctx context.Context, responses []*http.Response, read func
 			}
 			root, err := read(ctx, location)
 			if err != nil {
-				slog.WarnContext(ctx, "dlna device answered without describing itself", "location", location.String(), "error", err)
+				slog.WarnContext(
+					ctx, "dlna device answered without describing itself",
+					"location", location.String(), "error", err,
+				)
 				return nil
 			}
 			found[i] = device.Info{

@@ -17,7 +17,8 @@ type Adapter struct{}
 func (Adapter) Select(f media.FormatSupport, c *output.Captions) (output.Plan, bool) {
 	switch f.Transport {
 	case media.TransportHLS, media.TransportHLSWebVTT:
-		if c != nil && (f.Transport != media.TransportHLSWebVTT || c.Cues == nil || c.VideoOffset < 0 || c.VideoOffset >= CaptionSegmentDuration) {
+		if c != nil && (f.Transport != media.TransportHLSWebVTT || c.Cues == nil || c.VideoOffset < 0 ||
+			c.VideoOffset >= CaptionSegmentDuration) {
 			return nil, false
 		}
 		return hlsPlan{captions: c}, true
@@ -39,7 +40,11 @@ const (
 
 func format() container.Format {
 	return container.Format{
-		ContentType: media.HLS, Extension: ".m3u8", Muxer: ffmpeg.FormatHLS, Delivery: container.DeliverSegmented, Framing: media.FramingOutOfBand,
+		ContentType: media.HLS,
+		Extension:   ".m3u8",
+		Muxer:       ffmpeg.FormatHLS,
+		Delivery:    container.DeliverSegmented,
+		Framing:     media.FramingOutOfBand,
 		Tuning: container.Tuning{Args: []string{
 			"-hls_time", strconv.FormatFloat(CaptionSegmentDuration.Seconds(), 'f', -1, 64),
 			"-hls_list_size", strconv.Itoa(captionWindowSegments),

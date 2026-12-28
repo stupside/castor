@@ -18,7 +18,6 @@ var captionKinds = map[mediav1.CaptionFormat]string{
 	mediav1.CaptionFormat_CAPTION_FORMAT_VTT: "vtt",
 }
 
-// streamingHeaders are DLNA's streaming transfer headers.
 var streamingHeaders = map[string]string{
 	"Connection":            "close",
 	"Accept-Ranges":         "none",
@@ -49,10 +48,11 @@ func stated(entry sinkEntry, play *mediav1.DeviceCommand_Play) string {
 		// No DLNA parameter describes a playlist.
 		return "*"
 	}
-	return streamFeatures(entry, play.GetProgressive().GetRuntime().GetSeek() == mediav1.DeviceCommand_Play_Runtime_SEEK_TIME)
+	return streamFeatures(
+		entry, play.GetProgressive().GetRuntime().GetSeek() == mediav1.DeviceCommand_Play_Runtime_SEEK_TIME,
+	)
 }
 
-// streamFeatures is shared by DIDL metadata and the response headers.
 func streamFeatures(entry sinkEntry, timeSeek bool) string {
 	var params []string
 	if profile, ok := entry.profile(); ok {
@@ -160,7 +160,6 @@ func announcedLength(playback device.Playback) time.Duration {
 	return playback.Duration()
 }
 
-// clock is d as UPnP writes a time, H:MM:SS.
 func clock(d time.Duration) string {
 	s := int(d.Round(time.Second).Seconds())
 	return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)

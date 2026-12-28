@@ -163,13 +163,16 @@ func (m *Machine[S, E]) Take(ctx context.Context, e E) bool {
 		return false
 	}
 	if err != nil {
-		slog.WarnContext(ctx, "a state machine did not take an event its state takes", "state", m.State(), "event", e, "error", err)
+		slog.WarnContext(
+			ctx, "a state machine did not take an event its state takes",
+			"state", m.State(), "event", e, "error", err,
+		)
 		return false
 	}
 	return true
 }
 
-// FireOrFail takes e, and where the state does not take it takes fail instead, so the machine stops its normal way; it returns what went wrong.
+// FireOrFail takes e, or fail where the state does not take e, so the machine still stops; it returns what went wrong.
 func (m *Machine[S, E]) FireOrFail(ctx context.Context, e, fail E) error {
 	err := m.Fire(ctx, e)
 	if err != nil && m.Can(fail) {

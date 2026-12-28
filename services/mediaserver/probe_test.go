@@ -34,7 +34,10 @@ func TestWrappedSegmentsAreMeasuredAndReadAsVideo(t *testing.T) {
 			t.Skip(err)
 		}
 	}
-	ts, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=160x96:r=25", "-t", "1", "-c:v", "mpeg2video", "-f", "mpegts", "pipe:1").Output()
+	ts, err := exec.CommandContext(
+		t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=160x96:r=25", "-t", "1",
+		"-c:v", "mpeg2video", "-f", "mpegts", "pipe:1",
+	).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,15 +195,25 @@ func TestWrappedSegmentsAreMeasuredAndReadAsVideo(t *testing.T) {
 	} {
 		t.Run(tc.path+" "+tc.mime, func(t *testing.T) {
 			u, _ := url.Parse(server.URL + tc.path)
-			ranker := rank.New(rank.Config{ProbeMaxConcurrency: 1}, 0, nil, func(ctx context.Context, s *source.Stream) (source.Inspection, error) {
-				return (candidateProbe{stream: s, client: client, resolver: resolver, timelines: timelines, binary: probe.FFprobe("ffprobe")}).Inspect(ctx)
+			ranker := rank.New(rank.Config{ProbeMaxConcurrency: 1}, 0, nil, func(
+				ctx context.Context,
+				s *source.Stream,
+			) (source.Inspection, error) {
+				return (candidateProbe{
+					stream:    s,
+					client:    client,
+					resolver:  resolver,
+					timelines: timelines,
+					binary:    probe.FFprobe("ffprobe"),
+				}).Inspect(ctx)
 			})
 			measured, err := (caster{Ranker: ranker}).Measure(t.Context(), &source.Stream{
 				URL:         u,
 				ContentType: tc.mime,
 				Headers:     http.Header{"Authorization": {"Bearer fixture"}},
 			})
-			if err != nil || measured.Probe == nil || measured.Probe.VideoHeight != 96 || measured.ContentType != media.HLS {
+			if err != nil || measured.Probe == nil || measured.Probe.VideoHeight != 96 ||
+				measured.ContentType != media.HLS {
 				t.Fatalf("HLS MIME alias was not measured as video: %+v, %v", measured, err)
 			}
 			resolved, err := resolver.Resolve(t.Context(), measured, source.Rendition{}, 0)
@@ -214,10 +227,22 @@ func TestWrappedSegmentsAreMeasuredAndReadAsVideo(t *testing.T) {
 	}
 	t.Run("container MIME with parameters", func(t *testing.T) {
 		u, _ := url.Parse(server.URL + "/plain.ts")
-		ranker := rank.New(rank.Config{ProbeMaxConcurrency: 1}, 0, nil, func(ctx context.Context, s *source.Stream) (source.Inspection, error) {
-			return (candidateProbe{stream: s, client: client, resolver: resolver, timelines: timelines, binary: probe.FFprobe("ffprobe")}).Inspect(ctx)
+		ranker := rank.New(rank.Config{ProbeMaxConcurrency: 1}, 0, nil, func(
+			ctx context.Context,
+			s *source.Stream,
+		) (source.Inspection, error) {
+			return (candidateProbe{
+				stream:    s,
+				client:    client,
+				resolver:  resolver,
+				timelines: timelines,
+				binary:    probe.FFprobe("ffprobe"),
+			}).Inspect(ctx)
 		})
-		measured, err := (caster{Ranker: ranker}).Measure(t.Context(), &source.Stream{URL: u, ContentType: "Video/MP2T; charset=binary"})
+		measured, err := (caster{Ranker: ranker}).Measure(t.Context(), &source.Stream{
+			URL:         u,
+			ContentType: "Video/MP2T; charset=binary",
+		})
 		if err != nil || measured.Probe == nil || measured.ContentType != media.MPEGTS {
 			t.Fatalf("container MIME was not measured as its content type: %+v, %v", measured, err)
 		}
@@ -231,8 +256,17 @@ func TestWrappedSegmentsAreMeasuredAndReadAsVideo(t *testing.T) {
 	})
 	t.Run("static image rejected", func(t *testing.T) {
 		u, _ := url.Parse(server.URL + "/image.png")
-		ranker := rank.New(rank.Config{ProbeMaxConcurrency: 1}, 0, nil, func(ctx context.Context, s *source.Stream) (source.Inspection, error) {
-			return (candidateProbe{stream: s, client: client, resolver: resolver, timelines: timelines, binary: probe.FFprobe("ffprobe")}).Inspect(ctx)
+		ranker := rank.New(rank.Config{ProbeMaxConcurrency: 1}, 0, nil, func(
+			ctx context.Context,
+			s *source.Stream,
+		) (source.Inspection, error) {
+			return (candidateProbe{
+				stream:    s,
+				client:    client,
+				resolver:  resolver,
+				timelines: timelines,
+				binary:    probe.FFprobe("ffprobe"),
+			}).Inspect(ctx)
 		})
 		if _, err := ranker.Rank(t.Context(), []*source.Stream{{URL: u, ContentType: "image/png"}}); err == nil {
 			t.Fatal("static image admitted")
@@ -246,11 +280,16 @@ func TestTheLanguageAMasterDeclaresIsTheProbedSounds(t *testing.T) {
 			t.Skip(err)
 		}
 	}
-	video, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=160x96:r=25", "-t", "1", "-c:v", "mpeg2video", "-f", "mpegts", "pipe:1").Output()
+	video, err := exec.CommandContext(
+		t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=160x96:r=25", "-t", "1",
+		"-c:v", "mpeg2video", "-f", "mpegts", "pipe:1",
+	).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	sound, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-c:a", "aac", "-f", "mpegts", "pipe:1").Output()
+	sound, err := exec.CommandContext(
+		t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-c:a", "aac", "-f", "mpegts", "pipe:1",
+	).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +311,13 @@ func TestTheLanguageAMasterDeclaresIsTheProbedSounds(t *testing.T) {
 	defer server.Close()
 	client := web.New(fetchTimeout)
 	u, _ := url.Parse(server.URL + "/master.m3u8")
-	p := candidateProbe{stream: &source.Stream{URL: u}, client: client, resolver: source.NewResolver(client, 0, []string{"fr"}, formats), timelines: follow.New(client, formats, follow.Repackager("ffmpeg")), binary: probe.FFprobe("ffprobe")}
+	p := candidateProbe{
+		stream:    &source.Stream{URL: u},
+		client:    client,
+		resolver:  source.NewResolver(client, 0, []string{"fr"}, formats),
+		timelines: follow.New(client, formats, follow.Repackager("ffmpeg")),
+		binary:    probe.FFprobe("ffprobe"),
+	}
 	inspection, err := p.Inspect(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +337,10 @@ func TestACandidateIsProbedWithTheTermsItsReaderOpensItWith(t *testing.T) {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse("https://origin.test/movie.mp4")
-	if _, err := (candidateProbe{stream: &source.Stream{URL: u, ContentType: media.MP4}, binary: probe.FFprobe(ffprobe)}).Inspect(t.Context()); err != nil {
+	if _, err := (candidateProbe{
+		stream: &source.Stream{URL: u, ContentType: media.MP4},
+		binary: probe.FFprobe(ffprobe),
+	}).Inspect(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	opened, err := os.ReadFile(argv)
@@ -319,8 +367,14 @@ func TestACandidateWhoseOriginKeepsRefusingIsAnsweredPromptly(t *testing.T) {
 	defer origin.Close()
 	u, _ := url.Parse(origin.URL + "/movie.mp4")
 	began := time.Now()
-	_, _ = candidateProbe{stream: &source.Stream{URL: u, ContentType: media.MP4}, binary: probe.FFprobe(binary)}.Inspect(t.Context())
+	_, _ = candidateProbe{
+		stream: &source.Stream{URL: u, ContentType: media.MP4},
+		binary: probe.FFprobe(binary),
+	}.Inspect(t.Context())
 	if took := time.Since(began); took > 10*time.Second || asked.Load() < 2 {
-		t.Errorf("a candidate refused with 503 was answered after %v and %d requests, want it retried, then answered within seconds", took, asked.Load())
+		t.Errorf(
+			"a candidate refused with 503 was answered after %v and %d requests, want it retried, then answered within seconds",
+			took, asked.Load(),
+		)
 	}
 }

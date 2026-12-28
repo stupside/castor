@@ -27,7 +27,8 @@ func parse(piece string) (cues []cue, offset time.Duration, mapped bool) {
 	for block := range strings.SplitSeq(piece, "\n\n") {
 		lines := strings.Split(strings.Trim(block, "\n"), "\n")
 		first := strings.TrimSpace(lines[0])
-		if first == "NOTE" || strings.HasPrefix(first, "NOTE ") || strings.HasPrefix(first, "NOTE\t") || first == "STYLE" || first == "REGION" {
+		if first == "NOTE" || strings.HasPrefix(first, "NOTE ") || strings.HasPrefix(first, "NOTE\t") ||
+			first == "STYLE" || first == "REGION" {
 			continue
 		}
 		if documentHeader(block, "WEBVTT") {
@@ -128,7 +129,8 @@ func documentHeader(body, signature string) bool {
 	body = captionNewlines.Replace(body)
 	line, _, _ := strings.Cut(strings.TrimPrefix(body, bom), "\n")
 	line = strings.TrimSuffix(line, "\r")
-	return line == signature || signature == "WEBVTT" && (strings.HasPrefix(line, "WEBVTT ") || strings.HasPrefix(line, "WEBVTT\t"))
+	return line == signature ||
+		signature == "WEBVTT" && (strings.HasPrefix(line, "WEBVTT ") || strings.HasPrefix(line, "WEBVTT\t"))
 }
 
 func headerHasMap(piece string) bool {

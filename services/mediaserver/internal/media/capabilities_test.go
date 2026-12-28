@@ -16,7 +16,17 @@ func TestAnUnidentifiedTrackCannotAuthorizePlayback(t *testing.T) {
 }
 
 func TestDeviceCanCopyVideo(t *testing.T) {
-	envelope := Capabilities{Formats: []FormatSupport{{Transport: TransportMP4, Video: VideoSupport{Codec: CodecH264, Profiles: []Profile{"Constrained Baseline", "Baseline", "Main", "High"}}}}}
+	envelope := Capabilities{
+		Formats: []FormatSupport{
+			{
+				Transport: TransportMP4,
+				Video: VideoSupport{
+					Codec:    CodecH264,
+					Profiles: []Profile{"Constrained Baseline", "Baseline", "Main", "High"},
+				},
+			},
+		},
+	}
 	base := ProbeInfo{VideoCodec: CodecH264, VideoProfile: "High", VideoHeight: 1080, VideoBitDepth: 8}
 	for _, tt := range []struct {
 		name   string
@@ -41,7 +51,12 @@ func TestDeviceCanCopyVideo(t *testing.T) {
 }
 
 func TestDeviceCanCopyAudio(t *testing.T) {
-	envelope := Capabilities{Formats: []FormatSupport{{Transport: TransportMP4, Audio: AudioSupport{Codec: CodecAAC, MaxChannels: 2}}, {Transport: TransportMP4, Audio: AudioSupport{Codec: CodecAC3}}}}
+	envelope := Capabilities{
+		Formats: []FormatSupport{
+			{Transport: TransportMP4, Audio: AudioSupport{Codec: CodecAAC, MaxChannels: 2}},
+			{Transport: TransportMP4, Audio: AudioSupport{Codec: CodecAC3}},
+		},
+	}
 	for _, tt := range []struct {
 		name  string
 		codec Codec
@@ -71,56 +86,24 @@ func TestAudioOnlyCapabilities(t *testing.T) {
 	}
 }
 
-func TestWrappedHLSRequiresOneCompatibleEnvelope(t *testing.T) {
-	device := Capabilities{Formats: []FormatSupport{
-		{Transport: TransportHLS, Video: VideoSupport{Codec: CodecH264}},
-		{Transport: TransportHLS, Video: VideoSupport{Codec: CodecHEVC}, ExtraSegments: SegmentEncodings{"one"}},
-	}}
-	plain := ProbeInfo{VideoCodec: CodecH264, VideoBitDepth: 8}
-	if !device.CanPlaySourceIn(HLS, plain) {
+func TestAWrappedSourceIsPlayedOnlyOnceUnwrapped(t *testing.T) {
+	device := Capabilities{Formats: []FormatSupport{{Transport: TransportHLS, Video: VideoSupport{Codec: CodecH264}}}}
+	info := ProbeInfo{VideoCodec: CodecH264, VideoBitDepth: 8}
+	info.SourceSegments.Add("")
+	if !device.CanPlaySourceIn(HLS, info) {
 		t.Fatal("ordinary HLS rejected")
 	}
-	plain.SourceSegments = SegmentEncodings{"one"}
-	if device.CanPlaySourceIn(HLS, plain) {
-		t.Fatal("combined incompatible HLS envelopes")
-	}
-	wrappedHEVC := ProbeInfo{VideoCodec: CodecHEVC, VideoBitDepth: 8, SourceSegments: SegmentEncodings{"one"}}
-	if !device.CanPlaySourceIn(HLS, wrappedHEVC) {
-		t.Fatal("wrapped HLS rejected by a compatible envelope")
-	}
-	wrappedHEVC.SourceSegments.Add("two")
-	if !device.CanPlayIn(HLS, wrappedHEVC) {
-		t.Fatal("decoded output was rejected because of the source encodings")
-	}
-	device.Formats = append(device.Formats, FormatSupport{
-		Transport:     TransportHLS,
-		Video:         VideoSupport{Codec: CodecHEVC},
-		ExtraSegments: SegmentEncodings{"two"},
-	})
-	if device.CanPlaySourceIn(HLS, wrappedHEVC) {
-		t.Fatal("handed off mixed segments to a receiver that only supports one encoding")
-	}
-	device.Formats[1].ExtraSegments.Add("two")
-	if !device.CanPlaySourceIn(HLS, wrappedHEVC) {
-		t.Fatal("receiver supports every observed segment format")
-	}
-}
-
-func TestSourceEncodingsApplyIndependentlyOfTransport(t *testing.T) {
-	device := Capabilities{Formats: []FormatSupport{{
-		Transport: TransportMPEGTS,
-		Video:     VideoSupport{Codec: CodecH264},
-	}}}
-	info := ProbeInfo{VideoCodec: CodecH264, VideoBitDepth: 8}
-	for _, observed := range []SegmentEncoding{"", "a", "b", "a"} {
+	for _, observed := range []SegmentEncoding{"a", "b", "a"} {
 		info.SourceSegments.Add(observed)
 	}
-	if len(info.SourceSegments) != 2 || device.CanPlaySourceIn(MPEGTS, info) {
-		t.Fatalf("unexpected requirements for the source: %v", info.SourceSegments)
+	if len(info.SourceSegments) != 2 {
+		t.Errorf("observed encodings %v, want each once", info.SourceSegments)
 	}
-	device.Formats[0].ExtraSegments = SegmentEncodings{"b", "a"}
-	if !device.CanPlaySourceIn(MPEGTS, info) {
-		t.Fatal("receiver supports all source encodings in a different order")
+	if device.CanPlaySourceIn(HLS, info) {
+		t.Error("a wrapped source was taken for one the device plays")
+	}
+	if !device.CanPlayIn(HLS, info) {
+		t.Error("decoded output was rejected because of the source's encodings")
 	}
 }
 
@@ -147,20 +130,32 @@ func TestTheHalvesAReceiverRefusesAreNamed(t *testing.T) {
 	}
 }
 
-func TestAnInterlacedPictureIsPlayedOnlyByADeviceThatDeinterlaces(t *testing.T) {
-	interlaced := ProbeInfo{VideoCodec: CodecH264, VideoProfile: "High", VideoHeight: 1080, VideoBitDepth: 8, VideoInterlaced: true}
-	for _, deinterlaces := range []bool{false, true} {
-		caps := Capabilities{Deinterlaces: deinterlaces, Formats: []FormatSupport{{Transport: TransportMPEGTS, Video: VideoSupport{Codec: CodecH264}}}}
-		if caps.CanCopyVideo(interlaced) != deinterlaces || caps.CanPlayIn(MPEGTS, interlaced) != deinterlaces || caps.Refused(MPEGTS, interlaced).Video == deinterlaces {
-			t.Errorf("deinterlaces %t: copy %t, plays %t, refused %v", deinterlaces, caps.CanCopyVideo(interlaced), caps.CanPlayIn(MPEGTS, interlaced), caps.Refused(MPEGTS, interlaced))
-		}
+func TestAnInterlacedPictureIsPlayedNowhereAsItIs(t *testing.T) {
+	interlaced := ProbeInfo{
+		VideoCodec:      CodecH264,
+		VideoProfile:    "High",
+		VideoHeight:     1080,
+		VideoBitDepth:   8,
+		VideoInterlaced: true,
+	}
+	caps := Capabilities{Formats: []FormatSupport{{Transport: TransportMPEGTS, Video: VideoSupport{Codec: CodecH264}}}}
+	if caps.CanCopyVideo(interlaced) || caps.CanPlayIn(MPEGTS, interlaced) || !caps.Refused(MPEGTS, interlaced).Video {
+		t.Errorf(
+			"copy %t, plays %t, refused %v; want it encoded", caps.CanCopyVideo(interlaced),
+			caps.CanPlayIn(MPEGTS, interlaced), caps.Refused(MPEGTS, interlaced),
+		)
 	}
 }
 
 func TestSoundAboveWhatDevicesPlayIsPlayedNowhere(t *testing.T) {
 	hiRes := ProbeInfo{AudioCodec: CodecAAC, AudioChannels: 2, AudioSampleRate: 96000}
-	caps := Capabilities{Formats: []FormatSupport{{Transport: TransportMP4, Audio: AudioSupport{Codec: CodecAAC, MaxChannels: 2}}}}
+	caps := Capabilities{
+		Formats: []FormatSupport{{Transport: TransportMP4, Audio: AudioSupport{Codec: CodecAAC, MaxChannels: 2}}},
+	}
 	if caps.CanCopyAudio(hiRes) || caps.CanPlayIn(MP4, hiRes) || caps.CanPlaySourceIn(MP4, hiRes) {
-		t.Errorf("96 kHz sound: copy %t, plays %t, source plays %t, want none: no device castor serves plays it", caps.CanCopyAudio(hiRes), caps.CanPlayIn(MP4, hiRes), caps.CanPlaySourceIn(MP4, hiRes))
+		t.Errorf(
+			"96 kHz sound: copy %t, plays %t, source plays %t, want none: no device castor serves plays it",
+			caps.CanCopyAudio(hiRes), caps.CanPlayIn(MP4, hiRes), caps.CanPlaySourceIn(MP4, hiRes),
+		)
 	}
 }

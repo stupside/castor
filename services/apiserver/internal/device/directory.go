@@ -45,7 +45,15 @@ var errShutdown = errors.New("server shutting down")
 // NewDirectory lists devices from find and lends them through reach.
 func NewDirectory(reach Registry, find Discovery) *Directory {
 	serving, shut := context.WithCancelCause(context.Background())
-	return &Directory{reach: reach, find: find, resolve: net.DefaultResolver.LookupIPAddr, seen: discoveries{}, leases: map[string]*lease{}, watchers: admission.New(serving, watcherCapacity), shut: shut}
+	return &Directory{
+		reach:    reach,
+		find:     find,
+		resolve:  net.DefaultResolver.LookupIPAddr,
+		seen:     discoveries{},
+		leases:   map[string]*lease{},
+		watchers: admission.New(serving, watcherCapacity),
+		shut:     shut,
+	}
 }
 
 // Shutdown ends every watch, which would otherwise outlast a server waiting for its requests.
@@ -57,11 +65,17 @@ const (
 	sweepsMissed = 3
 )
 
-func (d *Directory) WatchDevices(ctx context.Context, _ *castorv1.WatchDevicesRequest, out *connect.ServerStream[castorv1.WatchDevicesResponse]) error {
+func (d *Directory) WatchDevices(
+	ctx context.Context,
+	_ *castorv1.WatchDevicesRequest,
+	out *connect.ServerStream[castorv1.WatchDevicesResponse],
+) error {
 	ctx, leave, err := d.watchers.Enter(ctx)
 	switch {
 	case errors.Is(err, admission.ErrFull):
-		return connect.NewError(connect.CodeResourceExhausted, errors.New("concurrent device watchers capacity exhausted"))
+		return connect.NewError(
+			connect.CodeResourceExhausted, errors.New("concurrent device watchers capacity exhausted"),
+		)
 	case err != nil:
 		return connect.NewError(connect.CodeUnavailable, err)
 	}
@@ -74,7 +88,9 @@ func (d *Directory) WatchDevices(ctx context.Context, _ *castorv1.WatchDevicesRe
 		found, err := d.discover(ctx)
 		switch {
 		case err != nil && first:
-			return d.watchers.Answer(ctx, connect.NewError(connect.CodeUnavailable, fmt.Errorf("discovering devices: %w", err)))
+			return d.watchers.Answer(
+				ctx, connect.NewError(connect.CodeUnavailable, fmt.Errorf("discovering devices: %w", err)),
+			)
 		case err != nil:
 			if ctx.Err() == nil {
 				slog.WarnContext(ctx, "discovering devices", "error", err)
@@ -94,7 +110,10 @@ func (d *Directory) WatchDevices(ctx context.Context, _ *castorv1.WatchDevicesRe
 				}
 			}
 		}
-		next := &castorv1.WatchDevicesResponse{Devices: slices.SortedFunc(maps.Values(present), func(a, b *castorv1.Device) int { return strings.Compare(a.GetId(), b.GetId()) })}
+		devices := slices.SortedFunc(maps.Values(present), func(a, b *castorv1.Device) int {
+			return strings.Compare(a.GetId(), b.GetId())
+		})
+		next := &castorv1.WatchDevicesResponse{Devices: devices}
 		if !proto.Equal(next, sent) {
 			if err := out.Send(next); err != nil {
 				return err
@@ -109,7 +128,10 @@ func (d *Directory) WatchDevices(ctx context.Context, _ *castorv1.WatchDevicesRe
 	}
 }
 
-func (d *Directory) ListDevices(ctx context.Context, _ *castorv1.ListDevicesRequest) (*castorv1.ListDevicesResponse, error) {
+func (d *Directory) ListDevices(
+	ctx context.Context,
+	_ *castorv1.ListDevicesRequest,
+) (*castorv1.ListDevicesResponse, error) {
 	found, err := d.discover(ctx)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("discovering devices: %w", err))

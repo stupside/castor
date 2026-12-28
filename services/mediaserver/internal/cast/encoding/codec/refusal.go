@@ -24,7 +24,7 @@ const (
 	reasonBitrateFloor Reason = "bitrate-floor"
 )
 
-// ceilingOnly is a copy refused for the ceiling alone, which stays a copy castor cannot encode: a ceiling lightens a cast, it never stops one.
+// ceilingOnly is a copy refused for the ceiling alone, kept where castor cannot encode: a ceiling never stops a cast.
 func ceilingOnly(refused []Reason) bool { return slices.Equal(refused, []Reason{reasonBitrateLimit}) }
 
 // refusalRule is one row of an axis's copy-refusal table, with reason and when it applies.

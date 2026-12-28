@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/grandcat/zeroconf"
+
 	"github.com/stupside/castor/services/apiserver/internal/device"
 	"github.com/stupside/castor/services/apiserver/internal/device/lan"
 )
@@ -32,7 +33,8 @@ func TestAReceiverWithOnlyAnIPv6AddressIsFoundByItsRoutableOne(t *testing.T) {
 	entry := receiver(`BRAVIA-VH1-0ddebb36`, castPort, []string{"id=0ddebb36", "fn=Salon", "md=BRAVIA\\ VH1"}, nil,
 		[]net.IP{net.ParseIP("fe80::c71:781:4379:abd8"), net.ParseIP("2a01:cb0a:8001:c063:2dd0:198d:c10c:4dbe")})
 	info, ok := infoOnInterface(entry, holding("en0", "2a01:cb0a:8001:c063::1/64"))
-	if !ok || info.ID != "0ddebb36" || info.Name != "Salon" || info.Address != "2a01:cb0a:8001:c063:2dd0:198d:c10c:4dbe" {
+	if !ok || info.ID != "0ddebb36" || info.Name != "Salon" ||
+		info.Address != "2a01:cb0a:8001:c063:2dd0:198d:c10c:4dbe" {
 		t.Fatalf("infoOnInterface = %+v, %v; want the receiver at its global address", info, ok)
 	}
 }
@@ -54,7 +56,9 @@ func TestLinkLocalDiscoveryPreservesInterface(t *testing.T) {
 }
 
 func TestAReceiverIsReachedByItsIPv4AddressWhereTheInterfaceHoldsThatNetwork(t *testing.T) {
-	entry := receiver("tv", castPort, []string{"id=abc"}, []net.IP{net.ParseIP("192.168.1.50")}, []net.IP{net.ParseIP("2a01:cb0a:8001:c063::50")})
+	entry := receiver("tv", castPort, []string{"id=abc"}, []net.IP{net.ParseIP("192.168.1.50")}, []net.IP{
+		net.ParseIP("2a01:cb0a:8001:c063::50"),
+	})
 	got, ok := infoOnInterface(entry, holding("en0", "192.168.1.10/24", "2a01:cb0a:8001:c063::10/64"))
 	if !ok || got.Address != "192.168.1.50" {
 		t.Fatalf("info=%+v,%v, want the neighbour at its IPv4 address", got, ok)
@@ -63,7 +67,10 @@ func TestAReceiverIsReachedByItsIPv4AddressWhereTheInterfaceHoldsThatNetwork(t *
 
 // An IPv6-mostly host holds only a translation address in IPv4, which reaches nothing on the LAN.
 func TestAReceiverBehindTheInterfacesIPv4TranslationIsReachedByItsIPv6Address(t *testing.T) {
-	entry := receiver("tv", castPort, []string{"id=abc"}, []net.IP{net.ParseIP("172.20.10.11")}, []net.IP{net.ParseIP("fe80::50"), net.ParseIP("2a01:cb09:a019:c66c:10aa:bb7f:63e5:1089")})
+	entry := receiver("tv", castPort, []string{"id=abc"}, []net.IP{net.ParseIP("172.20.10.11")}, []net.IP{
+		net.ParseIP("fe80::50"),
+		net.ParseIP("2a01:cb09:a019:c66c:10aa:bb7f:63e5:1089"),
+	})
 	got, ok := infoOnInterface(entry, holding("en0", "192.0.0.3/32", "2a01:cb09:a019:c66c:497:82dc:7103:ba0c/64"))
 	if !ok || got.Address != "2a01:cb09:a019:c66c:10aa:bb7f:63e5:1089" {
 		t.Fatalf("info=%+v,%v, want the receiver at its IPv6 address", got, ok)
@@ -71,7 +78,13 @@ func TestAReceiverBehindTheInterfacesIPv4TranslationIsReachedByItsIPv6Address(t 
 }
 
 func TestAReceiverIsReachedByTheIPv4AddressOnTheInterfacesNetworkWhicheverIsFirst(t *testing.T) {
-	entry := receiver("tv", castPort, []string{"id=abc"}, []net.IP{net.ParseIP("10.9.9.9"), net.ParseIP("192.168.1.50")}, nil)
+	entry := receiver(
+		"tv",
+		castPort,
+		[]string{"id=abc"},
+		[]net.IP{net.ParseIP("10.9.9.9"), net.ParseIP("192.168.1.50")},
+		nil,
+	)
 	got, ok := infoOnInterface(entry, holding("en0", "192.168.1.10/24"))
 	if !ok || got.Address != "192.168.1.50" {
 		t.Fatalf("info=%+v,%v, want the address on the interface's network", got, ok)
@@ -80,7 +93,9 @@ func TestAReceiverIsReachedByTheIPv4AddressOnTheInterfacesNetworkWhicheverIsFirs
 
 // The host reaches the TV over its gateway, and holds no IPv6 network its global address could be in.
 func TestAReceiverBehindAGatewayIsReachedByIPv4WhereItsIPv6IsNotOnAnyNetworkTheInterfaceHolds(t *testing.T) {
-	entry := receiver("tv", castPort, []string{"id=abc"}, []net.IP{net.ParseIP("10.9.9.9")}, []net.IP{net.ParseIP("2a01:cb0a:8001:c063::50")})
+	entry := receiver("tv", castPort, []string{"id=abc"}, []net.IP{net.ParseIP("10.9.9.9")}, []net.IP{
+		net.ParseIP("2a01:cb0a:8001:c063::50"),
+	})
 	got, ok := infoOnInterface(entry, holding("en0", "192.168.1.10/24", "fe80::1/64"))
 	if !ok || got.Address != "10.9.9.9" {
 		t.Fatalf("info=%+v,%v, want the IPv4 address over the gateway", got, ok)

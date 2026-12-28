@@ -44,7 +44,8 @@ func TestRendererWithoutConnectionManagerKeepsConservativePlayback(t *testing.T)
 	if err := protovalidate.Validate(caps); err != nil {
 		t.Fatalf("fallback is not a valid capability envelope: %v", err)
 	}
-	if len(caps.Formats) != 1 || caps.Formats[0].GetProgressive().GetContainer() != mediav1.ProgressiveSupport_CONTAINER_MPEGTS ||
+	if len(caps.Formats) != 1 ||
+		caps.Formats[0].GetProgressive().GetContainer() != mediav1.ProgressiveSupport_CONTAINER_MPEGTS ||
 		caps.Formats[0].GetAv().GetVideo().GetH264() == nil ||
 		caps.Formats[0].GetAv().GetAudio().GetCodec() != mediav1.AudioCodec_AUDIO_CODEC_AAC ||
 		caps.Formats[0].GetAv().GetAudio().GetMaxChannels() != 2 {
@@ -64,7 +65,10 @@ func TestFailedConnectionManagerQueryKeepsConservativePlayback(t *testing.T) {
 	root := &goupnp.RootDevice{Device: goupnp.Device{Services: []goupnp.Service{{
 		ServiceType: "urn:schemas-upnp-org:service:ConnectionManager:1",
 		// The unsupported URL scheme makes the SOAP request fail without a network socket.
-		ControlURL: goupnp.URLField{URL: url.URL{Scheme: "unsupported", Host: "renderer.test", Path: "/control"}, Ok: true},
+		ControlURL: goupnp.URLField{
+			URL: url.URL{Scheme: "unsupported", Host: "renderer.test", Path: "/control"},
+			Ok:  true,
+		},
 	}}}}
 	caps, sinks, err := negotiateCaps(context.Background(), root, location)
 	if err != nil {
@@ -73,7 +77,9 @@ func TestFailedConnectionManagerQueryKeepsConservativePlayback(t *testing.T) {
 	if err := protovalidate.Validate(caps); err != nil {
 		t.Fatalf("query failure produced invalid capabilities: %v", err)
 	}
-	if len(caps.Formats) != 1 || caps.Formats[0].GetProgressive().GetContainer() != mediav1.ProgressiveSupport_CONTAINER_MPEGTS || sinks[mediav1.Container_CONTAINER_MPEGTS].features != "*" {
+	if len(caps.Formats) != 1 ||
+		caps.Formats[0].GetProgressive().GetContainer() != mediav1.ProgressiveSupport_CONTAINER_MPEGTS ||
+		sinks[mediav1.Container_CONTAINER_MPEGTS].features != "*" {
 		t.Fatalf("query failure lost the MPEG-TS fallback: caps=%v sinks=%v", caps, sinks)
 	}
 }
@@ -99,7 +105,9 @@ func TestParseSinkProtocolInfo(t *testing.T) {
 	}) {
 		t.Fatal("HEVC tuple missing")
 	}
-	if len(caps.Formats) != 2 || caps.Formats[0].GetAv().GetAudio().GetCodec() != mediav1.AudioCodec_AUDIO_CODEC_AC3 || caps.Formats[1].GetProgressive().GetContainer() != mediav1.ProgressiveSupport_CONTAINER_MP4 || caps.Formats[1].GetAv().GetAudio().GetCodec() != mediav1.AudioCodec_AUDIO_CODEC_AAC {
+	if len(caps.Formats) != 2 || caps.Formats[0].GetAv().GetAudio().GetCodec() != mediav1.AudioCodec_AUDIO_CODEC_AC3 ||
+		caps.Formats[1].GetProgressive().GetContainer() != mediav1.ProgressiveSupport_CONTAINER_MP4 ||
+		caps.Formats[1].GetAv().GetAudio().GetCodec() != mediav1.AudioCodec_AUDIO_CODEC_AAC {
 		t.Fatalf("tuples=%v", caps.Formats)
 	}
 	// A sink without a usable video tuple leaves negotiation to the fallback.
@@ -116,14 +124,18 @@ const lgC2Sink = "http-get:*:video/mp4:DLNA.ORG_PN=AVC_MP4_BL_CIF15_AAC_520,http
 func TestAContainerNamedWithoutAProfilePlaysTheFamilyDefault(t *testing.T) {
 	caps, sinks := parseSinkProtocolInfo(lgC2Sink)
 	fallback, _ := fallbackCaps()
-	if !slices.ContainsFunc(caps.Formats, func(f *mediav1.FormatSupport) bool { return proto.Equal(f, fallback.Formats[0]) }) {
+	if !slices.ContainsFunc(caps.Formats, func(f *mediav1.FormatSupport) bool {
+		return proto.Equal(f, fallback.Formats[0])
+	}) {
 		t.Fatalf("formats %v, want the MPEG-TS family default %v among them", caps.Formats, fallback.Formats[0])
 	}
 	if !slices.ContainsFunc(caps.Formats, func(f *mediav1.FormatSupport) bool {
 		return f.GetProgressive().GetContainer() == mediav1.ProgressiveSupport_CONTAINER_MP4 &&
 			slices.Contains(f.GetAv().GetVideo().GetH264().GetProfiles(), mediav1.H264Support_PROFILE_HIGH)
 	}) {
-		t.Errorf("formats %v: a profile-less MP4 row must admit High H.264, not only the CIF baseline profile", caps.Formats)
+		t.Errorf(
+			"formats %v: a profile-less MP4 row must admit High H.264, not only the CIF baseline profile", caps.Formats,
+		)
 	}
 	// The stream must not claim the CIF profile.
 	if got := sinks[mediav1.Container_CONTAINER_MP4]; got.features != "*" {
@@ -138,11 +150,16 @@ func TestAnSCTEProfileAdmitsEverySoundItsStandardDoes(t *testing.T) {
 	caps, _ := parseSinkProtocolInfo(lgC2Sink)
 	var sounds []mediav1.AudioCodec
 	for _, f := range caps.Formats {
-		if f.GetProgressive().GetContainer() == mediav1.ProgressiveSupport_CONTAINER_MPEGTS && f.GetAv().GetVideo().GetH264() != nil {
+		if f.GetProgressive().GetContainer() == mediav1.ProgressiveSupport_CONTAINER_MPEGTS &&
+			f.GetAv().GetVideo().GetH264() != nil {
 			sounds = append(sounds, f.GetAv().GetAudio().GetCodec())
 		}
 	}
-	for _, want := range []mediav1.AudioCodec{mediav1.AudioCodec_AUDIO_CODEC_AC3, mediav1.AudioCodec_AUDIO_CODEC_EAC3, mediav1.AudioCodec_AUDIO_CODEC_AAC} {
+	for _, want := range []mediav1.AudioCodec{
+		mediav1.AudioCodec_AUDIO_CODEC_AC3,
+		mediav1.AudioCodec_AUDIO_CODEC_EAC3,
+		mediav1.AudioCodec_AUDIO_CODEC_AAC,
+	} {
 		if !slices.Contains(sounds, want) {
 			t.Errorf("H.264 in MPEG-TS plays %v, want %v too: the C2 names AVC_TS_NA_T", sounds, want)
 		}
@@ -151,8 +168,13 @@ func TestAnSCTEProfileAdmitsEverySoundItsStandardDoes(t *testing.T) {
 
 func TestAProfileAdmittingSeveralSoundsKeepsItsOwnEntry(t *testing.T) {
 	_, sinks := parseSinkProtocolInfo("http-get:*:video/mp2t:DLNA.ORG_PN=AVC_TS_NA_ISO")
-	if got, want := sinks[mediav1.Container_CONTAINER_MPEGTS], (sinkEntry{mime: "video/mp2t", features: "DLNA.ORG_PN=AVC_TS_NA_ISO"}); got != want {
-		t.Errorf("MPEG-TS entry = %+v, want the row's own %+v: its sounds are not alternatives of each other", got, want)
+	if got, want := sinks[mediav1.Container_CONTAINER_MPEGTS], (sinkEntry{
+		mime:     "video/mp2t",
+		features: "DLNA.ORG_PN=AVC_TS_NA_ISO",
+	}); got != want {
+		t.Errorf(
+			"MPEG-TS entry = %+v, want the row's own %+v: its sounds are not alternatives of each other", got, want,
+		)
 	}
 }
 
@@ -163,8 +185,14 @@ func TestATimestampedRowNeverAnnouncesCastorsStream(t *testing.T) {
 		"zero stamped": "http-get:*:video/vnd.dlna.mpeg-tts:DLNA.ORG_PN=AVC_TS_HD_50_AC3",
 	} {
 		caps, sinks := parseSinkProtocolInfo(sink)
-		if got, want := sinks[mediav1.Container_CONTAINER_MPEGTS], (sinkEntry{mime: "video/mp2t", features: "*"}); len(caps.Formats) == 0 || got != want {
-			t.Errorf("%s: MPEG-TS entry %+v over %d formats, want %+v: castor writes 188-byte packets", name, got, len(caps.Formats), want)
+		if got, want := sinks[mediav1.Container_CONTAINER_MPEGTS], (sinkEntry{
+			mime:     "video/mp2t",
+			features: "*",
+		}); len(caps.Formats) == 0 || got != want {
+			t.Errorf(
+				"%s: MPEG-TS entry %+v over %d formats, want %+v: castor writes 188-byte packets", name, got,
+				len(caps.Formats), want,
+			)
 		}
 	}
 }
@@ -173,7 +201,10 @@ func TestATimestampedRowLeavesAnISORowItsOwnEntry(t *testing.T) {
 	const stamped, iso = "http-get:*:video/vnd.dlna.mpeg-tts:DLNA.ORG_PN=AVC_TS_HD_50_AC3_T", "http-get:*:video/mp2t:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO"
 	for name, sink := range map[string]string{"stamped first": stamped + "," + iso, "ISO first": iso + "," + stamped} {
 		_, sinks := parseSinkProtocolInfo(sink)
-		if got, want := sinks[mediav1.Container_CONTAINER_MPEGTS], (sinkEntry{mime: "video/mp2t", features: "DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO"}); got != want {
+		if got, want := sinks[mediav1.Container_CONTAINER_MPEGTS], (sinkEntry{
+			mime:     "video/mp2t",
+			features: "DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO",
+		}); got != want {
 			t.Errorf("%s: MPEG-TS entry %+v, want the ISO row's %+v", name, got, want)
 		}
 	}
@@ -207,7 +238,8 @@ func TestAContainerIsSpokenForByTheEntryNamingACodec(t *testing.T) {
 	if got := sinks[mediav1.Container_CONTAINER_MPEGTS].features; got != "DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO" {
 		t.Errorf("MPEG-TS entry = %q, want the one naming a codec", got)
 	}
-	if len(caps.Formats) != 1 || caps.Formats[0].GetProgressive().GetContainer() != mediav1.ProgressiveSupport_CONTAINER_MPEGTS {
+	if len(caps.Formats) != 1 ||
+		caps.Formats[0].GetProgressive().GetContainer() != mediav1.ProgressiveSupport_CONTAINER_MPEGTS {
 		t.Fatalf("expected MPEG-TS envelope: %v", caps)
 	}
 
@@ -218,7 +250,7 @@ func TestSeparateAudioDoesNotWidenAVProfile(t *testing.T) {
 	if len(caps.Formats) != 1 || caps.Formats[0].GetAv().GetAudio().GetCodec() != mediav1.AudioCodec_AUDIO_CODEC_AC3 {
 		t.Fatalf("widened capability: %v", caps)
 	}
-	if caps.Deinterlaces || len(caps.Formats[0].Captions) > 0 {
+	if len(caps.Formats[0].Captions) > 0 {
 		t.Fatal("unadvertised receiver features assumed")
 	}
 }

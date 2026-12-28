@@ -17,7 +17,10 @@ func TestFindServiceReachesAVersion3OnlyDevice(t *testing.T) {
 	service := func(serviceType string) goupnp.Service {
 		return goupnp.Service{
 			ServiceType: serviceType,
-			ControlURL:  goupnp.URLField{URL: url.URL{Scheme: "http", Host: "192.0.2.10:2870", Path: "/control"}, Ok: true},
+			ControlURL: goupnp.URLField{
+				URL: url.URL{Scheme: "http", Host: "192.0.2.10:2870", Path: "/control"},
+				Ok:  true,
+			},
 		}
 	}
 	const v3 = "urn:schemas-upnp-org:service:AVTransport:3"
@@ -30,7 +33,9 @@ func TestFindServiceReachesAVersion3OnlyDevice(t *testing.T) {
 		t.Fatalf("findService() = %q, %v, want %q", got.Service.ServiceType, err, v3)
 	}
 
-	bare := &goupnp.RootDevice{Device: goupnp.Device{Services: []goupnp.Service{service("urn:schemas-upnp-org:service:RenderingControl:3")}}}
+	bare := &goupnp.RootDevice{
+		Device: goupnp.Device{Services: []goupnp.Service{service("urn:schemas-upnp-org:service:RenderingControl:3")}},
+	}
 	if _, err := findService(bare, loc, "AVTransport"); err == nil {
 		t.Error("a device without any AVTransport was accepted")
 	}
@@ -107,8 +112,15 @@ func TestADeviceThatNeverDescribesItselfHidesNoOtherDevice(t *testing.T) {
 			return &http.Response{Header: http.Header{"Usn": {usn}, "Location": {location}}}
 		}
 		// The device that hangs answers first: read one after the other, it would leave the others no time.
-		responses := []*http.Response{answer("uuid:asleep", "http://asleep.test/d.xml"), answer("uuid:tv", "http://tv.test/d.xml"), answer("uuid:gone", "http://gone.test/d.xml")}
-		found := readDescriptions(ctx, responses, func(ctx context.Context, location *url.URL) (*goupnp.RootDevice, error) {
+		responses := []*http.Response{
+			answer("uuid:asleep", "http://asleep.test/d.xml"),
+			answer("uuid:tv", "http://tv.test/d.xml"),
+			answer("uuid:gone", "http://gone.test/d.xml"),
+		}
+		found := readDescriptions(ctx, responses, func(
+			ctx context.Context,
+			location *url.URL,
+		) (*goupnp.RootDevice, error) {
 			switch location.Host {
 			case "asleep.test":
 				<-ctx.Done()
@@ -121,7 +133,8 @@ func TestADeviceThatNeverDescribesItselfHidesNoOtherDevice(t *testing.T) {
 			}
 			return &goupnp.RootDevice{Device: goupnp.Device{FriendlyName: "Living Room TV"}}, nil
 		})
-		if len(found) != 1 || found[0].Name != "Living Room TV" || found[0].ID != "uuid:tv" || found[0].Address != "http://tv.test/d.xml" {
+		if len(found) != 1 || found[0].Name != "Living Room TV" || found[0].ID != "uuid:tv" ||
+			found[0].Address != "http://tv.test/d.xml" {
 			t.Fatalf("readDescriptions = %+v, want only the living room TV", found)
 		}
 	})

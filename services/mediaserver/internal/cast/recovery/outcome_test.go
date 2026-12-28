@@ -33,7 +33,8 @@ func TestTheCastIsReportedUnderThePartyThatFailed(t *testing.T) {
 	}
 
 	joined := attribute(ownFault, readErr)
-	if !errors.Is(joined, readErr) || !errors.Is(joined, ownFault) || !strings.HasPrefix(joined.Error(), readErr.Error()) {
+	if !errors.Is(joined, readErr) || !errors.Is(joined, ownFault) ||
+		!strings.HasPrefix(joined.Error(), readErr.Error()) {
 		t.Errorf("attribute = %q, want both accounts led by the read", joined)
 	}
 }

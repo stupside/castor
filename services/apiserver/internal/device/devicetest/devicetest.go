@@ -29,7 +29,9 @@ func AwaitsTheCastsEnd(t *testing.T, open func() device.Device) {
 		synctest.Sleep(pollsBeforeTeardown * device.PollInterval)
 		select {
 		case err := <-ended:
-			t.Fatalf("AwaitEnd = %v while the cast was still running, so this family ends every delivery it is handed", err)
+			t.Fatalf(
+				"AwaitEnd = %v while the cast was still running, so this family ends every delivery it is handed", err,
+			)
 		default:
 		}
 

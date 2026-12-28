@@ -77,12 +77,13 @@ type audioRendition struct {
 	isDefault bool
 }
 
-// audioFor is the rendition v plays its sound from, among those in the first preferred language its group offers, or all of them when it offers none:
-// the default (the last one marked; its url nil when that is muxed into the variant), else the first.
+// audioFor is the group's default in the first preferred language it offers, else its first; a nil url is sound muxed into the variant.
 func (d document) audioFor(v variant, languages []string) audioRendition {
 	group := d.audio[v.audioGroup]
 	for _, language := range languages {
-		spoken := slices.DeleteFunc(slices.Clone(group), func(a audioRendition) bool { return !source.SameLanguage(a.language, language) })
+		spoken := slices.DeleteFunc(slices.Clone(group), func(a audioRendition) bool {
+			return !source.SameLanguage(a.language, language)
+		})
 		if len(spoken) > 0 {
 			group = spoken
 			break
@@ -221,7 +222,11 @@ func (d *document) addRendition(alternative *m3u8.Alternative, baseURL *url.URL)
 	if d.audio == nil {
 		d.audio = make(map[string][]audioRendition)
 	}
-	d.audio[alternative.GroupId] = append(d.audio[alternative.GroupId], audioRendition{url: renditionURL, language: alternative.Language, isDefault: alternative.Default})
+	d.audio[alternative.GroupId] = append(d.audio[alternative.GroupId], audioRendition{
+		url:       renditionURL,
+		language:  alternative.Language,
+		isDefault: alternative.Default,
+	})
 }
 
 // addCaption records a text rendition once per group and URI; one without a URI is carried inside the segments.
@@ -230,14 +235,20 @@ func (d *document) addCaption(alternative *m3u8.Alternative, baseURL *url.URL) {
 	if alternative.URI == "" || err != nil {
 		return
 	}
-	if slices.ContainsFunc(d.subtitles[alternative.GroupId], func(c source.Caption) bool { return c.URL.String() == captionURL.String() }) {
+	if slices.ContainsFunc(d.subtitles[alternative.GroupId], func(c source.Caption) bool {
+		return c.URL.String() == captionURL.String()
+	}) {
 		return
 	}
 	if d.subtitles == nil {
 		d.subtitles = make(map[string][]source.Caption)
 	}
 	d.subtitles[alternative.GroupId] = append(d.subtitles[alternative.GroupId], source.Caption{
-		URL: captionURL, Language: alternative.Language, Name: alternative.Name, Default: alternative.Default, Forced: alternative.Forced,
+		URL:      captionURL,
+		Language: alternative.Language,
+		Name:     alternative.Name,
+		Default:  alternative.Default,
+		Forced:   alternative.Forced,
 	})
 }
 

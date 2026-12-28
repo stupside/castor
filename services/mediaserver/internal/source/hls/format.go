@@ -26,14 +26,18 @@ func (Format) Identity() source.Identity {
 	return source.Identity{
 		ContentType: media.HLS,
 		Extensions:  []string{".m3u8"},
-		MIMETypes:   []string{"application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl"},
+		MIMETypes: []string{
+			"application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl",
+		},
 	}
 }
 
 // InputArgs names the demuxer, since it refuses odd names, and reads unseekable, or it walks byte ranges without delivering them.
 // Each segment opens its own connection: a proxy may close an idle one unannounced, and a reader reusing it hangs until its deadline.
 func (Format) InputArgs(segmentRetries int) []string {
-	return append([]string{"-f", ffmpeg.FormatHLS, "-http_seekable", "0", "-http_persistent", "0"}, ffmpeg.HLSTolerances(segmentRetries)...)
+	return append([]string{
+		"-f", ffmpeg.FormatHLS, "-http_seekable", "0", "-http_persistent", "0",
+	}, ffmpeg.HLSTolerances(segmentRetries)...)
 }
 
 const (
@@ -50,7 +54,10 @@ func (Format) Recognize(body string) bool {
 
 // Timeline follows every media playlist: castor reads its segments ahead of the reader, several at once.
 func (Format) Timeline(c source.Client, in media.Input, _ media.TrackKind) timeline.Reading {
-	return timeline.Reading{Source: follower{source.Upstream{Client: c, Home: in.URL, Headers: in.Headers}}, Decoder: Decoder{}}
+	return timeline.Reading{
+		Source:  follower{source.Upstream{Client: c, Home: in.URL, Headers: in.Headers}},
+		Decoder: Decoder{},
+	}
 }
 
 // follower reads the origin's current window of one media playlist, and the media it lists.

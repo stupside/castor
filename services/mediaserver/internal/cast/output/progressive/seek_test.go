@@ -53,7 +53,9 @@ func TestASeekServesTheStreamMadeFromThePositionAskedFor(t *testing.T) {
 
 	resp, body := seekFrom(t, srv.URL+"/"+stream.Path(), "npt=0:01:00.5-")
 	if resp.StatusCode != http.StatusOK || !bytes.Equal(body, rest) {
-		t.Fatalf("a seek got %d with %d bytes, want 200 and the %d made from there", resp.StatusCode, len(body), len(rest))
+		t.Fatalf(
+			"a seek got %d with %d bytes, want 200 and the %d made from there", resp.StatusCode, len(body), len(rest),
+		)
 	}
 	if asked != 60500*time.Millisecond || stream.Began() != asked {
 		t.Errorf("made from %v and began at %v, want both at 1:00.5", asked, stream.Began())
@@ -104,7 +106,9 @@ func TestAStreamIsServedAgainFromAKeyframeOfItsBuffer(t *testing.T) {
 	want := append(slices.Clone(tables), own[from:]...)
 	for range 2 {
 		if _, body := retrieve(t, srv.URL+"/"+stream.Path(), ""); !bytes.Equal(body, want) {
-			t.Fatalf("a request got %d bytes, want the tables and the %d from the keyframe on", len(body), len(own)-from)
+			t.Fatalf(
+				"a request got %d bytes, want the tables and the %d from the keyframe on", len(body), len(own)-from,
+			)
 		}
 		// The start of the run is asked for once more: the same bytes, tables included.
 		if !stream.Reopen(time.Minute) {
@@ -148,8 +152,12 @@ func TestOnlyAStreamSoughtInTimeSaysSo(t *testing.T) {
 	if h := ask(true); h.Get("contentFeatures.dlna.org") != "" || h.Get("MediaInfo.sec") != "" {
 		t.Errorf("a stream served from its start only answered %v", h)
 	}
-	stream.SeekWith(2*time.Minute, func(_ context.Context, at time.Duration) error { stream.Restart(at, finished(t, rest)); return nil })
-	if h := ask(true); h.Get("contentFeatures.dlna.org") != "DLNA.ORG_OP=10" || h.Get("MediaInfo.sec") != "SEC_Duration=120000;" {
+	stream.SeekWith(2*time.Minute, func(_ context.Context, at time.Duration) error {
+		stream.Restart(at, finished(t, rest))
+		return nil
+	})
+	if h := ask(true); h.Get("contentFeatures.dlna.org") != "DLNA.ORG_OP=10" ||
+		h.Get("MediaInfo.sec") != "SEC_Duration=120000;" {
 		t.Errorf("a stream sought in time answered %v, want its features and length", h)
 	}
 	if h := ask(false); h.Get("MediaInfo.sec") != "" {
@@ -164,7 +172,10 @@ func TestADeviceToldOfSeeksInTimeIsToldWhatItMayAskFor(t *testing.T) {
 		if told {
 			stream.o.TimeSeek = toldOfSeeks
 		}
-		stream.SeekWith(2*time.Minute, func(_ context.Context, at time.Duration) error { stream.Restart(at, finished(t, rest)); return nil })
+		stream.SeekWith(2*time.Minute, func(_ context.Context, at time.Duration) error {
+			stream.Restart(at, finished(t, rest))
+			return nil
+		})
 		check := func(when, method, npt, want string) {
 			t.Helper()
 			req, _ := http.NewRequestWithContext(t.Context(), method, srv.URL+"/"+stream.Path(), nil)
@@ -205,9 +216,14 @@ func TestADeviceToldOfSeeksInTimeIsToldWhatItMayAskFor(t *testing.T) {
 
 func TestASeekPastTheRuntimeIsRefused(t *testing.T) {
 	stream, srv, _, rest := continuing(t)
-	stream.SeekWith(time.Minute, func(_ context.Context, at time.Duration) error { stream.Restart(at, finished(t, rest)); return nil })
+	stream.SeekWith(time.Minute, func(_ context.Context, at time.Duration) error {
+		stream.Restart(at, finished(t, rest))
+		return nil
+	})
 	for _, npt := range []string{"npt=60-", "npt=-", "npt=NaN-", "bytes=0-"} {
-		if resp, _ := seekFrom(t, srv.URL+"/"+stream.Path(), npt); resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
+		if resp, _ := seekFrom(
+			t, srv.URL+"/"+stream.Path(), npt,
+		); resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
 			t.Errorf("%q got %d, want 416", npt, resp.StatusCode)
 		}
 	}
@@ -215,7 +231,10 @@ func TestASeekPastTheRuntimeIsRefused(t *testing.T) {
 
 func TestAClientOfTheStreamBeforeASeekIsLeftBehind(t *testing.T) {
 	stream, srv, own, rest := continuing(t)
-	stream.SeekWith(2*time.Minute, func(_ context.Context, at time.Duration) error { stream.Restart(at, finished(t, rest)); return nil })
+	stream.SeekWith(2*time.Minute, func(_ context.Context, at time.Duration) error {
+		stream.Restart(at, finished(t, rest))
+		return nil
+	})
 
 	tail, err := stream.tailAt(t.Context(), stream.run.Load(), 0)
 	if err != nil {
@@ -300,7 +319,10 @@ func TestAStreamCarriesOnFromAnotherBufferAfterTheCut(t *testing.T) {
 	}
 	_, body := retrieve(t, srv.URL+"/"+stream.Path(), "")
 	if want := append(append([]byte{}, own[:at]...), rest...); !bytes.Equal(body, want) {
-		t.Errorf("served %d bytes, want the first %d of the stream's own then the %d it carries on with", len(body), at, len(rest))
+		t.Errorf(
+			"served %d bytes, want the first %d of the stream's own then the %d it carries on with", len(body), at,
+			len(rest),
+		)
 	}
 }
 
@@ -310,9 +332,13 @@ func TestAClientStartingPastTheCutIsServedFromTheOtherBuffer(t *testing.T) {
 	stream.Continue(at, finished(t, rest))
 	resp, body := retrieve(t, srv.URL+"/"+stream.Path(), "bytes="+strconv.Itoa(at+100)+"-")
 	if resp.StatusCode != http.StatusPartialContent || !bytes.Equal(body, rest[100:]) {
-		t.Errorf("a range past the cut got %d with %d bytes, want 206 and the last %d of the other buffer", resp.StatusCode, len(body), len(rest)-100)
+		t.Errorf(
+			"a range past the cut got %d with %d bytes, want 206 and the last %d of the other buffer", resp.StatusCode,
+			len(body), len(rest)-100,
+		)
 	}
-	if total := resp.Header.Get("Content-Range"); total != "bytes "+strconv.Itoa(at+100)+"-"+strconv.Itoa(at+len(rest)-1)+"/"+strconv.Itoa(at+len(rest)) {
+	if total := resp.Header.Get("Content-Range"); total != "bytes "+strconv.Itoa(at+
+		100)+"-"+strconv.Itoa(at+len(rest)-1)+"/"+strconv.Itoa(at+len(rest)) {
 		t.Errorf("Content-Range = %q, want the two buffers' length", total)
 	}
 }

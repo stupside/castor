@@ -122,12 +122,19 @@ func TestAClosedTimelineIsNeverFetchedAgain(t *testing.T) {
 func TestAFeedStartsThroughAPassingFailureButNotARefusal(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		busy := &timeline.Failure{Status: http.StatusServiceUnavailable, Err: errors.New("busy")}
-		passing := &scripted{replies: []reply{{err: busy}, {err: errors.New("connection reset")}, {window: listed("a", 0, 3)}}}
+		passing := &scripted{
+			replies: []reply{{err: busy}, {err: errors.New("connection reset")}, {window: listed("a", 0, 3)}},
+		}
 		if err := testFeed(t.Context(), "primary", passing, nil).start(); err != nil {
 			t.Errorf("start = %v after a 503 and a reset, want the window the origin answered next", err)
 		}
 
-		gone := &scripted{replies: []reply{{err: &timeline.Failure{Status: http.StatusGone, Err: errors.New("expired")}}, {window: listed("a", 0, 3)}}}
+		gone := &scripted{
+			replies: []reply{
+				{err: &timeline.Failure{Status: http.StatusGone, Err: errors.New("expired")}},
+				{window: listed("a", 0, 3)},
+			},
+		}
 		if err := testFeed(t.Context(), "primary", gone, nil).start(); err == nil || gone.asked != 1 {
 			t.Errorf("start = %v after %d reads, want the origin's 410 at once", err, gone.asked)
 		}

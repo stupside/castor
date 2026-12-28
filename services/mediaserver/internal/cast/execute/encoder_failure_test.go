@@ -153,7 +153,12 @@ func faultCast(
 	turns := &revisions{}
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
-	err = recovery.Cast(ctx, recovery.Intent{Candidates: links, Deadline: testReadDeadline, Turns: turns}, runner, linkOrigin{t})
+	err = recovery.Cast(
+		ctx,
+		recovery.Intent{Candidates: links, Deadline: testReadDeadline, Turns: turns},
+		runner,
+		linkOrigin{t},
+	)
 	return turns.actions, ran, outcomes, err
 }
 
@@ -172,7 +177,9 @@ func (o linkOrigin) Resolve(
 // sourceOf serves file as an MPEG-TS source.
 func sourceOf(t *testing.T, file string) *source.Stream {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, file) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, file)
+	}))
 	t.Cleanup(srv.Close)
 	u, _ := url.Parse(srv.URL + "/movie.ts")
 	return &source.Stream{URL: u, ContentType: media.MPEGTS}
@@ -182,7 +189,9 @@ func TestAHardwareEncoderThatFailsOnRealInputIsReplacedBySoftware(t *testing.T) 
 	t.Parallel()
 	ffmpegPath, _ := requireFFmpegTools(t)
 	// MPEG-4 forces an encode; noise makes it outweigh the socket buffers.
-	stream := sourceOf(t, generateFixture(t, ffmpegPath, "movie.ts", 60, []string{"-vf", "noise=alls=40:allf=t", "-c:v", "mpeg4", "-c:a", "aac", "-ac", "2", "-shortest", "-f", "mpegts"}))
+	stream := sourceOf(t, generateFixture(t, ffmpegPath, "movie.ts", 60, []string{
+		"-vf", "noise=alls=40:allf=t", "-c:v", "mpeg4", "-c:a", "aac", "-ac", "2", "-shortest", "-f", "mpegts",
+	}))
 
 	for _, tt := range []struct {
 		name     string
@@ -192,18 +201,77 @@ func TestAHardwareEncoderThatFailsOnRealInputIsReplacedBySoftware(t *testing.T) 
 		slow, held, resumed, wedged bool
 		want                        []recovery.Action
 	}{
-		{"one that will not start", "h264_bogus", dlnaLike(), false, false, false, false, []recovery.Action{recovery.SoftwareEncode}},
-		{"one that will not start alone", "h264_bogus", mp4Only(), false, false, false, false, []recovery.Action{recovery.SoftwareEncode}},
-		{"one that makes what the plan refused", "mpeg2video", dlnaLike(), false, false, false, false, []recovery.Action{recovery.SoftwareEncode}},
-		{"one that crashes while playing", "h264_crash", dlnaLike(), true, false, true, false, []recovery.Action{recovery.SoftwareEncode}},
-		{"one that hangs while playing", "h264_hang", dlnaLike(), true, false, true, true, []recovery.Action{recovery.SoftwareEncode}},
+		{
+			"one that will not start",
+			"h264_bogus",
+			dlnaLike(),
+			false,
+			false,
+			false,
+			false,
+			[]recovery.Action{recovery.SoftwareEncode},
+		},
+		{
+			"one that will not start alone",
+			"h264_bogus",
+			mp4Only(),
+			false,
+			false,
+			false,
+			false,
+			[]recovery.Action{recovery.SoftwareEncode},
+		},
+		{
+			"one that makes what the plan refused",
+			"mpeg2video",
+			dlnaLike(),
+			false,
+			false,
+			false,
+			false,
+			[]recovery.Action{recovery.SoftwareEncode},
+		},
+		{
+			"one that crashes while playing",
+			"h264_crash",
+			dlnaLike(),
+			true,
+			false,
+			true,
+			false,
+			[]recovery.Action{recovery.SoftwareEncode},
+		},
+		{
+			"one that hangs while playing",
+			"h264_hang",
+			dlnaLike(),
+			true,
+			false,
+			true,
+			true,
+			[]recovery.Action{recovery.SoftwareEncode},
+		},
 		{"one held back by a device that stopped taking it", "libx264", dlnaLike(), false, true, false, false, nil},
 		// A single encoder is judged before any device fetches it.
-		{"one that never makes its first byte", "h264_mute", mp4Only(), false, false, false, true, []recovery.Action{recovery.SoftwareEncode}},
+		{
+			"one that never makes its first byte",
+			"h264_mute",
+			mp4Only(),
+			false,
+			false,
+			false,
+			true,
+			[]recovery.Action{recovery.SoftwareEncode},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			actions, ran, outcomes, err := faultCast(t, &fetchingDevice{caps: tt.caps, slow: tt.slow, held: tt.held}, tt.hardware, stream)
+			actions, ran, outcomes, err := faultCast(
+				t,
+				&fetchingDevice{caps: tt.caps, slow: tt.slow, held: tt.held},
+				tt.hardware,
+				stream,
+			)
 			if err != nil {
 				t.Fatalf("the cast failed instead of going on in software: %v", err)
 			}
@@ -214,7 +282,10 @@ func TestAHardwareEncoderThatFailsOnRealInputIsReplacedBySoftware(t *testing.T) 
 				return
 			}
 			if next := ran[1]; !next.Software || next.Program.Start > 0 != tt.resumed {
-				t.Errorf("the retry: software %t from %s, want software resumed %t", next.Software, next.Program.Start, tt.resumed)
+				t.Errorf(
+					"the retry: software %t from %s, want software resumed %t", next.Software, next.Program.Start,
+					tt.resumed,
+				)
 			}
 			if wedged := outcomes[0].Evidence.Verdict == health.Wedged; wedged != tt.wedged {
 				t.Errorf("the first attempt ended on %v, want wedged %t", outcomes[0].Err, tt.wedged)
@@ -223,7 +294,7 @@ func TestAHardwareEncoderThatFailsOnRealInputIsReplacedBySoftware(t *testing.T) 
 	}
 }
 
-// playheadDevice plays what it is handed without fetching it, says where it got to, and stays until the attempt fails; its second play ends at once.
+// playheadDevice plays without fetching, says where it got to, and stays until the attempt fails; its second play ends at once.
 type playheadDevice struct {
 	caps  media.Capabilities
 	at    time.Duration
@@ -267,7 +338,9 @@ func (*playheadDevice) Resume(context.Context) error { return nil }
 func TestAHardwareEncodeThatDiedWhilePlayingAPlaylistIsMadeAgainInSoftwareFromWhereTheDeviceGot(t *testing.T) {
 	t.Parallel()
 	ffmpegPath, _ := requireFFmpegTools(t)
-	stream := sourceOf(t, generateFixture(t, ffmpegPath, "movie.ts", 60, []string{"-vf", "noise=alls=40:allf=t", "-c:v", "mpeg4", "-c:a", "aac", "-ac", "2", "-shortest", "-f", "mpegts"}))
+	stream := sourceOf(t, generateFixture(t, ffmpegPath, "movie.ts", 60, []string{
+		"-vf", "noise=alls=40:allf=t", "-c:v", "mpeg4", "-c:a", "aac", "-ac", "2", "-shortest", "-f", "mpegts",
+	}))
 	dev := &playheadDevice{caps: outputtest.ChromecastLike(media.HLS), at: 25 * time.Second}
 
 	actions, ran, outcomes, err := faultCast(t, dev, "h264_crash_late", stream)
@@ -292,13 +365,16 @@ func TestAHardwareEncodeThatDiedWhilePlayingAPlaylistIsMadeAgainInSoftwareFromWh
 func TestAnEncodersOwnFailureLeavesItsLinesToTheFault(t *testing.T) {
 	t.Parallel()
 	ffmpegPath, _ := requireFFmpegTools(t)
-	stream := sourceOf(t, generateFixture(t, ffmpegPath, "movie.ts", 10, []string{"-c:v", "mpeg4", "-c:a", "aac", "-ac", "2", "-shortest", "-f", "mpegts"}))
+	stream := sourceOf(t, generateFixture(t, ffmpegPath, "movie.ts", 10, []string{
+		"-c:v", "mpeg4", "-c:a", "aac", "-ac", "2", "-shortest", "-f", "mpegts",
+	}))
 	_, _, outcomes, _ := faultCast(t, &fetchingDevice{caps: dlnaLike()}, "h264_bogus", stream)
 	if len(outcomes) == 0 {
 		t.Fatal("no attempt ended")
 	}
 	first := outcomes[0]
-	if said := strings.Join(first.Evidence.Lines, " "); !strings.Contains(said, "Unknown encoder") || strings.Contains(first.Err.Error(), "Unknown encoder") {
+	if said := strings.Join(first.Evidence.Lines, " "); !strings.Contains(said, "Unknown encoder") ||
+		strings.Contains(first.Err.Error(), "Unknown encoder") {
 		t.Errorf("the encoder said %q and its error reads %q, want its lines beside the error only", said, first.Err)
 	}
 }
@@ -307,7 +383,9 @@ func TestAHealthyEncodeTheViewerStopsEndsCleanly(t *testing.T) {
 	t.Parallel()
 	ffmpegPath, _ := requireFFmpegTools(t)
 	// No sound and a 30s GOP: the buffer's index moves only at keyframes.
-	sparse := sourceOf(t, generateFixture(t, ffmpegPath, "sparse.ts", 60, []string{"-c:v", "mpeg4", "-g", "450", "-an", "-f", "mpegts"}))
+	sparse := sourceOf(t, generateFixture(t, ffmpegPath, "sparse.ts", 60, []string{
+		"-c:v", "mpeg4", "-g", "450", "-an", "-f", "mpegts",
+	}))
 	for _, tt := range []struct {
 		name string
 		caps media.Capabilities
@@ -318,7 +396,12 @@ func TestAHealthyEncodeTheViewerStopsEndsCleanly(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			// Paced, so the encoder still has input when the viewer stops.
-			actions, _, _, err := faultCast(t, &fetchingDevice{caps: tt.caps, stop: health.Warmup + 2*time.Second}, "h264_paced", sparse)
+			actions, _, _, err := faultCast(
+				t,
+				&fetchingDevice{caps: tt.caps, stop: health.Warmup + 2*time.Second},
+				"h264_paced",
+				sparse,
+			)
 			if err != nil || len(actions) > 0 {
 				t.Fatalf("the cast ended on %v after revisions %v, want a clean end", err, actions)
 			}
@@ -332,7 +415,15 @@ func (f runnerFunc) Run(ctx context.Context, a recovery.Attempt) recovery.Outcom
 
 // mp4Only takes MP4 alone, which one encoder makes for the whole cast.
 func mp4Only() media.Capabilities {
-	return media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}
+	return media.Capabilities{
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportMP4,
+				Video:     media.VideoSupport{Codec: media.CodecH264},
+				Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+			},
+		},
+	}
 }
 
 // A hardware encode's exit over the source cannot be told from the source's, so each link has software make it again before it is given up.
@@ -345,7 +436,19 @@ func TestARemuxOfDeadLinksIsMadeAgainInSoftwareOnEachBeforeItIsGivenUp(t *testin
 		u, _ := url.Parse(gone.URL + path)
 		return &source.Stream{URL: u, ContentType: media.MPEGTS}
 	}
-	dev := &fakeDevice{caps: media.Capabilities{SelfFetch: true, Formats: []media.FormatSupport{{Transport: media.TransportMPEGTS, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}, drain: true}
+	dev := &fakeDevice{
+		caps: media.Capabilities{
+			SelfFetch: true,
+			Formats: []media.FormatSupport{
+				{
+					Transport: media.TransportMPEGTS,
+					Video:     media.VideoSupport{Codec: media.CodecH264},
+					Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+				},
+			},
+		},
+		drain: true,
+	}
 	actions, _, _, err := faultCast(t, dev, "h264_bogus", dead("/one.ts"), dead("/two.ts"))
 	want := []recovery.Action{recovery.SoftwareEncode, recovery.SwitchCandidate, recovery.SoftwareEncode}
 	if err == nil || !slices.Equal(actions, want) {

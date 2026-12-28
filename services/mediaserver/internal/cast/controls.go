@@ -38,7 +38,6 @@ func (c *controls) begin(ctx context.Context) (asked context.Context, done func(
 	}
 }
 
-// seek moves the cast to at in its media.
 func (c *controls) seek(ctx context.Context, at time.Duration) error {
 	ctx, done := c.begin(ctx)
 	defer done()

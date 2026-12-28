@@ -62,7 +62,11 @@ type resourceRead struct {
 	err  error
 }
 
-func (c *resources[K]) get(ctx, lifetime context.Context, id K, read func(context.Context) ([]byte, error)) ([]byte, error) {
+func (c *resources[K]) get(
+	ctx, lifetime context.Context,
+	id K,
+	read func(context.Context) ([]byte, error),
+) ([]byte, error) {
 	c.mu.Lock()
 	if b, ok := c.held[id]; ok {
 		c.mu.Unlock()

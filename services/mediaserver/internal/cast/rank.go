@@ -16,7 +16,9 @@ func (s *Service) Rank(ctx context.Context, req *mediav1.RankRequest) (*mediav1.
 	ctx, leave, err := s.resolutions.Enter(ctx)
 	switch {
 	case errors.Is(err, admission.ErrFull):
-		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("concurrent resolutions capacity exhausted"))
+		return nil, connect.NewError(
+			connect.CodeResourceExhausted, errors.New("concurrent resolutions capacity exhausted"),
+		)
 	case err != nil:
 		return nil, connect.NewError(connect.CodeUnavailable, errShutdown)
 	}

@@ -61,6 +61,9 @@ func TestACursorCarryingOnFromAnotherSkipsTheSoundFramesBeforeWhereItsSoundReach
 		}
 	}
 	if pictures != 6 || sounds != 4 || first != 500*time.Millisecond {
-		t.Errorf("got %d pictures and %d frames of sound from %v, want 6 pictures and the 4 frames from 500ms", pictures, sounds, first)
+		t.Errorf(
+			"got %d pictures and %d frames of sound from %v, want 6 pictures and the 4 frames from 500ms", pictures,
+			sounds, first,
+		)
 	}
 }

@@ -28,7 +28,12 @@ type ProgramSource struct {
 }
 
 // NewProgramSource snapshots a program and its complete fetch plan.
-func NewProgramSource(program media.Program, plan fetch.Plan, binary ffmpeg.Binary, open InputArgs) (ProgramSource, error) {
+func NewProgramSource(
+	program media.Program,
+	plan fetch.Plan,
+	binary ffmpeg.Binary,
+	open InputArgs,
+) (ProgramSource, error) {
 	_, video := program.Track(media.TrackVideo)
 	_, audio := program.Track(media.TrackAudio)
 	if !video && !audio {
@@ -37,7 +42,10 @@ func NewProgramSource(program media.Program, plan fetch.Plan, binary ffmpeg.Bina
 	// A representation is castor's to translate; ffmpeg reading the whole manifest would play something else.
 	for _, input := range program.Inputs {
 		if input.Representation != "" {
-			return ProgramSource{}, fmt.Errorf("the %s input reads representation %q, which castor never republished for ffmpeg", input.ID, input.Representation)
+			return ProgramSource{}, fmt.Errorf(
+				"the %s input reads representation %q, which castor never republished for ffmpeg", input.ID,
+				input.Representation,
+			)
 		}
 	}
 
@@ -87,7 +95,11 @@ func (s ProgramSource) outputArgs() []string {
 func (s ProgramSource) ProbeInputs() []probe.Input {
 	out := make([]probe.Input, 0, len(s.program.Inputs))
 	for id, input := range s.inputs() {
-		out = append(out, probe.Input{ID: id, URL: input.url.String(), Args: OpenArgs(s.open, input.headers, input.contentType, input.fetch)})
+		out = append(out, probe.Input{
+			ID:   id,
+			URL:  input.url.String(),
+			Args: OpenArgs(s.open, input.headers, input.contentType, input.fetch),
+		})
 	}
 	return out
 }
@@ -130,7 +142,7 @@ func formatSeconds(d time.Duration) string {
 	return strconv.FormatFloat(d.Seconds(), 'f', -1, 64)
 }
 
-// candidateBackoff is the longest a candidate's probe waits to reconnect, so it retries a transient refusal twice within a second, then answers.
+// candidateBackoff is the longest a candidate's probe waits to reconnect: two retries within a second, then it answers.
 const candidateBackoff = 2 * time.Second
 
 // OpenArgs is how a reader opens an input: the protocols castor allows, its fetch terms, its headers and its format's demuxer.
@@ -138,12 +150,18 @@ func OpenArgs(open InputArgs, headers http.Header, contentType string, policy fe
 	return openArgs(open, headers, contentType, policy, fetch.BackoffMax)
 }
 
-// CandidateArgs opens a candidate as its reader would, but one still refusing after candidateBackoff is unproven now, which is what choosing needs to know.
+// CandidateArgs opens a candidate as its reader would, except that one refusing past candidateBackoff counts as unproven.
 func CandidateArgs(open InputArgs, headers http.Header, contentType string, policy fetch.Policy) []string {
 	return openArgs(open, headers, contentType, policy, candidateBackoff)
 }
 
-func openArgs(open InputArgs, headers http.Header, contentType string, policy fetch.Policy, backoff time.Duration) []string {
+func openArgs(
+	open InputArgs,
+	headers http.Header,
+	contentType string,
+	policy fetch.Policy,
+	backoff time.Duration,
+) []string {
 	args := append(ffmpeg.ProtocolArgs(), readArgs(policy, backoff)...)
 	args = append(args, ffmpeg.HeaderArgs(headers)...)
 	return append(args, open(contentType, policy.SegmentRetries)...)
@@ -167,7 +185,7 @@ func readArgs(p fetch.Policy, backoff time.Duration) []string {
 // demuxFlags are terms all inputs use (generate timestamps, drop corrupt packets).
 var demuxFlags = []string{"-fflags", "+genpts+discardcorrupt"}
 
-// sourceInputArgs renders each input with its fetch policy, headers, pace, and where it is read from; teed is a read whose sound is also decoded for transcription.
+// sourceInputArgs renders each input and how to fetch it; teed is a read whose sound is also decoded for transcription.
 func sourceInputArgs(source ProgramSource, keepTimeline, teed bool) []string {
 	var args []string
 	// A seam's jump is a discontinuity, not a gap (the default 10s stretches it); ffmpeg holds it for the whole read.

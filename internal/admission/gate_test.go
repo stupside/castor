@@ -72,7 +72,8 @@ func TestFailedWorkAnswersWhyItEnded(t *testing.T) {
 	giveUp()
 	end(shutdown)
 	<-cut.Done()
-	if got := g.Answer(abandoned, own); !errors.Is(got, context.Canceled) || connect.CodeOf(got) == connect.CodeUnavailable {
+	if got := g.Answer(abandoned, own); !errors.Is(got, context.Canceled) ||
+		connect.CodeOf(got) == connect.CodeUnavailable {
 		t.Errorf("work whose caller gave up before the shutdown answered %v, want the caller's end", got)
 	}
 	if got := g.Answer(cut, own); connect.CodeOf(got) != connect.CodeUnavailable || !errors.Is(got, shutdown) {

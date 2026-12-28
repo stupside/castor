@@ -106,8 +106,18 @@ func relayed(t *testing.T) (*testSink, *io.PipeWriter) {
 // mechanisms is every implementation of sink. A new delivery is a row here.
 func mechanisms() []mechanism {
 	return []mechanism{
-		{name: "streamed", judged: true, reads: true, open: func(t *testing.T) (*testSink, *io.PipeWriter) { return opened(t, media.MP4) }},
-		{name: "segmented", judged: true, reads: true, media: "seg_00000.m4s", open: func(t *testing.T) (*testSink, *io.PipeWriter) { return opened(t, media.HLS) }},
+		{name: "streamed", judged: true, reads: true, open: func(t *testing.T) (*testSink, *io.PipeWriter) {
+			return opened(t, media.MP4)
+		}},
+		{
+			name:   "segmented",
+			judged: true,
+			reads:  true,
+			media:  "seg_00000.m4s",
+			open: func(t *testing.T) (*testSink, *io.PipeWriter) {
+				return opened(t, media.HLS)
+			},
+		},
 		{name: "relayed", judged: true, open: relayed},
 	}
 }
@@ -118,7 +128,11 @@ func each(t *testing.T, check func(t *testing.T, m mechanism, sink *testSink, pr
 }
 
 // eachWhere runs check on the mechanisms a property is about; the others have no case, rather than a skipped one.
-func eachWhere(t *testing.T, applies func(mechanism) bool, check func(t *testing.T, m mechanism, sink *testSink, producer *io.PipeWriter)) {
+func eachWhere(
+	t *testing.T,
+	applies func(mechanism) bool,
+	check func(t *testing.T, m mechanism, sink *testSink, producer *io.PipeWriter),
+) {
 	for _, m := range mechanisms() {
 		if !applies(m) {
 			continue
@@ -183,7 +197,9 @@ func TestEveryMechanismSettlesOnlyWhatTheDeviceTook(t *testing.T) {
 
 // TestAMechanismServingAnotherWritersSpoolClosesWhileThatWriterRuns: teardown closes the sink before it cancels the read.
 func TestAMechanismServingAnotherWritersSpoolClosesWhileThatWriterRuns(t *testing.T) {
-	eachWhere(t, func(m mechanism) bool { return !m.reads }, func(t *testing.T, _ mechanism, sink *testSink, _ *io.PipeWriter) {
+	eachWhere(t, func(m mechanism) bool {
+		return !m.reads
+	}, func(t *testing.T, _ mechanism, sink *testSink, _ *io.PipeWriter) {
 		closed := make(chan error, 1)
 		go func() { closed <- sink.Close() }()
 		select {

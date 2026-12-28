@@ -31,7 +31,13 @@ func DeviceStarved(subject string, made media.Progress, handed int64) *Fault {
 		Kind:    Starved,
 		Subject: subject,
 		// It took everything made, so it played everything made.
-		Vitals: Vitals{Landed: made.Bytes, Position: made.Position, played: made.Position, handed: handed, playing: true},
+		Vitals: Vitals{
+			Landed:   made.Bytes,
+			Position: made.Position,
+			played:   made.Position,
+			handed:   handed,
+			playing:  true,
+		},
 	}
 }
 

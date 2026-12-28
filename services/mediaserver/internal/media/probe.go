@@ -26,7 +26,7 @@ type ProbeInfo struct {
 	VideoHDR      bool // PQ (smpte2084) or HLG (arib-std-b67) transfer
 	// VideoLevel is the codec level in ffprobe's units (H.264 x10, so 42 is 4.2), 0 if unknown.
 	VideoLevel int
-	// VideoInterlaced is a picture coded as fields, which a device that does not deinterlace shows combed.
+	// VideoInterlaced is a picture coded as fields, which a device shows combed.
 	VideoInterlaced bool
 	// VideoRotation is the display matrix's turn in degrees; no container castor serves carries it.
 	VideoRotation int
@@ -77,7 +77,8 @@ func DefaultAudioIndex(tracks []AudioTrack) int {
 // TakeVideo is p with every picture fact taken from m; a new video field is carried here or nowhere.
 func (p ProbeInfo) TakeVideo(m ProbeInfo) ProbeInfo {
 	p.VideoPresent = m.VideoPresent
-	p.VideoCodec, p.VideoProfile, p.VideoHeight, p.VideoBitDepth = m.VideoCodec, m.VideoProfile, m.VideoHeight, m.VideoBitDepth
+	p.VideoCodec, p.VideoProfile = m.VideoCodec, m.VideoProfile
+	p.VideoHeight, p.VideoBitDepth = m.VideoHeight, m.VideoBitDepth
 	p.VideoHDR, p.VideoLevel, p.VideoFrameRate = m.VideoHDR, m.VideoLevel, m.VideoFrameRate
 	p.VideoStartOffset = m.VideoStartOffset
 	p.VideoInterlaced, p.VideoRotation = m.VideoInterlaced, m.VideoRotation
@@ -100,7 +101,12 @@ func (p ProbeInfo) Hearing(t AudioTrack) ProbeInfo {
 
 // heard is the sound p plays, as the track Hearing took it from.
 func (p ProbeInfo) heard() AudioTrack {
-	return AudioTrack{Codec: p.AudioCodec, Channels: p.AudioChannels, SampleRate: p.AudioSampleRate, Bitrate: p.AudioBitrate}
+	return AudioTrack{
+		Codec:      p.AudioCodec,
+		Channels:   p.AudioChannels,
+		SampleRate: p.AudioSampleRate,
+		Bitrate:    p.AudioBitrate,
+	}
 }
 
 // HasVideo reports whether video is present. A known codec also establishes

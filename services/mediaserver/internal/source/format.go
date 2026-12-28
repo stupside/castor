@@ -45,7 +45,7 @@ type Env struct {
 	AudioLanguages []string
 }
 
-// Choose is the rung a cast reads from origin, and says so: the one settled on earlier while it is offered, else the best under the ceiling.
+// Choose is the rung to read from origin: the one settled on while still offered, else the best under the ceiling.
 func (e Env) Choose(ctx context.Context, origin Origin, s Subject, preferred func(a, b Rendition) int) Rendition {
 	chosen := origin.Choose(e.MaxHeight, s.Ceiling, preferred)
 	if settled, ok := origin.Settled(s.Chosen); ok {
@@ -56,13 +56,13 @@ func (e Env) Choose(ctx context.Context, origin Origin, s Subject, preferred fun
 		level, msg = slog.LevelWarn, "no rendition under the height cap; reading the shortest on offer and scaling it down"
 	}
 	slog.Log(ctx, level, msg,
-		"height", chosen.Height, "cap", int(e.MaxHeight), "declared_bitrate", int64(chosen.Bitrate), "ceiling", int64(s.Ceiling),
+		"height", chosen.Height, "cap", int(e.MaxHeight), "declared_bitrate", int64(chosen.Bitrate), "ceiling",
+		int64(s.Ceiling),
 		"representation", chosen.Representation,
 		"renditions", len(origin.Renditions))
 	return chosen
 }
 
-// Settled is the rung of o that settled names, while the manifest still offers it.
 func (o Origin) Settled(settled Rendition) (Rendition, bool) {
 	// A CDN may sign addresses afresh in every listing, so rungs that declare the same are kept in case none has the address.
 	var alike []Rendition
@@ -92,7 +92,7 @@ func (o Origin) Settled(settled Rendition) (Rendition, bool) {
 	return alike[0], true
 }
 
-// Subject is the link a format resolves, what is known of its origin so far, the rung already settled on, and the most the device may be asked to take.
+// Subject is the link a format resolves, what is known of it, the rung settled on, and the most a device may take.
 type Subject struct {
 	Stream  Stream
 	Origin  Origin

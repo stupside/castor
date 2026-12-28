@@ -16,6 +16,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/execute/inspection"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
+	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
 )
 
 // encodePlan keeps the producer instructions bound to the selected publisher.
@@ -26,7 +27,7 @@ type encodePlan struct {
 }
 
 // encode decides codecs within the envelope accepted by the output adapter.
-func (s *preparation) encode(f feed, burn burnRenderer) (encodePlan, error) {
+func (s *preparation) encode(f feed, burn *subtitle.CueFile) (encodePlan, error) {
 	_, native := s.nativeOutput(f)
 	var captions *output.Captions
 	if native && burn == nil {
@@ -80,8 +81,12 @@ func (s *preparation) input(f feed, ceiling fetch.Pace) (inspection.Facts, encod
 	if err != nil {
 		return inspection.Facts{}, encoding.EncodeInput{}, err
 	}
-	measured := inspection.Measure(s.ctx, "the source this remux reads", s.Probes.Source(f.program, source.ProbeInputs()))
-	if source, err = encoding.NewProgramSource(inspection.Align(f.program, measured.Probe.InputStarts), policies, s.Binary, s.InputArgs); err != nil {
+	measured := inspection.Measure(
+		s.ctx, "the source this remux reads", s.Probes.Source(f.program, source.ProbeInputs()),
+	)
+	if source, err = encoding.NewProgramSource(
+		inspection.Align(f.program, measured.Probe.InputStarts), policies, s.Binary, s.InputArgs,
+	); err != nil {
 		return inspection.Facts{}, encoding.EncodeInput{}, err
 	}
 	return measured, encoding.FromSource(source), nil
@@ -120,7 +125,9 @@ func (s *preparation) decide(
 		"audio_codec", decided.Audio.Name(),
 		"source_video_codec", string(facts.Probe.VideoCodec),
 		"source_audio_codec", string(facts.Probe.AudioCodec),
-		"source_video", fmt.Sprintf("%s/%d/%d-bit", facts.Probe.VideoProfile, facts.Probe.VideoLevel, facts.Probe.VideoBitDepth),
+		"source_video", fmt.Sprintf(
+			"%s/%d/%d-bit", facts.Probe.VideoProfile, facts.Probe.VideoLevel, facts.Probe.VideoBitDepth,
+		),
 	)
 	logRefusals(s.ctx, decided)
 	observePlan(s.ctx, decided)

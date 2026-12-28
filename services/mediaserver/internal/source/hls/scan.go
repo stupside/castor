@@ -134,7 +134,7 @@ func scanMedia(body string, base *url.URL) (listing, error) {
 	return out, nil
 }
 
-// byteRange reads length[@offset]; an absent offset is marked negative, to continue the resource's last range, and a value that is neither is not ok.
+// byteRange reads length[@offset]; a negative offset continues the resource's last range, and ok is false for neither.
 func byteRange(value string) (timeline.Range, bool) {
 	if value == "" {
 		return timeline.Range{}, true

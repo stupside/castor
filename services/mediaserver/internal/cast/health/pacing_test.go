@@ -82,7 +82,10 @@ func TestAHeavierRateOnTrialStandsOnceItHeldAndIsGivenBackIfItDoesNot(t *testing
 		t.Error("a rate on trial was lifted again")
 	}
 	if got, ok := p.lighten(Vitals{}); !ok || got != (change{move: rateGivenBack, to: 2_000_000}) {
-		t.Errorf("lighten = %+v, %t on a trial that fell short, want the old 2.0 Mbit/s given back with no measure needed", got, ok)
+		t.Errorf(
+			"lighten = %+v, %t on a trial that fell short, want the old 2.0 Mbit/s given back with no measure needed",
+			got, ok,
+		)
 	}
 
 	measured := took(800_000)
@@ -97,7 +100,8 @@ func TestAHeavierRateOnTrialStandsOnceItHeldAndIsGivenBackIfItDoesNot(t *testing
 			t.Errorf("the trial stood %s: %v", name, err)
 		}
 	}
-	if err := p.settled(t.Context(), measured, now.Add(probeFor)); err != nil || !p.machine.Is(rateProven) || p.wait() != climbAfter {
+	if err := p.settled(t.Context(), measured, now.Add(probeFor)); err != nil || !p.machine.Is(rateProven) ||
+		p.wait() != climbAfter {
 		t.Errorf("the trial that held did not stand: %+v", p)
 	}
 
@@ -106,7 +110,10 @@ func TestAHeavierRateOnTrialStandsOnceItHeldAndIsGivenBackIfItDoesNot(t *testing
 	moved(t, &p, rateLifted, 3_000_000, later)
 	moved(t, &p, rateGivenBack, 2_500_000, later.Add(probeFor))
 	if p.bad != 3_000_000 || p.backoff != 2*avoid || !p.machine.Is(rateSteady) {
-		t.Errorf("a trial given back left bad=%s backoff=%v in %s, want 3.0 Mbit/s for %v", p.bad, p.backoff, p.machine.State(), 2*avoid)
+		t.Errorf(
+			"a trial given back left bad=%s backoff=%v in %s, want 3.0 Mbit/s for %v", p.bad, p.backoff,
+			p.machine.State(), 2*avoid,
+		)
 	}
 	moved(t, &p, rateLifted, 3_000_000, later.Add(2*probeFor))
 	moved(t, &p, rateGivenBack, 2_500_000, later.Add(3*probeFor))
@@ -133,7 +140,13 @@ func TestACastLiftedPastWhatItWeighsUnaskedIsAskedForNoBound(t *testing.T) {
 
 // A watch begun on a delivery already made lighter than the ceiling starts from what it is made at, so it can lift it again.
 func TestAWatchStartsFromTheRateTheDeliveryIsMadeAt(t *testing.T) {
-	o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Switchable: true, MaxBitrate: 6_000_000, Asked: 3_000_000})
+	o := Observe(Monitor{
+		Subject:    "the playing cast",
+		Phase:      Playing,
+		Switchable: true,
+		MaxBitrate: 6_000_000,
+		Asked:      3_000_000,
+	})
 	if c, ok, refused := o.asked.lift(time.Now()); !ok || c.to <= 3_000_000 {
 		t.Errorf("lift = %+v, %t (%+v), want above the 3 Mbit/s the delivery is made at", c, ok, refused)
 	}

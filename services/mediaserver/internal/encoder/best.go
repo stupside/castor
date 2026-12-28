@@ -35,14 +35,10 @@ func NewPool(ffmpegPath string, declared []Encoder, families ...Family) *Pool {
 
 // Retire excludes a hardware encoder from later selections and reports whether it was newly retired.
 func (p *Pool) Retire(name string) bool {
-	if p == nil || name == "" {
-		return false
-	}
-
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if p.retired == nil || p.retired[name] {
+	if p.retired[name] {
 		return false
 	}
 	p.retired[name] = true
@@ -71,10 +67,6 @@ func (p *Pool) candidates() []Encoder {
 
 // Best tries declared encoders first within each pass, preferring hardware unless software was requested.
 func (p *Pool) Best(ctx context.Context, codec media.Codec, software bool) (Encoder, bool) {
-	if p == nil {
-		return Encoder{}, false
-	}
-
 	all := p.candidates()
 	passes := []bool{true, false}
 	if software {
@@ -91,7 +83,10 @@ func (p *Pool) Best(ctx context.Context, codec media.Codec, software bool) (Enco
 				continue
 			}
 			if ran {
-				slog.InfoContext(ctx, "encoder selected", "encoder", e.Name, "codec", string(codec), "hardware", hardware)
+				slog.InfoContext(
+					ctx, "encoder selected",
+					"encoder", e.Name, "codec", string(codec), "hardware", hardware,
+				)
 			}
 			return e, true
 		}

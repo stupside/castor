@@ -17,7 +17,12 @@ func (Family) Encoders() []encoder.Encoder {
 		// VideoToolbox can emit SEI that its FFmpeg wrapper cannot parse when it
 		// merges embedded A53 captions. Drop that caption side data on re-encode
 		// instead of aborting the video stream.
-		{Name: "h264_videotoolbox", Codec: media.CodecH264, Hardware: true, Flags: slices.Concat(flags, []string{"-a53cc", "0"})},
+		{
+			Name:     "h264_videotoolbox",
+			Codec:    media.CodecH264,
+			Hardware: true,
+			Flags:    slices.Concat(flags, []string{"-a53cc", "0"}),
+		},
 		{Name: "hevc_videotoolbox", Codec: media.CodecHEVC, Hardware: true, Flags: flags},
 	}
 }

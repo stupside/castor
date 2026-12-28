@@ -20,7 +20,7 @@ func Run(ctx context.Context, path string, args []string, stdin io.Reader, stdou
 	if cause := context.Cause(ctx); err != nil && cause != nil {
 		err = errors.Join(cause, err)
 	}
-	return strings.TrimSpace(string(stderr.buf)), err
+	return strings.TrimSpace(strings.ToValidUTF8(string(stderr.buf), "\uFFFD")), err
 }
 
 // byteTail keeps the last runStderrBytes bytes written to it.

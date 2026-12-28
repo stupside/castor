@@ -25,7 +25,14 @@ func wantedIn(periods []placed, chosenIn placed, kind media.TrackKind, id string
 	for _, p := range slices.Concat([]placed{chosenIn}, periods) {
 		for _, o := range offers(p.Period, kind) {
 			if o.rep.Id == id {
-				return wanted{kind: kind, id: id, height: o.height(), lang: o.set.Lang, codecs: o.codecs(), channels: channels(o.set, o.rep)}, true
+				return wanted{
+					kind:     kind,
+					id:       id,
+					height:   o.height(),
+					lang:     o.set.Lang,
+					codecs:   o.codecs(),
+					channels: channels(o.set, o.rep),
+				}, true
 			}
 		}
 	}
@@ -43,12 +50,16 @@ func (w wanted) in(p *mpd.Period) (offered, bool) {
 	}
 	// Heights nobody declared compare as nothing, so the richest stream stands in for the tallest.
 	if w.kind == media.TrackVideo && w.height == 0 {
-		return slices.MaxFunc(candidates, func(a, b offered) int { return cmp.Compare(a.rep.Bandwidth, b.rep.Bandwidth) }), true
+		return slices.MaxFunc(candidates, func(a, b offered) int {
+			return cmp.Compare(a.rep.Bandwidth, b.rep.Bandwidth)
+		}), true
 	}
 	if w.kind == media.TrackVideo {
 		under := slices.DeleteFunc(slices.Clone(candidates), func(o offered) bool { return o.height() > w.height })
 		if len(under) == 0 {
-			return slices.MinFunc(candidates, func(a, b offered) int { return cmp.Compare(a.height(), b.height()) }), true
+			return slices.MinFunc(candidates, func(a, b offered) int {
+				return cmp.Compare(a.height(), b.height())
+			}), true
 		}
 		return slices.MaxFunc(under, func(a, b offered) int {
 			return cmp.Or(cmp.Compare(a.height(), b.height()), cmp.Compare(a.rep.Bandwidth, b.rep.Bandwidth))

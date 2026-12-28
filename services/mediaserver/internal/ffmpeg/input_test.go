@@ -12,7 +12,12 @@ func (r failedInput) Read([]byte) (int, error) { return 0, r.err }
 
 func TestProcessExitPreservesInputFailure(t *testing.T) {
 	want := errors.New("input retention expired")
-	p, err := Start(t.Context(), "sh", Command{Args: []string{"-c", "cat >/dev/null; exit 7"}}, Options{Stdin: failedInput{want}})
+	p, err := Start(
+		t.Context(),
+		"sh",
+		Command{Args: []string{"-c", "cat >/dev/null; exit 7"}},
+		Options{Stdin: failedInput{want}},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

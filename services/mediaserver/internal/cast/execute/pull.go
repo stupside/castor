@@ -29,14 +29,14 @@ type pull struct {
 	// probe is what the source was measured to hold, reused by a read of it from elsewhere.
 	probe media.ProbeInfo
 	spool *storage.Spool
-	// timeline is a read keeping the source's clock, so its media is counted from its keyframes: ffmpeg's account starts at the first picture's time.
+	// timeline counts a read's media from its keyframes, since ffmpeg's account starts at the first picture's time.
 	timeline bool
 	// index lists the spool's keyframes, which a delivery cuts at; nil for a live read, which keeps no past.
 	index *splice.Index
 	proc  *ffmpeg.Process
 
 	stop context.CancelCauseFunc
-	// own releases this read alone, once no encoder is left on it; nil for one whose buffer may be served as it is, released with the delivery.
+	// own releases this read once no encoder is left on it; nil where its buffer may be served as it is.
 	own *teardown.Scope
 	// begins is where in the program the read started.
 	begins time.Duration

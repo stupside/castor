@@ -27,7 +27,12 @@ type Runner interface {
 
 // SourceResolver resolves a link, narrowed to a rung once one was chosen and to rungs a rate ceiling leaves.
 type SourceResolver interface {
-	Resolve(ctx context.Context, s *source.Stream, chosen source.Rendition, ceiling media.Bitrate) (source.Resolution, error)
+	Resolve(
+		ctx context.Context,
+		s *source.Stream,
+		chosen source.Rendition,
+		ceiling media.Bitrate,
+	) (source.Resolution, error)
 }
 
 // Cast runs attempts until one works, revising while a fault has an answer and refusing once none does.
@@ -127,7 +132,7 @@ func cancellation(ctx context.Context, err error) error {
 	return errors.Join(cause, err)
 }
 
-// climbWait is none for the best ranked link, for a live one, which has no place to resume at on another, and once a climb found none to read.
+// climbWait is none for the best ranked link, for a live one, and once a climb found no better one to read.
 func climbWait(a Attempt, wait time.Duration) time.Duration {
 	if a.candidate == 0 || a.Program.Live() {
 		return 0

@@ -35,12 +35,23 @@ func (textPages) Read(context.Context, *url.URL, http.Header, timeline.Range) (i
 
 func captionedAttempt(t *testing.T, caps media.Capabilities, languages []string) *preparation {
 	t.Helper()
-	published := []source.Caption{{URL: &url.URL{Scheme: "http", Host: "origin.test", Path: "/subs/en.vtt"}, Language: "en", Name: "English"}}
+	published := []source.Caption{
+		{URL: &url.URL{Scheme: "http", Host: "origin.test", Path: "/subs/en.vtt"}, Language: "en", Name: "English"},
+	}
 	client := textPages{"/subs/en.vtt": "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhello\n"}
 	s := testPreparation(t.Context(),
-		Cast{Outputs: outputtest.Factory(), Device: &fakeDevice{caps: caps}, Publisher: outputtest.Loopback{}, Captions: &Captions{Languages: languages, Client: client}},
+		Cast{
+			Outputs:   outputtest.Factory(),
+			Device:    &fakeDevice{caps: caps},
+			Publisher: outputtest.Loopback{},
+			Captions:  &Captions{Languages: languages, Client: client},
+		},
 		recovery.Attempt{
-			Program:   media.Program{Inputs: []media.Input{{ID: media.PrimaryInputID, URL: &url.URL{Scheme: "http", Host: "origin.test", Path: "/v.m3u8"}}}},
+			Program: media.Program{
+				Inputs: []media.Input{
+					{ID: media.PrimaryInputID, URL: &url.URL{Scheme: "http", Host: "origin.test", Path: "/v.m3u8"}},
+				},
+			},
 			Rendition: source.Rendition{Captions: published},
 		})
 	t.Cleanup(func() { _ = s.scope.Release() })
@@ -48,7 +59,15 @@ func captionedAttempt(t *testing.T, caps media.Capabilities, languages []string)
 }
 
 func TestTheSourcesCaptionIsServedToADeviceThatShowsThem(t *testing.T) {
-	s := captionedAttempt(t, media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionSRT}}}}, []string{"en"})
+	s := captionedAttempt(
+		t,
+		media.Capabilities{
+			Formats: []media.FormatSupport{
+				{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionSRT}},
+			},
+		},
+		[]string{"en"},
+	)
 	t.Cleanup(func() { _ = s.scope.Release() })
 	s.caption = s.fetchCaption()
 	shown := s.shownCaptions()
@@ -69,7 +88,15 @@ func TestTheSourcesCaptionIsServedToADeviceThatShowsThem(t *testing.T) {
 func TestNoCaptionIsShownWhenTheDeviceTakesNoneOrTheLanguageIsAbsent(t *testing.T) {
 	for name, s := range map[string]*preparation{
 		"a device with no caption format": captionedAttempt(t, media.Capabilities{}, []string{"en"}),
-		"a language the source lacks":     captionedAttempt(t, media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionVTT}}}}, []string{"fr"}),
+		"a language the source lacks": captionedAttempt(
+			t,
+			media.Capabilities{
+				Formats: []media.FormatSupport{
+					{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionVTT}},
+				},
+			},
+			[]string{"fr"},
+		),
 	} {
 		if s.caption = s.fetchCaption(); s.caption != nil {
 			t.Errorf("%s: fetched %+v, want none", name, s.caption)
@@ -81,7 +108,15 @@ func TestNoCaptionIsShownWhenTheDeviceTakesNoneOrTheLanguageIsAbsent(t *testing.
 }
 
 func TestTheSourcesCaptionsReplaceTheTranscription(t *testing.T) {
-	s := captionedAttempt(t, media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionVTT}}}}, []string{"en"})
+	s := captionedAttempt(
+		t,
+		media.Capabilities{
+			Formats: []media.FormatSupport{
+				{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionVTT}},
+			},
+		},
+		[]string{"en"},
+	)
 	t.Cleanup(func() { _ = s.scope.Release() })
 	s.subtitles = func(context.Context) Transcript {
 		t.Error("transcription started beside the source's own captions")
@@ -94,7 +129,15 @@ func TestTheSourcesCaptionsReplaceTheTranscription(t *testing.T) {
 }
 
 func TestBrokenPreferredCaptionTriesTheNextLanguage(t *testing.T) {
-	s := captionedAttempt(t, media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionVTT}}}}, []string{"en", "fr"})
+	s := captionedAttempt(
+		t,
+		media.Capabilities{
+			Formats: []media.FormatSupport{
+				{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionVTT}},
+			},
+		},
+		[]string{"en", "fr"},
+	)
 	s.attempt.Rendition.Captions = append(s.attempt.Rendition.Captions, source.Caption{
 		URL: &url.URL{Scheme: "http", Host: "origin.test", Path: "/subs/fr.vtt"}, Language: "fr",
 	})

@@ -12,7 +12,9 @@ import (
 )
 
 func TestSetupLeavesLoggerOwnershipWithTheCaller(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Header().Set("Content-Type", "application/x-protobuf") }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}))
 	defer server.Close()
 	before := slog.Default()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)

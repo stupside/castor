@@ -9,12 +9,16 @@ var speakerFormats = []struct {
 	codec     mediav1.AudioCodec
 }{
 	{mediav1.Container_CONTAINER_ADTS, mediav1.ProgressiveSupport_CONTAINER_ADTS, mediav1.AudioCodec_AUDIO_CODEC_AAC},
-	{mediav1.Container_CONTAINER_WAV, mediav1.ProgressiveSupport_CONTAINER_WAV, mediav1.AudioCodec_AUDIO_CODEC_PCM_S16LE},
+	{
+		mediav1.Container_CONTAINER_WAV,
+		mediav1.ProgressiveSupport_CONTAINER_WAV,
+		mediav1.AudioCodec_AUDIO_CODEC_PCM_S16LE,
+	},
 }
 
 // speakerCapabilities offers a speaker the sounds it named, each served as the MIME type it gave.
 func speakerCapabilities(sounds map[mediav1.Container]sinkEntry) *mediav1.Capabilities {
-	caps := &mediav1.Capabilities{Provenance: "receiver ConnectionManager protocolInfo: audio only"}
+	caps := &mediav1.Capabilities{}
 	for _, f := range speakerFormats {
 		entry, ok := sounds[f.container]
 		if !ok {

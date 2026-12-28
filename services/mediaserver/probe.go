@@ -33,7 +33,12 @@ func (p candidateProbe) Inspect(ctx context.Context) (result source.Inspection, 
 	}
 	result.ContentType = stream.ContentType
 	if !media.IsSegmented(stream.ContentType) {
-		args := encoding.CandidateArgs(formats.InputArgs, stream.Headers, stream.ContentType, fetch.For(media.Fetch{}, readDeadline))
+		args := encoding.CandidateArgs(
+			formats.InputArgs,
+			stream.Headers,
+			stream.ContentType,
+			fetch.For(media.Fetch{}, readDeadline),
+		)
 		result.Info, result.Reach, err = p.binary.Link(probe.Link{URL: stream.URL, Args: args}, fetchTimeout).Probe(ctx)
 		if err == nil {
 			stream.ContentType = p.stream.MeasuredContentType(result.Info)
@@ -62,7 +67,9 @@ func (p candidateProbe) Inspect(ctx context.Context) (result source.Inspection, 
 	result.Info, result.Reach, err = p.timelines.Probe(ctx, resolved.Program, func(program media.Program) media.Prober {
 		inputs := make([]probe.Input, 0, len(program.Inputs))
 		for _, in := range program.Inputs {
-			args := encoding.CandidateArgs(formats.InputArgs, in.Headers, in.ContentType, fetch.For(in.Fetching(), readDeadline))
+			args := encoding.CandidateArgs(
+				formats.InputArgs, in.Headers, in.ContentType, fetch.For(in.Fetching(), readDeadline),
+			)
 			inputs = append(inputs, probe.Input{ID: in.ID, URL: in.URL.String(), Args: args})
 		}
 		return p.binary.Source(program, inputs)
@@ -72,7 +79,8 @@ func (p candidateProbe) Inspect(ctx context.Context) (result source.Inspection, 
 	// This measurement describes the selected rendition, not the master's program IDs.
 	result.Info.ProgramHeights = nil
 	// The master names the language a packager seldom writes into the segments.
-	if tracks := result.Info.AudioTracks; len(tracks) == 1 && (tracks[0].Language == "" || tracks[0].Language == "und") {
+	if tracks := result.Info.AudioTracks; len(tracks) == 1 &&
+		(tracks[0].Language == "" || tracks[0].Language == "und") {
 		tracks[0].Language = resolved.Rendition.AudioLanguage
 	}
 	if err == nil {

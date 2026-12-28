@@ -18,15 +18,25 @@ import (
 
 // speakers are the devices that play sound alone, by the one format each names.
 var speakers = map[string]media.Capabilities{
-	media.ADTS: {Formats: []media.FormatSupport{{Transport: media.TransportADTS, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}},
-	media.WAV:  {Formats: []media.FormatSupport{{Transport: media.TransportWAV, Audio: media.AudioSupport{Codec: media.CodecPCM, MaxChannels: 2}}}},
+	media.ADTS: {
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportADTS, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}},
+		},
+	},
+	media.WAV: {
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportWAV, Audio: media.AudioSupport{Codec: media.CodecPCM, MaxChannels: 2}},
+		},
+	},
 }
 
 // video is an origin serving seconds of an MP4 with a picture and sound.
 func video(t *testing.T, ffmpegPath string, seconds int, codec string) fixtureOrigin {
 	t.Helper()
 	file := generateFixture(t, ffmpegPath, "video.mp4", seconds, []string{"-c:v", "mpeg4", "-c:a", codec, "-ac", "2"})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, file) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, file)
+	}))
 	t.Cleanup(server.Close)
 	return fixtureOrigin{server: server, path: "/video.mp4", contentType: media.MP4}
 }
@@ -49,7 +59,10 @@ func TestASpeakerIsServedTheSoundOfAVideo(t *testing.T) {
 			if err := os.WriteFile(got, dev.served, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			probed, err := exec.CommandContext(t.Context(), ffprobePath, "-v", "error", "-show_entries", "stream=codec_type,codec_name", "-of", "csv=p=0", got).Output()
+			probed, err := exec.CommandContext(
+				t.Context(), ffprobePath, "-v", "error", "-show_entries", "stream=codec_type,codec_name",
+				"-of", "csv=p=0", got,
+			).Output()
 			if err != nil {
 				t.Fatalf("ffprobe of the %d bytes served: %v", len(dev.served), err)
 			}

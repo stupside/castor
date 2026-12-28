@@ -11,7 +11,17 @@ type Family struct{}
 
 func (Family) Encoders() []encoder.Encoder {
 	return []encoder.Encoder{
-		{Name: "h264_qsv", Codec: media.CodecH264, Hardware: true, Flags: []string{"-preset", "veryfast", "-pix_fmt", "nv12"}},
-		{Name: "hevc_qsv", Codec: media.CodecHEVC, Hardware: true, Flags: []string{"-preset", "veryfast", "-pix_fmt", "nv12"}},
+		{
+			Name:     "h264_qsv",
+			Codec:    media.CodecH264,
+			Hardware: true,
+			Flags:    []string{"-preset", "veryfast", "-pix_fmt", "nv12"},
+		},
+		{
+			Name:     "hevc_qsv",
+			Codec:    media.CodecHEVC,
+			Hardware: true,
+			Flags:    []string{"-preset", "veryfast", "-pix_fmt", "nv12"},
+		},
 	}
 }

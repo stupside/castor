@@ -60,7 +60,11 @@ func (l *Line) Call(ctx context.Context, call *mediav1.DeviceCommand_Call) (*med
 	l.mu.Lock()
 	l.awaiting[id] = answered
 	l.mu.Unlock()
-	cmd := &mediav1.DeviceCommand{Command: &mediav1.DeviceCommand_Call_{Call: &mediav1.DeviceCommand_Call{Id: id, Operation: call.GetOperation()}}}
+	cmd := &mediav1.DeviceCommand{
+		Command: &mediav1.DeviceCommand_Call_{
+			Call: &mediav1.DeviceCommand_Call{Id: id, Operation: call.GetOperation()},
+		},
+	}
 	defer l.forget(id)
 
 	if err := l.send(ctx, cmd); err != nil {
@@ -79,7 +83,9 @@ func (l *Line) Call(ctx context.Context, call *mediav1.DeviceCommand_Call) (*med
 			l.cancellations.Go(func() {
 				sending, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancellationTimeout)
 				defer cancel()
-				if err := l.send(sending, &mediav1.DeviceCommand{Command: &mediav1.DeviceCommand_Cancel_{Cancel: &mediav1.DeviceCommand_Cancel{CommandId: id}}}); err != nil {
+				if err := l.send(sending, &mediav1.DeviceCommand{
+					Command: &mediav1.DeviceCommand_Cancel_{Cancel: &mediav1.DeviceCommand_Cancel{CommandId: id}},
+				}); err != nil {
 					l.stop(fmt.Errorf("%w: delivering cancellation: %w", ErrLenderLeft, err))
 				}
 			})

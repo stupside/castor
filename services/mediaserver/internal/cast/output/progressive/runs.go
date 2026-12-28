@@ -16,7 +16,6 @@ type runs struct {
 	audience streamAudience
 }
 
-// run is the stream as served since it last began.
 type run struct {
 	spool *storage.Spool
 	next  *successor
@@ -26,13 +25,11 @@ type run struct {
 	tables []byte
 }
 
-// successor is the buffer the stream carries on with from byte at.
 type successor struct {
 	at    int64
 	spool *storage.Spool
 }
 
-// errRestarted ends a client of a run that a seek replaced.
 var errRestarted = errors.New("the stream began again from another position")
 
 // Continue serves next after byte at, false where a client was written too close to at.
@@ -47,10 +44,8 @@ func (s *runs) Continue(at int64, next *storage.Spool) bool {
 	return s.run.CompareAndSwap(r, &carried)
 }
 
-// Began is where in the program the current run begins.
 func (s *runs) Began() time.Duration { return s.run.Load().fetch.Began }
 
-// Restart serves sp, made from began, to every request from now on.
 func (s *runs) Restart(began time.Duration, sp *storage.Spool) {
 	s.serve(run{spool: sp, fetch: s.run.Load().fetch.Restart(began)})
 }
@@ -91,7 +86,6 @@ func (s *runs) Replay(began time.Duration, sp *storage.Spool, offset int64, tabl
 // cutMargin is how far past what any client was written a cut must lie, so no client is mid-write across it.
 const cutMargin = 128 << 10
 
-// snapshot counts the buffer the stream carries on with.
 func (s *runs) snapshot() (int64, bool) {
 	r := s.run.Load()
 	size, final := r.spool.Snapshot()
@@ -102,7 +96,6 @@ func (s *runs) snapshot() (int64, bool) {
 	return size, final
 }
 
-// Err is the producer failure retained by this delivery.
 func (s *runs) Err() error {
 	r := s.run.Load()
 	err := r.spool.Err()
@@ -112,8 +105,6 @@ func (s *runs) Err() error {
 	return err
 }
 
-// streamAudience owns the changing observations of concurrent HTTP readers.
-// Producer ownership and server configuration never change with these observations.
 type streamAudience struct {
 	mu             sync.Mutex
 	active         int

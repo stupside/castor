@@ -7,13 +7,18 @@ import (
 	"net/url"
 	"testing"
 
+	"google.golang.org/protobuf/types/known/emptypb"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func TestSourceCaptionSelectionDoesNotEnableTranscription(t *testing.T) {
-	selection := &castorv1.SubtitleSelection{Mode: &castorv1.SubtitleSelection_Preferences{Preferences: &castorv1.SubtitlePreferences{Languages: []string{"en"}}}}
+	selection := &castorv1.SubtitleSelection{
+		Mode: &castorv1.SubtitleSelection_Preferences{
+			Preferences: &castorv1.SubtitlePreferences{Languages: []string{"en"}},
+		},
+	}
 	cfg := defaults()
 	if got := transcription(cfg.Servers.Media.Whisper, selection); got != nil {
 		t.Fatal("selecting source captions started transcription")
@@ -35,7 +40,14 @@ func TestSourceCaptionSelectionDoesNotEnableTranscription(t *testing.T) {
 		{false, false},
 		{true, true},
 	} {
-		selected := &castorv1.SubtitleSelection{Mode: &castorv1.SubtitleSelection_Preferences{Preferences: &castorv1.SubtitlePreferences{Languages: []string{"en"}, TranscribeIfMissing: tc.transcribe}}}
+		selected := &castorv1.SubtitleSelection{
+			Mode: &castorv1.SubtitleSelection_Preferences{
+				Preferences: &castorv1.SubtitlePreferences{
+					Languages:           []string{"en"},
+					TranscribeIfMissing: tc.transcribe,
+				},
+			},
+		}
 		got := create(&mediav1.PlaybackSettings{Subtitles: selected}).(caster)
 		if enabled := got.transcription != nil; enabled != tc.want {
 			t.Errorf("transcribe=%v: fallback enabled=%v, want %v", tc.transcribe, enabled, tc.want)

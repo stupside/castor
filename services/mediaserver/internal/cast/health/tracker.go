@@ -73,7 +73,10 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 	// A read silent again within settle pauses by habit, which must not keep the device from being measured.
 	if t.cutOff && !h.cutOff && now.Sub(t.afresh) >= settle {
 		// What the device took and played while the network was down says nothing of its link.
-		slog.InfoContext(ctx, "the read goes on after it brought nothing, so the device is measured afresh", "gate", t.m.Subject)
+		slog.InfoContext(
+			ctx, "the read goes on after it brought nothing, so the device is measured afresh",
+			"gate", t.m.Subject,
+		)
 		t.afresh, h.intakeKnown = now, false
 		t.uptake.skipHold()
 		t.viewing.trail = newPlayTrail()
@@ -81,7 +84,10 @@ func (t *tracker) read(ctx context.Context) (Vitals, error) {
 	t.cutOff = h.cutOff
 	if h.restarted {
 		// What was measured before says nothing of the device now.
-		slog.InfoContext(ctx, "the device asked for the stream from elsewhere", "gate", t.m.Subject, "from", from, "to", t.uptake.fetch.Began)
+		slog.InfoContext(
+			ctx, "the device asked for the stream from elsewhere",
+			"gate", t.m.Subject, "from", from, "to", t.uptake.fetch.Began,
+		)
 		t.production.restart(now)
 		t.holdAfter = now.Add(lowWater)
 		t.viewing = newViewingMeter(player, now)

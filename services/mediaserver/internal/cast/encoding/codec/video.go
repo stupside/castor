@@ -45,7 +45,7 @@ var videoRefusals = slices.Concat([]refusalRule{{
 	when:   func(in Inputs) bool { return !in.MaxBitrate.Admits(in.Rate) },
 }, {
 	reason: reasonInterlaced,
-	when:   func(in Inputs) bool { return in.Probe.VideoInterlaced && !in.Caps.Deinterlaces },
+	when:   func(in Inputs) bool { return in.Probe.VideoInterlaced },
 }, {
 	reason: reasonHDRPolicy,
 	when:   func(in Inputs) bool { return in.Probe.VideoHDR },
@@ -88,7 +88,9 @@ func decideVideo(ctx context.Context, in Inputs, sound media.Bitrate) (Track[Vid
 		return Track[VideoEncode]{}, refused, noVideoEncoder(in.Caps)
 	}
 	bitrate, maxrate, bufsize := t.bitrate, t.maxrate, t.bufsize
-	maxHeight, maxWidth, frameRate := boundedHeight(in.MaxHeight, t.height), t.width, min(playbackFrameRate, t.frameRate)
+	maxHeight, maxWidth, frameRate := boundedHeight(in.MaxHeight, t.height), t.width, min(
+		playbackFrameRate, t.frameRate,
+	)
 	if in.MaxBitrate > 0 {
 		budget := streamBudget(in.MaxBitrate) - sound
 		if budget < minVideoRate {
@@ -109,7 +111,7 @@ func decideVideo(ctx context.Context, in Inputs, sound media.Bitrate) (Track[Vid
 		Profile:             t.profile,
 		Level:               t.level,
 		MaxWidth:            maxWidth,
-		Deinterlace:         in.Probe.VideoInterlaced && !in.Caps.Deinterlaces,
+		Deinterlace:         in.Probe.VideoInterlaced,
 		ToneMap:             in.Probe.VideoHDR,
 		MaxFrameRate:        frameRate,
 		FrameRate:           min(cmp.Or(in.Probe.VideoFrameRate, frameRate), frameRate),
@@ -134,7 +136,10 @@ func everySegmentStartsOnIDR(e encoder.Encoder, into container.Format) bool {
 // playbackFrameRate is the most any device castor serves shows in a second; above it a re-encode drops frames.
 const playbackFrameRate = 60
 
-func selectVideoEncoder(caps media.Capabilities, selectEncoder func(media.Codec) (encoder.Encoder, bool)) (encoder.Encoder, videoTarget, bool) {
+func selectVideoEncoder(
+	caps media.Capabilities,
+	selectEncoder func(media.Codec) (encoder.Encoder, bool),
+) (encoder.Encoder, videoTarget, bool) {
 	for _, t := range videoTargets {
 		for _, format := range caps.Formats {
 			support := format.Video
@@ -166,7 +171,9 @@ func noVideoEncoder(caps media.Capabilities) error {
 			advertised = append(advertised, string(s.Codec))
 		}
 	}
-	return fmt.Errorf("no video encoder for this device: it decodes %s", cmp.Or(strings.Join(advertised, ", "), "no video codec"))
+	return fmt.Errorf(
+		"no video encoder for this device: it decodes %s", cmp.Or(strings.Join(advertised, ", "), "no video codec"),
+	)
 }
 
 type videoTarget struct {
@@ -223,7 +230,12 @@ func targetEnvelope(t videoTarget, s media.VideoSupport) (videoTarget, bool) {
 	t.width, t.height, t.frameRate = 1920, 1080, 60
 	var candidates []media.Profile
 	if t.codec == media.CodecH264 {
-		candidates = []media.Profile{media.ProfileHigh, media.ProfileMain, media.ProfileConstrainedBaseline, media.ProfileBaseline}
+		candidates = []media.Profile{
+			media.ProfileHigh,
+			media.ProfileMain,
+			media.ProfileConstrainedBaseline,
+			media.ProfileBaseline,
+		}
 	} else {
 		candidates = []media.Profile{media.ProfileMain}
 	}

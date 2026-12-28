@@ -42,10 +42,15 @@ func cue(time, at uint64) []byte {
 }
 
 func TestAWebMIndexCutsTheFileAtEachCluster(t *testing.T) {
-	info := ebml(ebmlInfo, ebml(ebmlTimecodeScale, number(1_000_000)), ebml(ebmlDuration, binary.BigEndian.AppendUint64(nil, math.Float64bits(3000))))
+	info := ebml(
+		ebmlInfo, ebml(ebmlTimecodeScale, number(1_000_000)),
+		ebml(ebmlDuration, binary.BigEndian.AppendUint64(nil, math.Float64bits(3000))),
+	)
 	clusters := [][]byte{bytes.Repeat([]byte{1}, 100), bytes.Repeat([]byte{2}, 200), bytes.Repeat([]byte{3}, 50)}
 	// Positions count from the Segment's data, which starts after its header.
-	cues := ebml(ebmlCues, cue(0, uint64(len(info))), cue(1000, uint64(len(info)+100)), cue(2000, uint64(len(info)+300)))
+	cues := ebml(
+		ebmlCues, cue(0, uint64(len(info))), cue(1000, uint64(len(info)+100)), cue(2000, uint64(len(info)+300)),
+	)
 	segment := ebml(ebmlSegment, info, bytes.Join(clusters, nil), cues)
 	file := append(ebml(0x1A45DFA3), segment...)
 	data := int64(len(file) - len(segment) + 12)

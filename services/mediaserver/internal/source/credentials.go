@@ -15,7 +15,8 @@ var credentials = []string{"Cookie", "Authorization", "Proxy-Authorization"}
 
 // HeadersFor is h, captured for home, as a request to u may carry it: a manifest may name any host, and credentials stay on home's site.
 func HeadersFor(home, u *url.URL, h http.Header) http.Header {
-	if sameSite(home, u) || !slices.ContainsFunc(credentials, func(name string) bool { return len(h.Values(name)) > 0 }) {
+	if sameSite(home, u) ||
+		!slices.ContainsFunc(credentials, func(name string) bool { return len(h.Values(name)) > 0 }) {
 		return h
 	}
 	out := h.Clone()

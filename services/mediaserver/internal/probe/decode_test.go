@@ -39,7 +39,12 @@ func TestStreamPresenceSurvivesMissingCodecParameters(t *testing.T) {
 		name, streams string
 		video, audio  bool
 	}{
-		{"unknown codecs", `{"codec_type":"video","width":640,"height":360},{"codec_type":"audio","channels":2}`, true, true},
+		{
+			"unknown codecs",
+			`{"codec_type":"video","width":640,"height":360},{"codec_type":"audio","channels":2}`,
+			true,
+			true,
+		},
 		{"dimensionless picture", `{"codec_type":"video","codec_name":"h264","width":0,"height":0}`, true, false},
 		{"cover art only", coverArt, false, false},
 		{"no streams", "", false, false},
@@ -69,9 +74,19 @@ func TestDecodeSelectsThePictureAndTheDefaultAudio(t *testing.T) {
 	}{
 		{"a real program is both of its tracks", h264Stream + "," + aacStream, media.CodecH264, 1080},
 		{"attached cover art is not the picture", coverArt + "," + aacStream, "", 0},
-		{"a thumbnail ahead of the real track is skipped", coverArt + "," + h264Stream + "," + aacStream, media.CodecH264, 1080},
+		{
+			"a thumbnail ahead of the real track is skipped",
+			coverArt + "," + h264Stream + "," + aacStream,
+			media.CodecH264,
+			1080,
+		},
 		// A pull maps 0:a:0, so a later commentary track must not decide the audio axis.
-		{"a later alternate audio does not replace the default", h264Stream + "," + aacStream + `,{"codec_type":"audio","codec_name":"ac3","channels":6}`, media.CodecH264, 1080},
+		{
+			"a later alternate audio does not replace the default",
+			h264Stream + "," + aacStream + `,{"codec_type":"audio","codec_name":"ac3","channels":6}`,
+			media.CodecH264,
+			1080,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			info, err := decode(probeJSON(vodFormat, tc.streams), 0, 0)
@@ -79,7 +94,9 @@ func TestDecodeSelectsThePictureAndTheDefaultAudio(t *testing.T) {
 				t.Fatalf("decode: %v", err)
 			}
 			if info.VideoCodec != tc.wantVideo || info.VideoHeight != tc.wantHeight {
-				t.Errorf("video = %q at %d, want %q at %d", info.VideoCodec, info.VideoHeight, tc.wantVideo, tc.wantHeight)
+				t.Errorf(
+					"video = %q at %d, want %q at %d", info.VideoCodec, info.VideoHeight, tc.wantVideo, tc.wantHeight,
+				)
 			}
 			if info.AudioCodec != media.CodecAAC || info.AudioChannels != 2 {
 				t.Errorf("audio = %q/%d, want the default AAC stereo track", info.AudioCodec, info.AudioChannels)
@@ -95,7 +112,8 @@ func TestDecodeKeepsAudioLanguagesAndDefaultMarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(info.AudioTracks) != 2 || info.AudioTracks[0].Language != "en" || info.AudioTracks[1].Language != "fr-FR" || !info.AudioTracks[1].Default {
+	if len(info.AudioTracks) != 2 || info.AudioTracks[0].Language != "en" || info.AudioTracks[1].Language != "fr-FR" ||
+		!info.AudioTracks[1].Default {
 		t.Fatalf("audio tracks = %+v", info.AudioTracks)
 	}
 }
@@ -109,7 +127,13 @@ func TestDecodeReadsTheContainersOwnFacts(t *testing.T) {
 		wantDuration time.Duration
 	}{
 		{"a VOD file states all three", vodFormat, media.MP4, 6_200_000, 5405400 * time.Millisecond},
-		{"a playlist with no numbers is still a measurement", `"format_name":"hls,applehttp","bit_rate":"N/A","duration":"N/A"`, media.HLS, 0, 0},
+		{
+			"a playlist with no numbers is still a measurement",
+			`"format_name":"hls,applehttp","bit_rate":"N/A","duration":"N/A"`,
+			media.HLS,
+			0,
+			0,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			info, err := decode(probeJSON(tc.format, h264Stream+","+aacStream), 0, 0)
@@ -117,7 +141,10 @@ func TestDecodeReadsTheContainersOwnFacts(t *testing.T) {
 				t.Fatalf("decode: %v", err)
 			}
 			if info.ContentType != tc.wantType || info.BitRate != tc.wantBitRate || info.Duration != tc.wantDuration {
-				t.Errorf("facts = %q/%d/%s, want %q/%d/%s", info.ContentType, info.BitRate, info.Duration, tc.wantType, tc.wantBitRate, tc.wantDuration)
+				t.Errorf(
+					"facts = %q/%d/%s, want %q/%d/%s", info.ContentType, info.BitRate, info.Duration, tc.wantType,
+					tc.wantBitRate, tc.wantDuration,
+				)
 			}
 		})
 	}
@@ -134,17 +161,26 @@ func TestDecodeWeighsASoundOnlyByARateItsContainerCouldCarry(t *testing.T) {
 		{"a zero rate is unknown", ts, "0", 0},
 		{"a track heavier than its whole container is unknown", ts, "5000000", 0},
 		// The manifest's own bit_rate is not the media's, but each representation's track rate is.
-		{"a DASH track's rate stands where its manifest's does not", `"format_name":"dash","bit_rate":"1280"`, "127919", 127_919},
+		{
+			"a DASH track's rate stands where its manifest's does not",
+			`"format_name":"dash","bit_rate":"1280"`,
+			"127919",
+			127_919,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			streams := h264Stream + `,{"codec_type":"audio","codec_name":"ac3","channels":6,"bit_rate":"` + tc.stated + `"}`
+			streams := h264Stream + `,{"codec_type":"audio","codec_name":"ac3","channels":6,"bit_rate":"` + tc.stated +
+				`"}`
 			info, err := decode(probeJSON(tc.format, streams), 0, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
 			carried := (media.ProbeInfo{}).TakeAudio(info)
 			if info.AudioTracks[0].Bitrate != tc.want || carried.AudioBitrate != tc.want {
-				t.Errorf("track weighs %d, selected sound carried as %d; want %d", info.AudioTracks[0].Bitrate, carried.AudioBitrate, tc.want)
+				t.Errorf(
+					"track weighs %d, selected sound carried as %d; want %d", info.AudioTracks[0].Bitrate,
+					carried.AudioBitrate, tc.want,
+				)
 			}
 		})
 	}
@@ -201,14 +237,23 @@ func TestTheProbeReadsWhatDecidesWhetherAPictureCanBeCopied(t *testing.T) {
 		t.Error("a picture decoded as fields is interlaced even when the demuxer reports its field order unknown")
 	}
 	if info.VideoLevel != 51 || info.VideoRotation != -90 || info.AudioSampleRate != 96000 {
-		t.Errorf("level %d, rotation %d, sample rate %d; want 51, -90, 96000", info.VideoLevel, info.VideoRotation, info.AudioSampleRate)
+		t.Errorf(
+			"level %d, rotation %d, sample rate %d; want 51, -90, 96000", info.VideoLevel, info.VideoRotation,
+			info.AudioSampleRate,
+		)
 	}
 }
 
 func TestAHighBitDepthPictureCannotBeCopiedAsEightBit(t *testing.T) {
-	device := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
+	device := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
 	for _, format := range []string{"yuv444p9le", "yuv444p14le", "yuv444p16le"} {
-		out := probeJSON(vodFormat, `{"codec_type":"video","codec_name":"h264","width":64,"height":64,"pix_fmt":"`+format+`"}`)
+		out := probeJSON(
+			vodFormat, `{"codec_type":"video","codec_name":"h264","width":64,"height":64,"pix_fmt":"`+format+`"}`,
+		)
 		info, err := decode(out, 0, -1)
 		if err != nil {
 			t.Fatal(err)
@@ -239,8 +284,12 @@ func TestSelectedVideoOffsetUsesItsInputClock(t *testing.T) {
 		{"nonfinite video", "0", "NaN", 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			streams := fmt.Sprintf(`{"codec_type":"video","codec_name":"h264","width":64,"height":64,"start_time":%q}`, tc.videoStart)
-			info, err := decode(probeJSON(fmt.Sprintf(`"format_name":"mp4","start_time":%q`, tc.formatStart), streams), 0, 0)
+			streams := fmt.Sprintf(
+				`{"codec_type":"video","codec_name":"h264","width":64,"height":64,"start_time":%q}`, tc.videoStart,
+			)
+			info, err := decode(
+				probeJSON(fmt.Sprintf(`"format_name":"mp4","start_time":%q`, tc.formatStart), streams), 0, 0,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -249,7 +298,10 @@ func TestSelectedVideoOffsetUsesItsInputClock(t *testing.T) {
 				delta = *info.VideoStartOffset - tc.offset
 			}
 			if (info.VideoStartOffset != nil) != tc.known || delta < -time.Nanosecond || delta > time.Nanosecond {
-				t.Fatalf("offset=%v known=%v; want %v %v", info.VideoStartOffset, info.VideoStartOffset != nil, tc.offset, tc.known)
+				t.Fatalf(
+					"offset=%v known=%v; want %v %v", info.VideoStartOffset, info.VideoStartOffset != nil, tc.offset,
+					tc.known,
+				)
 			}
 			carried := (media.ProbeInfo{}).TakeVideo(info)
 			if carried.VideoStartOffset != info.VideoStartOffset {

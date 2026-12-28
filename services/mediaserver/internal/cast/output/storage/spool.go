@@ -10,8 +10,9 @@ import (
 	"os"
 	"sync"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage/diskbudget"
 	"golang.org/x/sync/semaphore"
+
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage/diskbudget"
 )
 
 // Spool holds immutable absolute byte positions with blocking tails. Finite

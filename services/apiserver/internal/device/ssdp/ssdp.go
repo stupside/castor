@@ -56,7 +56,11 @@ func window(ctx context.Context, most time.Duration) time.Duration {
 }
 
 // searchFromEach searches from every address together, so one that cannot send loses only its own answers.
-func searchFromEach(ctx context.Context, addresses []string, search func(context.Context, string) ([]*http.Response, error)) ([]*http.Response, error) {
+func searchFromEach(
+	ctx context.Context,
+	addresses []string,
+	search func(context.Context, string) ([]*http.Response, error),
+) ([]*http.Response, error) {
 	answers := make([][]*http.Response, len(addresses))
 	failures := make([]error, len(addresses))
 	var wg sync.WaitGroup

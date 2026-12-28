@@ -24,9 +24,25 @@ func drainLines(t *testing.T, lines ...string) (*ringTail, *markerWatch) {
 
 // A complaint keeps its place whether or not ffmpeg named a context before the level tag.
 func TestOnlyComplaintsAreRetained(t *testing.T) {
-	tail, _ := drainLines(t, "[info] banner", "[hls @ 0x1] [verbose] opening seg", "[in#0 @ 0x1] [error] Error opening input", "[fatal] exiting", "[warning] slow")
+	tail, _ := drainLines(
+		t, "[info] banner", "[hls @ 0x1] [verbose] opening seg", "[in#0 @ 0x1] [error] Error opening input",
+		"[fatal] exiting", "[warning] slow",
+	)
 	want := []string{"[in#0 @ 0x1] [error] Error opening input", "[fatal] exiting", "[warning] slow"}
 	if got := tail.snapshot(); !slices.Equal(got, want) {
 		t.Errorf("retained %q, want %q", got, want)
+	}
+}
+
+// The contract's strings are UTF-8, and an origin's reason phrase can be Latin-1.
+func TestWhatAToolSaysIsReadAsUTF8(t *testing.T) {
+	const want = "[http @ 0x1] [error] 403 Acc\uFFFDs refus\uFFFD"
+	tail, _ := drainLines(t, "[http @ 0x1] [error] 403 Acc\xe8s refus\xe9")
+	if got := tail.snapshot(); !slices.Equal(got, []string{want}) {
+		t.Errorf("retained %q, want %q", got, want)
+	}
+	said, err := Run(t.Context(), "sh", []string{"-c", `printf 'Acc\350s refus\351\n' >&2`}, nil, nil)
+	if err != nil || said != "Acc\uFFFDs refus\uFFFD" {
+		t.Errorf("Run returned %q, %v, want the bytes that are not UTF-8 replaced", said, err)
 	}
 }

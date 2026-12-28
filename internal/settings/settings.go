@@ -1,4 +1,4 @@
-// Package settings is how a castor command reads its configuration: the user's file, the working directory's, then the one named, each with its .local overlay, then CASTOR_ variables, each command decoding only the sections it reads.
+// Package settings reads a castor command's configuration from files, their .local overlays, then CASTOR_ variables.
 package settings
 
 import (
@@ -26,12 +26,16 @@ const (
 
 // Flag returns a fresh configuration flag because cli flags retain whether they were set.
 func Flag() cli.Flag {
-	return &cli.StringFlag{Name: configFlag, Aliases: []string{"c"}, Usage: "Configuration file merged over castor/config.yaml in the user config directory and config.yaml in the working directory"}
+	return &cli.StringFlag{
+		Name:    configFlag,
+		Aliases: []string{"c"},
+		Usage:   "Configuration file merged over castor/config.yaml in the user config directory and config.yaml in the working directory",
+	}
 }
 
 const fileName = "config.yaml"
 
-// Load reads the configuration cmd names; the default files may be absent (environment and defaults suffice), a path the user named may not.
+// Load reads the configuration cmd names; the default files may be absent, a path the user named may not.
 func Load[T any](cmd *cli.Command, defaults T) (*T, error) {
 	var paths []string
 	if dir, err := os.UserConfigDir(); err == nil {
@@ -48,7 +52,7 @@ func Load[T any](cmd *cli.Command, defaults T) (*T, error) {
 	return read(paths, defaults)
 }
 
-// read decodes over defaults the sections T declares, from each file at paths that exists, each followed by its .local overlay, then the environment, and validates them.
+// read decodes the sections T declares over defaults, from the files at paths, their .local overlays, then the environment.
 func read[T any](paths []string, defaults T) (*T, error) {
 	k := koanf.New(".")
 	for _, path := range paths {
@@ -77,9 +81,31 @@ func read[T any](paths []string, defaults T) (*T, error) {
 		return nil, fmt.Errorf("unmarshaling config: %w", err)
 	}
 	if err := validation.Struct(cfg); err != nil {
-		return nil, fmt.Errorf("validating config: %w", err)
+		return nil, fmt.Errorf("validating config: %w", brokenRules(err, reflect.TypeFor[T]().Name()))
 	}
 	return cfg, nil
+}
+
+// brokenRules names each configuration key validator refused, and why, on its own line.
+func brokenRules(err error, configType string) error {
+	fields, ok := errors.AsType[validator.ValidationErrors](err)
+	if !ok {
+		return err
+	}
+	broken := make([]error, len(fields))
+	for i, field := range fields {
+		reason := "fails " + field.Tag()
+		switch field.Tag() {
+		case "required", "required_without_all":
+			reason = "is required"
+		case "min":
+			reason = "needs at least " + field.Param()
+		case "http_url":
+			reason = "must be an http URL"
+		}
+		broken[i] = fmt.Errorf("%s %s", strings.TrimPrefix(field.Namespace(), configType+"."), reason)
+	}
+	return errors.Join(broken...)
 }
 
 // validation is shared: validator caches each struct it checks.

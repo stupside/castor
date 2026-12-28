@@ -66,7 +66,6 @@ func (a *assembly) now() making {
 	return a.current
 }
 
-// become makes next what makes the stream, and returns what did.
 func (a *assembly) become(next making) making {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -135,7 +134,6 @@ func (a *assembly) limit(ceiling media.Bitrate) {
 	a.ceiling = ceiling
 }
 
-// Withheld says the delivery is holding itself back for the device.
 func (a *assembly) Withheld() bool {
 	chain := a.now().chain
 	return chain != nil && chain.Withheld()
@@ -147,7 +145,10 @@ func (a *assembly) handed() int64 {
 
 // encodeInto runs encoders from first into out, carrying the stream on from after, both released with run.
 func (a *assembly) encodeInto(run *teardown.Scope, first *stage, out *storage.Spool, after splice.Cut) *stages {
-	chain := startStages(a.reads.ctx, run, a.read, first, a.read.at(after.PTS), after.Offset, a.handed, func(ctx context.Context, from io.Reader) error {
+	chain := startStages(a.reads.ctx, run, a.read, first, a.read.at(after.PTS), after.Offset, a.handed, func(
+		ctx context.Context,
+		from io.Reader,
+	) error {
 		_, err := io.Copy(out, from)
 		out.CloseWrite(err)
 		return err
@@ -156,7 +157,6 @@ func (a *assembly) encodeInto(run *teardown.Scope, first *stage, out *storage.Sp
 	return chain
 }
 
-// file names a new file of the delivery's.
 func (a *assembly) file(kind, extension string) string {
 	return filepath.Join(a.dir, kind+"-"+rand.Text()+extension)
 }

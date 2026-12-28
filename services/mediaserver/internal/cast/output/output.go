@@ -126,7 +126,9 @@ func (f Factory) Selections(caps media.Capabilities, captions *Captions, live bo
 				continue
 			}
 			selected := caps
-			selected.Formats = slices.DeleteFunc(slices.Clone(caps.Formats), func(other media.FormatSupport) bool { return other.Transport != envelope.Transport })
+			selected.Formats = slices.DeleteFunc(slices.Clone(caps.Formats), func(other media.FormatSupport) bool {
+				return other.Transport != envelope.Transport
+			})
 			selections = append(selections, Selection{Plan: plan, Capabilities: selected})
 			seen[envelope.Transport] = true
 			break
@@ -139,7 +141,9 @@ func (f Factory) Selections(caps media.Capabilities, captions *Captions, live bo
 			}
 			return 1
 		}
-		slices.SortStableFunc(selections, func(a, b Selection) int { return cmp.Compare(segmentedFirst(a), segmentedFirst(b)) })
+		slices.SortStableFunc(selections, func(a, b Selection) int {
+			return cmp.Compare(segmentedFirst(a), segmentedFirst(b))
+		})
 	}
 	return selections
 }

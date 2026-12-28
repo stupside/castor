@@ -14,7 +14,12 @@ import (
 
 // anHourServed is a stream castor makes, handed from a minute in to a device whose requests asked hears.
 func anHourServed(asked *playback.SeekConfirmation) playback.Request {
-	return playback.Request{URL: fromAMinuteIn.URL, Stream: playback.Progressive(media.MPEGTS, playback.Finite(time.Hour), true), Begins: time.Minute, Seeks: asked}
+	return playback.Request{
+		URL:    fromAMinuteIn.URL,
+		Stream: playback.Progressive(media.MPEGTS, playback.Finite(time.Hour), true),
+		Begins: time.Minute,
+		Seeks:  asked,
+	}
 }
 
 func TestADeviceSeeksWithinItsStreamByAskingForItFromThere(t *testing.T) {
@@ -57,12 +62,12 @@ func TestADeviceSeeksWithinItsStreamByAskingForItFromThere(t *testing.T) {
 					t.Errorf("the device was pressed %v, want %v", r.presses, want)
 				}
 				if !tt.want {
-					if len(r.heads) != 0 {
+					if len(r.heard) != 0 {
 						t.Error("reported an unconfirmed seek")
 					}
 					return
 				}
-				if head := r.heads[len(r.heads)-1]; head.GetPosition().AsDuration() != 31*time.Minute {
+				if head := r.heard[len(r.heard)-1].head; head.GetPosition().AsDuration() != 31*time.Minute {
 					t.Errorf("playhead %v, want 31m into the whole media", head)
 				}
 				// The device's answer outlives the seek castor gave up on.
@@ -99,7 +104,10 @@ func TestADeviceIsNotAskedToSeekOutsideItsStream(t *testing.T) {
 
 func TestOnlyADeviceThatAsksForItsStreamIsStoppedBeforeCastorTakesItAway(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		for asked, want := range map[*playback.SeekConfirmation][]string{new(playback.SeekConfirmation): {"play", "stop"}, nil: {"play"}} {
+		for asked, want := range map[*playback.SeekConfirmation][]string{
+			new(playback.SeekConfirmation): {"play", "stop"},
+			nil:                            {"play"},
+		} {
 			r := &remote{}
 			d := r.device(t, 0)
 			ctx := t.Context()
@@ -131,8 +139,11 @@ func TestADeviceSlowToObeyIsStillReadMeanwhile(t *testing.T) {
 		}
 		giving, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
-		if err := d.Hold(giving, Viewer, true); !errors.Is(err, context.DeadlineExceeded) || time.Since(began) != time.Second {
-			t.Errorf("a press waiting its turn ended with %v after %v, want its caller's own second", err, time.Since(began))
+		if err := d.Hold(giving, Viewer, true); !errors.Is(err, context.DeadlineExceeded) ||
+			time.Since(began) != time.Second {
+			t.Errorf(
+				"a press waiting its turn ended with %v after %v, want its caller's own second", err, time.Since(began),
+			)
 		}
 		<-seeking
 	})

@@ -46,7 +46,8 @@ func Cues(init, cues []byte, at int64) ([]Reference, int64, error) {
 			segment = e
 		}
 	}
-	if err := ebmlgo.Unmarshal(bytes.NewReader(init), &h, ebmlgo.WithElementReadHooks(root)); err != nil && !errors.Is(err, ebmlgo.ErrReadStopped) {
+	if err := ebmlgo.Unmarshal(bytes.NewReader(init), &h, ebmlgo.WithElementReadHooks(root)); err != nil &&
+		!errors.Is(err, ebmlgo.ErrReadStopped) {
 		return nil, 0, fmt.Errorf("reading the WebM init section: %w", err)
 	}
 	if segment == nil {
@@ -70,13 +71,18 @@ func Cues(init, cues []byte, at int64) ([]Reference, int64, error) {
 	var points []point
 	for _, p := range index.Cues.CuePoint {
 		if len(p.CueTrackPositions) > 0 {
-			points = append(points, point{time: int64(p.CueTime), cluster: int64(p.CueTrackPositions[0].CueClusterPosition)})
+			points = append(points, point{
+				time:    int64(p.CueTime),
+				cluster: int64(p.CueTrackPositions[0].CueClusterPosition),
+			})
 		}
 	}
 	if len(points) == 0 {
 		return nil, 0, errors.New("the WebM index lists no cue points")
 	}
-	slices.SortFunc(points, func(a, b point) int { return cmp.Or(cmp.Compare(a.cluster, b.cluster), cmp.Compare(a.time, b.time)) })
+	slices.SortFunc(points, func(a, b point) int {
+		return cmp.Or(cmp.Compare(a.cluster, b.cluster), cmp.Compare(a.time, b.time))
+	})
 	// Each track may cue the same cluster; the cluster starts at its earliest cue.
 	points = slices.CompactFunc(points, func(a, b point) bool { return a.cluster == b.cluster })
 

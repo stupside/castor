@@ -89,7 +89,9 @@ func TestMeasureReportsATarpitAsUnproven(t *testing.T) {
 	}))
 	t.Cleanup(origin.Close)
 
-	_, reach, err := FFprobe(requireFFprobe(t)).Link(linkAt(t, origin.URL+"/slow.m3u8"), 300*time.Millisecond).Probe(t.Context())
+	_, reach, err := FFprobe(requireFFprobe(t)).Link(
+		linkAt(t, origin.URL+"/slow.m3u8"), 300*time.Millisecond,
+	).Probe(t.Context())
 	if err == nil || reach != media.ReachUnproven {
 		t.Errorf("Probe = (%s, %v), want an unproven failure", reach, err)
 	}

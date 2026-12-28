@@ -5,14 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"slices"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
-	"github.com/stupside/castor/services/mediaserver/internal/source/hls/envelope"
 )
 
 var audioCodecs = map[mediav1.AudioCodec]media.Codec{
@@ -78,12 +76,18 @@ func Caption(c media.Caption, reached *url.URL) *mediav1.DeviceCommand_Caption {
 	if c.Format == media.CaptionSRT {
 		format = mediav1.CaptionFormat_CAPTION_FORMAT_SRT
 	}
-	return &mediav1.DeviceCommand_Caption{Url: reached.String(), Format: format, Language: c.Language, Name: c.Name, Default: c.Default}
+	return &mediav1.DeviceCommand_Caption{
+		Url:      reached.String(),
+		Format:   format,
+		Language: c.Language,
+		Name:     c.Name,
+		Default:  c.Default,
+	}
 }
 
 // FromCapabilities is what the wire says a device decodes, without what this server does not know.
 func FromCapabilities(c *mediav1.Capabilities) media.Capabilities {
-	out := media.Capabilities{SelfFetch: c.GetSelfFetch(), Provenance: c.GetProvenance(), Deinterlaces: c.GetDeinterlaces()}
+	out := media.Capabilities{SelfFetch: c.GetSelfFetch()}
 	for _, f := range c.GetFormats() {
 		var transport media.Transport
 		switch t := f.GetTransport().(type) {
@@ -125,9 +129,6 @@ func FromCapabilities(c *mediav1.Capabilities) media.Capabilities {
 		support := media.FormatSupport{Transport: transport, ServedHeaders: f.GetProgressive().GetServedHeaders()}
 		if seek := f.GetProgressive().GetTimeSeek(); seek != nil {
 			support.TimeSeek = &media.TimeSeek{Headers: seek.GetHeaders()}
-		}
-		if slices.Contains(f.GetHls().GetExtraSegmentFormats(), mediav1.HLSSupport_EXTRA_SEGMENT_FORMAT_TIKTIKPX) {
-			support.ExtraSegments.Add(envelope.TIKTIKPX)
 		}
 		if video != nil {
 			v, ok := fromVideo(video)

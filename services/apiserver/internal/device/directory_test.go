@@ -59,7 +59,11 @@ func (s typedStub) Type() Type { return s.kind }
 
 func TestPinnedDeviceWithDisabledFamilyIsRejected(t *testing.T) {
 	d := directoryWithFamilies(Registry{Families: []Family{typedStub{kind: "dlna"}}})
-	got, err := d.Target(t.Context(), &castorv1.Target{Target: &castorv1.Target_Pinned_{Pinned: &castorv1.Target_Pinned{Type: castorv1.DeviceType_DEVICE_TYPE_ROKU, Address: "10.0.0.9"}}})
+	got, err := d.Target(t.Context(), &castorv1.Target{
+		Target: &castorv1.Target_Pinned_{
+			Pinned: &castorv1.Target_Pinned{Type: castorv1.DeviceType_DEVICE_TYPE_ROKU, Address: "10.0.0.9"},
+		},
+	})
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || got != (Info{}) {
 		t.Errorf("Target = %+v, %v, want no device and invalid_argument", got, err)
 	}
@@ -104,7 +108,9 @@ func TestADeviceThatMovedSinceItWasListedIsFoundAgainToConnect(t *testing.T) {
 			t.Fatal(err)
 		}
 		family.at = "10.0.0.7"
-		target, err := d.Target(t.Context(), &castorv1.Target{Target: &castorv1.Target_DeviceId{DeviceId: listed.GetDevices()[0].GetId()}})
+		target, err := d.Target(t.Context(), &castorv1.Target{
+			Target: &castorv1.Target_DeviceId{DeviceId: listed.GetDevices()[0].GetId()},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,13 +168,19 @@ func TestWatchingDevicesFailsWhenItsFirstDiscoveryDoes(t *testing.T) {
 	mux.Handle(castorv1connect.NewDeviceServiceHandler(d))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	stream, err := castorv1connect.NewDeviceServiceClient(srv.Client(), srv.URL).WatchDevices(t.Context(), &castorv1.WatchDevicesRequest{})
+	stream, err := castorv1connect.NewDeviceServiceClient(srv.Client(), srv.URL).WatchDevices(
+		t.Context(),
+		&castorv1.WatchDevicesRequest{},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stream.Close()
 	if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeUnavailable {
-		t.Errorf("first sent %v (%v), want the stream to fail unavailable rather than list no device", stream.Msg().GetDevices(), stream.Err())
+		t.Errorf(
+			"first sent %v (%v), want the stream to fail unavailable rather than list no device",
+			stream.Msg().GetDevices(), stream.Err(),
+		)
 	}
 }
 
@@ -182,11 +194,15 @@ func (silent) Discover(context.Context) ([]Info, error) {
 func TestListingDevicesFailsOnlyWhenNoFamilyCouldAsk(t *testing.T) {
 	deaf := silent{typedStub{kind: "dlna"}}
 	d := directoryWithFamilies(Registry{Families: []Family{deaf, echoing{}}, Timeout: time.Second})
-	if listed, err := d.ListDevices(t.Context(), &castorv1.ListDevicesRequest{}); err != nil || len(listed.GetDevices()) != 2 {
+	if listed, err := d.ListDevices(t.Context(), &castorv1.ListDevicesRequest{}); err != nil ||
+		len(listed.GetDevices()) != 2 {
 		t.Errorf("ListDevices = %v, %v; want the devices of the family that could ask", listed, err)
 	}
 	d = directoryWithFamilies(Registry{Families: []Family{deaf, deaf}, Timeout: time.Second})
-	if listed, err := d.ListDevices(t.Context(), &castorv1.ListDevicesRequest{}); connect.CodeOf(err) != connect.CodeUnavailable {
+	if listed, err := d.ListDevices(
+		t.Context(),
+		&castorv1.ListDevicesRequest{},
+	); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Errorf("ListDevices = %v, %v; want unavailable rather than an empty network", listed, err)
 	}
 }

@@ -20,8 +20,7 @@ func (s *session) sendPlay(ctx context.Context) error {
 	return s.action(ctx, "Play", playRequest)
 }
 
-// The first Play may be held unanswered. Its elapsed time counts against
-// the shorter window for transition polls and further Play commands.
+// startPlayback counts a first Play held unanswered against the shorter window of the ones after it.
 func (s *session) startPlayback(ctx context.Context, target *url.URL) error {
 	transition, cancel := context.WithTimeout(ctx, playTransitionTimeout)
 	defer cancel()

@@ -9,15 +9,13 @@ import (
 	"github.com/Eyevinn/mp4ff/mp4"
 )
 
-// captionMedia uses the muxer's actual timestamps, including B-frame
-// composition offsets. Segment durations are not assumed to equal hls_time:
-// stream copying cuts at the source's keyframes.
 type captionMediaTiming struct {
 	Start, End float64
 	VideoStart *float64 // first video presentation timestamp, absent in audio-only fragments
 	Codecs     string
 }
 
+// captionMedia times a fragment by the muxer's own timestamps, since a copied stream cuts at the source's keyframes, not at hls_time.
 func captionMedia(root *os.Root, initName, segmentName string) (captionMediaTiming, error) {
 	if path.Base(initName) != initName || path.Base(segmentName) != segmentName {
 		return captionMediaTiming{}, fmt.Errorf("invalid generated media path")
@@ -53,7 +51,8 @@ func captionMedia(root *os.Root, initName, segmentName string) (captionMediaTimi
 	result := captionMediaTiming{Start: math.Inf(1), End: math.Inf(-1), Codecs: codecs}
 	for _, kind := range []string{"vide", "soun"} {
 		for _, track := range init.Moov.Traks {
-			if track.Tkhd == nil || track.Mdia == nil || track.Mdia.Hdlr == nil || track.Mdia.Hdlr.HandlerType != kind || track.Mdia.Mdhd == nil || track.Mdia.Mdhd.Timescale == 0 {
+			if track.Tkhd == nil || track.Mdia == nil || track.Mdia.Hdlr == nil ||
+				track.Mdia.Hdlr.HandlerType != kind || track.Mdia.Mdhd == nil || track.Mdia.Mdhd.Timescale == 0 {
 				continue
 			}
 

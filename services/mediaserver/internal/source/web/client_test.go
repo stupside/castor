@@ -40,14 +40,17 @@ func TestFetchReportsWhatTheOriginSaid(t *testing.T) {
 	client := reaching(origin, 5*time.Second)
 
 	// Relative URIs resolve against where the document was served from, not the URL asked for.
-	got, from, status, err := client.Fetch(t.Context(), sourcetest.URL(t, origin.URL+"/hls/master.m3u8"), http.Header{"Referer": {"https://player.example/"}})
+	got, from, status, err := client.Fetch(t.Context(), sourcetest.URL(
+		t, origin.URL+"/hls/master.m3u8",
+	), http.Header{"Referer": {"https://player.example/"}})
 	if err != nil || status != http.StatusOK || got != body {
 		t.Fatalf("Fetch = (%q, %d, %v), want the body with 200", got, status, err)
 	}
 	if from.Path != "/edge/a/b/master.m3u8" {
 		t.Errorf("from = %q, want the redirected path", from.Path)
 	}
-	if _, _, status, err := client.Fetch(t.Context(), sourcetest.URL(t, origin.URL+"/spent.m3u8"), nil); err == nil || status != http.StatusForbidden {
+	if _, _, status, err := client.Fetch(t.Context(), sourcetest.URL(t, origin.URL+"/spent.m3u8"), nil); err == nil ||
+		status != http.StatusForbidden {
 		t.Errorf("Fetch = (%d, %v), want a 403 error", status, err)
 	}
 	if _, _, _, err := client.Fetch(t.Context(), sourcetest.URL(t, origin.URL+"/film.m3u8"), nil); err == nil {
@@ -71,7 +74,8 @@ func TestAFreshSessionCookieReplacesTheCopyTakenEarlier(t *testing.T) {
 	if _, _, _, err := client.Fetch(t.Context(), u, http.Header{"Cookie": {"token=stale; consent=yes"}}); err != nil {
 		t.Fatal(err)
 	}
-	if joined := strings.Join(got, "; "); strings.Contains(joined, "stale") || !strings.Contains(joined, "token=fresh") || !strings.Contains(joined, "consent=yes") {
+	if joined := strings.Join(got, "; "); strings.Contains(joined, "stale") ||
+		!strings.Contains(joined, "token=fresh") || !strings.Contains(joined, "consent=yes") {
 		t.Errorf("Cookie = %q, want the fresh token once and the page's own cookie kept", joined)
 	}
 }
@@ -115,7 +119,12 @@ func TestMediaRangeRejectsBytesFromADifferentOffset(t *testing.T) {
 		w.WriteHeader(http.StatusPartialContent)
 		_, _ = w.Write([]byte("init"))
 	}))
-	body, err := reaching(origin, time.Second).Read(t.Context(), sourcetest.URL(t, origin.URL), nil, timeline.Range{Offset: 4, Length: 4})
+	body, err := reaching(origin, time.Second).Read(
+		t.Context(),
+		sourcetest.URL(t, origin.URL),
+		nil,
+		timeline.Range{Offset: 4, Length: 4},
+	)
 	if body != nil {
 		_ = body.Close()
 	}
@@ -128,7 +137,12 @@ func TestAnOriginIgnoringRangeMustStillDeliverTheWholeRequestedFragment(t *testi
 	origin := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("initshort"))
 	}))
-	body, err := reaching(origin, time.Second).Read(t.Context(), sourcetest.URL(t, origin.URL), nil, timeline.Range{Offset: 4, Length: 8})
+	body, err := reaching(origin, time.Second).Read(
+		t.Context(),
+		sourcetest.URL(t, origin.URL),
+		nil,
+		timeline.Range{Offset: 4, Length: 8},
+	)
 	if err == nil {
 		defer body.Close()
 		_, err = io.ReadAll(body)

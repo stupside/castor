@@ -12,8 +12,16 @@ func TestGroupPiecesGluesSubwordsAndSplitsUnspacedScripts(t *testing.T) {
 		pieces []string
 		want   []string
 	}{
-		{"a leading space starts a word, other tokens extend it", []string{" Amer", "icans", ",", " ask"}, []string{"Americans,", "ask"}},
-		{"each character of a script without spaces is its own word", []string{"各位", "晚上", "好", ","}, []string{"各位", "晚上", "好,"}},
+		{
+			"a leading space starts a word, other tokens extend it",
+			[]string{" Amer", "icans", ",", " ask"},
+			[]string{"Americans,", "ask"},
+		},
+		{
+			"each character of a script without spaces is its own word",
+			[]string{"各位", "晚上", "好", ","},
+			[]string{"各位", "晚上", "好,"},
+		},
 		{"latin after a script starts its own word", []string{"已经", " 20", "年"}, []string{"已经", "20", "年"}},
 		{"a token that is only a space is nothing", []string{" ", " so"}, []string{"so"}},
 	} {

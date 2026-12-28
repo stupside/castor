@@ -30,7 +30,7 @@ type Inputs struct {
 	Rate       media.Bitrate
 	// KeepAudio is the audio codec a running delivery carries, which a device cannot switch away from mid-stream.
 	KeepAudio media.Codec
-	// Spliced is a source stitched from pieces encoded apart, or live and free to become so, which only a re-encode hands over as one stream.
+	// Spliced is a source stitched from pieces encoded apart, or that may become so while live; only a re-encode makes it one.
 	Spliced bool
 	BurnIn  string
 	// Encoders is the host's encoder lookup; required.
@@ -72,7 +72,8 @@ func Served(ctx context.Context, in Inputs) (Plan, error) {
 			if in.Into.Sound != "" && f.Audio.Codec != in.Into.Sound {
 				continue
 			}
-			if f.Transport.ContentType() != in.Into.ContentType || (in.KeepAudio != "" && f.Audio.Codec != in.KeepAudio) {
+			if f.Transport.ContentType() != in.Into.ContentType ||
+				(in.KeepAudio != "" && f.Audio.Codec != in.KeepAudio) {
 				continue
 			}
 			candidate := in
@@ -92,7 +93,9 @@ func Served(ctx context.Context, in Inputs) (Plan, error) {
 		case last != nil:
 			return Plan{}, fmt.Errorf("no usable receiver combination for %s: %w", in.Into.ContentType, last)
 		case in.KeepAudio != "":
-			return Plan{}, fmt.Errorf("no receiver format for %s carries the kept %s audio", in.Into.ContentType, in.KeepAudio)
+			return Plan{}, fmt.Errorf(
+				"no receiver format for %s carries the kept %s audio", in.Into.ContentType, in.KeepAudio,
+			)
 		}
 		return Plan{}, fmt.Errorf("no receiver format for %s", in.Into.ContentType)
 	}

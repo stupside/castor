@@ -49,9 +49,13 @@ func (p pass) run(ctx context.Context) (media.ProbeInfo, media.Reach, error) {
 		if ctx.Err() != nil {
 			// Only the budget can have expired while the caller's clock still runs.
 			if parent.Err() == nil {
-				return media.ProbeInfo{}, media.ReachUnproven, fmt.Errorf("ffprobe: %w (measurement budget %s)%s", err, p.budget, evidence(said))
+				return media.ProbeInfo{}, media.ReachUnproven, fmt.Errorf(
+					"ffprobe: %w (measurement budget %s)%s", err, p.budget, evidence(said),
+				)
 			}
-			return media.ProbeInfo{}, media.ReachUnproven, fmt.Errorf("ffprobe interrupted: %w%s", context.Cause(parent), evidence(said))
+			return media.ProbeInfo{}, media.ReachUnproven, fmt.Errorf(
+				"ffprobe interrupted: %w%s", context.Cause(parent), evidence(said),
+			)
 		}
 		return media.ProbeInfo{}, classifyReach(said), fmt.Errorf("ffprobe: %w%s", err, evidence(said))
 	}

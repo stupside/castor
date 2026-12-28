@@ -119,7 +119,9 @@ func TestAFragmentTSCannotCarryIsRelayedWithItsInit(t *testing.T) {
 	if !strings.Contains(playlist, `#EXT-X-MAP:URI="primary/init/0"`) || !strings.Contains(playlist, "\nprimary/2\n") {
 		t.Fatalf("an AV1 timeline is not relayed through castor with its init:\n%s", playlist)
 	}
-	if _, init := fetch(t, server.base.JoinPath("primary", "init", "0").String()); init != string(m.resources["https://origin.example/init.mp4"]) {
+	if _, init := fetch(
+		t, server.base.JoinPath("primary", "init", "0").String(),
+	); init != string(m.resources["https://origin.example/init.mp4"]) {
 		t.Errorf("the init section = %q, want the origin's", init)
 	}
 	if _, body := fetch(t, server.base.JoinPath("primary", "2").String()); body != "fragment 2" {
@@ -134,7 +136,8 @@ func TestAFeedWithoutARepackagerRelaysTheFragmentAndInit(t *testing.T) {
 	if !strings.Contains(playlist, "#EXT-X-MAP:") || strings.Contains(playlist, "primary/1.ts") {
 		t.Fatalf("playlist promises repackaging with no repackager: %s", playlist)
 	}
-	if status, body := fetch(t, server.base.JoinPath("primary", "1").String()); status != http.StatusOK || body != "fragment 1" {
+	if status, body := fetch(t, server.base.JoinPath("primary", "1").String()); status != http.StatusOK ||
+		body != "fragment 1" {
 		t.Errorf("segment = %d %q, want the original fragment", status, body)
 	}
 }
@@ -149,7 +152,11 @@ func TestAnAES128FragmentIsDecryptedBeforeItIsRepackaged(t *testing.T) {
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(sealed, padded)
 	m.resources["https://origin.example/1.m4s"], m.resources["https://origin.example/key"] = sealed, secret
 	for i := range m.window.Segments {
-		m.window.Segments[i].Key = timeline.Key{Method: "AES-128", URI: "https://origin.example/key", IV: fmt.Sprintf("0x%x", iv)}
+		m.window.Segments[i].Key = timeline.Key{
+			Method: "AES-128",
+			URI:    "https://origin.example/key",
+			IV:     fmt.Sprintf("0x%x", iv),
+		}
 	}
 	server, err := serve(newFeed(t.Context(), "primary", timeline.Reading{Source: m, Decoder: hls.Decoder{}}, labelled))
 	if err != nil {

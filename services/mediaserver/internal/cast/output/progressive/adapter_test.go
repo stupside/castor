@@ -114,7 +114,10 @@ func TestVideoReturnsSamsungCaptionInfoOnlyWhenRequested(t *testing.T) {
 			rec := httptest.NewRecorder()
 			stream.Handler().ServeHTTP(rec, req)
 			if got := rec.Header().Get("CaptionInfo.sec"); got != tt.want || rec.Code != http.StatusOK {
-				t.Errorf("%s %q request=%q: header=%q status=%d, want %q and 200", method, tt.kind, tt.request, got, rec.Code, tt.want)
+				t.Errorf(
+					"%s %q request=%q: header=%q status=%d, want %q and 200", method, tt.kind, tt.request, got,
+					rec.Code, tt.want,
+				)
 			}
 		}
 	}

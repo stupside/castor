@@ -29,7 +29,12 @@ func TestOperationsRecordBoundedOutcomesWithoutCredentialsOrCastLabels(t *testin
 		_ = metrics.Shutdown(context.Background())
 		_ = traces.Shutdown(context.Background())
 	})
-	for _, err := range []error{nil, context.Canceled, context.DeadlineExceeded, errors.New("https://user:secret@host/video?token=secret")} {
+	for _, err := range []error{
+		nil,
+		context.Canceled,
+		context.DeadlineExceeded,
+		errors.New("https://user:secret@host/video?token=secret"),
+	} {
 		_, finish := telemetry.Start(castid.With(t.Context(), "unique-cast"), telemetry.Extract)
 		finish(err)
 		finish(err) // Closing two paths must not count one operation twice.
@@ -71,7 +76,8 @@ func TestOperationsRecordBoundedOutcomesWithoutCredentialsOrCastLabels(t *testin
 		if len(span.Events) != 0 {
 			t.Fatal("raw errors were attached to trace")
 		}
-		if span.Status.Description != "" && span.Status.Description != "deadline" && span.Status.Description != "error" {
+		if span.Status.Description != "" && span.Status.Description != "deadline" &&
+			span.Status.Description != "error" {
 			t.Fatal("private status", span.Status)
 		}
 	}

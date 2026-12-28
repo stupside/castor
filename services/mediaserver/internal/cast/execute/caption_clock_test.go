@@ -78,21 +78,30 @@ func TestGeneratedCaptionsStayOnTheirSoundWhereverTheReadResumes(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "beeps.mp4")
 	generate := exec.Command(ffmpegPath, "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25",
 		"-f", "lavfi", "-i", `aevalsrc=0.5*sin(2*PI*1000*t)*lt(mod(t+5\,8)\,1):s=44100`, "-t", "24",
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-g", "100", "-keyint_min", "100", "-sc_threshold", "0",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-g", "100", "-keyint_min", "100",
+		"-sc_threshold", "0",
 		"-c:a", "aac", "-ac", "2", "-movflags", "+faststart", source)
 	if out, err := generate.CombinedOutput(); err != nil {
 		t.Fatalf("generating the source: %v\n%s", err, out)
 	}
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, source) }))
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, source)
+	}))
 	t.Cleanup(origin.Close)
 
 	for _, resumed := range []time.Duration{0, 4 * time.Second, 6 * time.Second} {
 		t.Run(resumed.String(), func(t *testing.T) {
-			program := programFromStream(t, fixtureOrigin{server: origin, path: "/movie.mp4", contentType: media.MP4}.stream())
+			program := programFromStream(
+				t,
+				fixtureOrigin{server: origin, path: "/movie.mp4", contentType: media.MP4}.stream(),
+			)
 			program.Start = resumed
 			c := realCast(&fakeDevice{}, ffmpegPath, ffprobePath)
 			c.Transcription = subtitling(&beepTranscript{})
-			s := readingAttempt(t, c, recovery.Attempt{Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
+			s := readingAttempt(t, c, recovery.Attempt{
+				Program: program,
+				Fetch:   sourceFetchPlan(t, program, testReadDeadline),
+			})
 			buf, err := s.read(t.TempDir(), program)
 			if err != nil {
 				t.Fatal(err)
@@ -116,11 +125,16 @@ func TestGeneratedCaptionsStayOnTheirSoundWhereverTheReadResumes(t *testing.T) {
 			heard := beepsInServedSound(t, d.URL(), ffmpegPath, ffprobePath)
 			shown := captionStarts(t, d.URL())
 			if len(heard) == 0 || len(shown) != len(heard) {
-				t.Fatalf("%d beeps in the sound served from %v, %d captions: %.2f and %.2f", len(heard), resumed, len(shown), heard, shown)
+				t.Fatalf(
+					"%d beeps in the sound served from %v, %d captions: %.2f and %.2f", len(heard), resumed, len(shown),
+					heard, shown,
+				)
 			}
 			for i := range heard {
 				if late := shown[i] - heard[i]; math.Abs(late) > 0.5 {
-					t.Errorf("the caption of the beep at %.2fs shows at %.2fs, %+.2fs from it", heard[i], shown[i], late)
+					t.Errorf(
+						"the caption of the beep at %.2fs shows at %.2fs, %+.2fs from it", heard[i], shown[i], late,
+					)
 				}
 			}
 		})
@@ -170,12 +184,17 @@ func beepsInServedSound(t *testing.T, base *url.URL, ffmpegPath, ffprobePath str
 	if err := os.WriteFile(file, served, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	start, err := exec.Command(ffprobePath, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=start_time", "-of", "csv=p=0", file).Output()
+	start, err := exec.Command(
+		ffprobePath, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=start_time", "-of", "csv=p=0",
+		file,
+	).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	soundStart, _ := strconv.ParseFloat(strings.TrimSpace(string(start)), 64)
-	pcm, err := exec.Command(ffmpegPath, "-v", "error", "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-").Output()
+	pcm, err := exec.Command(
+		ffmpegPath, "-v", "error", "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-",
+	).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +212,11 @@ func beepsInServedSound(t *testing.T, base *url.URL, ffmpegPath, ffprobePath str
 func captionStarts(t *testing.T, base *url.URL) (at []float64) {
 	t.Helper()
 	mapped, cue := regexp.MustCompile(`MPEGTS:(\d+)`), regexp.MustCompile(`(\d\d):(\d\d):(\d\d)\.(\d\d\d) -->`)
-	for line := range strings.Lines(getCaptionArtifact(t, t.Context(), base.ResolveReference(&url.URL{Path: "captions.m3u8"}))) {
+	for line := range strings.Lines(getCaptionArtifact(
+		t,
+		t.Context(),
+		base.ResolveReference(&url.URL{Path: "captions.m3u8"}),
+	)) {
 		if line = strings.TrimSpace(line); line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}

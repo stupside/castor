@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// Seeker is a Device that moves within the stream it plays.
 type Seeker interface {
 	Seek(ctx context.Context, at time.Duration) error
 }

@@ -42,17 +42,14 @@ type handed struct {
 	moved atomic.Bool
 }
 
-// holder is whose stream a renderer holds.
 type holder uint8
 
 const (
-	// unknownHolder is a renderer that does not say.
 	unknownHolder holder = iota
 	castorHolds
 	anotherHolds
 )
 
-// holderOf is whose stream uri names.
 func (h *handed) holderOf(uri string) holder {
 	switch {
 	case strings.TrimSpace(uri) == "", namesStream(uri, "NOT_IMPLEMENTED"):
@@ -63,9 +60,9 @@ func (h *handed) holderOf(uri string) holder {
 	return anotherHolds
 }
 
-// namesEarlier is whether uri names a stream castor handed before this one.
 func (h *handed) namesEarlier(uri string) bool {
-	return !namesStream(uri, h.uri) && slices.ContainsFunc(h.before, func(stream string) bool { return namesStream(uri, stream) })
+	return !namesStream(uri, h.uri) &&
+		slices.ContainsFunc(h.before, func(stream string) bool { return namesStream(uri, stream) })
 }
 
 // namesStream is whether a renderer's answer names stream, which some pad or put in another case.
@@ -197,7 +194,11 @@ func (s *session) Seek(ctx context.Context, at time.Duration) error {
 	loading, cancel := context.WithTimeout(ctx, playTransitionTimeout)
 	defer cancel()
 	for attempt := 1; ; attempt++ {
-		err := s.action(ctx, "Seek", &struct{ InstanceID, Unit, Target string }{"0", "REL_TIME", clock(at.Truncate(time.Second))})
+		err := s.action(ctx, "Seek", &struct{ InstanceID, Unit, Target string }{
+			"0",
+			"REL_TIME",
+			clock(at.Truncate(time.Second)),
+		})
 		if err == nil {
 			return nil
 		}
@@ -243,7 +244,6 @@ const (
 	transportLocked              = 705
 )
 
-// upnpError is whether the device refused an action with one of codes.
 func upnpError(err error, codes ...int) bool {
 	fault, ok := errors.AsType[*soap.SOAPFaultError](err)
 	return ok && slices.Contains(codes, fault.Detail.UPnPError.Errorcode)
@@ -258,7 +258,6 @@ func (s *session) action(ctx context.Context, name string, request any) error {
 	})
 }
 
-// perform sends one action for as long as ctx allows.
 func (s *session) perform(ctx context.Context, name string, request any) error {
 	err := s.transport.SOAPClient.PerformActionCtx(
 		ctx, s.transport.Service.ServiceType, name, request, nil)
@@ -307,7 +306,7 @@ func (t transportState) phase() device.Phase {
 // transportStatusError is AVTransport's TransportStatus of a renderer that failed.
 const transportStatusError = "ERROR_OCCURRED"
 
-// takenOverPolls is how many polls in a row another sender's stream is seen before castor's is over, as a renderer may name one oddly once.
+// takenOverPolls is how many polls in a row must name another sender's stream, as a renderer may name one oddly once.
 const takenOverPolls = 2
 
 // AwaitEnd polls AVTransport because UPnP families share no dependable event subscription.
@@ -350,7 +349,11 @@ func (p transportPoll) Read(ctx context.Context) (device.Reading, error) {
 	}
 	reading := device.Reading{Phase: info.CurrentTransportState.phase(), Observed: string(info.CurrentTransportState)}
 	if info.CurrentTransportStatus == transportStatusError {
-		reading.Fault = &device.PlaybackError{Err: fmt.Errorf("the device went %s with transport status %s", info.CurrentTransportState, info.CurrentTransportStatus)}
+		reading.Fault = &device.PlaybackError{
+			Err: fmt.Errorf(
+				"the device went %s with transport status %s", info.CurrentTransportState, info.CurrentTransportStatus,
+			),
+		}
 	}
 	return reading, nil
 }

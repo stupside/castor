@@ -19,9 +19,16 @@ func TestExpansionBudget(t *testing.T) {
 		"overflow": `<SegmentTemplate media="$Time$.m4s"><SegmentTimeline><S t="18446744073709551615" d="1" r="1"/></SegmentTimeline></SegmentTemplate>`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			body := fmt.Sprintf(`<MPD><Period duration="PT100000S"><AdaptationSet contentType="video">%s<Representation id="v"/></AdaptationSet></Period></MPD>`, addressing)
+			body := fmt.Sprintf(
+				`<MPD><Period duration="PT100000S"><AdaptationSet contentType="video">%s<Representation id="v"/></AdaptationSet></Period></MPD>`,
+				addressing,
+			)
 			in := media.Input{URL: sourcetest.URL(t, "https://example.test/m.mpd"), Representation: "v"}
-			f := Format{}.Timeline(&sourcetest.Documents{ByPath: map[string]string{"/m.mpd": body}}, in, media.TrackVideo)
+			f := Format{}.Timeline(
+				&sourcetest.Documents{ByPath: map[string]string{"/m.mpd": body}},
+				in,
+				media.TrackVideo,
+			)
 			if _, err := f.Source.Window(t.Context()); err == nil {
 				t.Fatal("oversized expansion accepted")
 			}
@@ -47,7 +54,10 @@ func TestBudgetAggregatesAndCancels(t *testing.T) {
 func TestWindowBudgetSpansPeriods(t *testing.T) {
 	body := `<MPD>`
 	for i := range 2 {
-		body += fmt.Sprintf(`<Period id="p%d" duration="PT30000S"><AdaptationSet contentType="video"><Representation id="v"><SegmentTemplate media="$Number$.m4s" duration="1"/></Representation></AdaptationSet></Period>`, i)
+		body += fmt.Sprintf(
+			`<Period id="p%d" duration="PT30000S"><AdaptationSet contentType="video"><Representation id="v"><SegmentTemplate media="$Number$.m4s" duration="1"/></Representation></AdaptationSet></Period>`,
+			i,
+		)
 	}
 	body += `</MPD>`
 	in := media.Input{URL: sourcetest.URL(t, "https://example.test/m.mpd"), Representation: "v"}

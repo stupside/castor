@@ -37,13 +37,12 @@ var silentFailures = []silentFailure{
 	},
 }
 
-// answerCut is an answer shorter than its Content-Length, and answerResumed its reader asking for the rest; each refused try is reported cut again.
+// answerCut is an answer shorter than its Content-Length, and answerResumed ffmpeg asking for the rest of it.
 var (
 	answerCut     = regexp.MustCompile(`(\[\w+ @ \w+\]).* Stream ends prematurely (at \d+)`)
 	answerResumed = regexp.MustCompile(`(\[\w+ @ \w+\]).* Will reconnect (at \d+)`)
 )
 
-// cutAnswer is where an answer was cut, and the line that says so.
 type cutAnswer struct{ connection, at, line string }
 
 // SilentFailure returns a non-nil error once ffmpeg printed unplayable-output line, or nil.
@@ -58,8 +57,7 @@ type markerWatch struct {
 	// silent is the FIRST silent-failure line (nil until one appears).
 	silent error
 	lost   bool
-	// cuts are the answers cut and not resumed since.
-	cuts []cutAnswer
+	cuts   []cutAnswer
 }
 
 func (w *markerWatch) Observe(line string) {

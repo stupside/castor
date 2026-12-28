@@ -16,7 +16,9 @@ func (Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (so
 	stream, origin := s.Stream, s.Origin
 	body, from, status, err := env.Client.Fetch(ctx, stream.URL, stream.Headers)
 	if err != nil {
-		return source.Resolution{Origin: origin}, fmt.Errorf("reading the DASH presentation (status %d): %w", status, err)
+		return source.Resolution{Origin: origin}, fmt.Errorf(
+			"reading the DASH presentation (status %d): %w", status, err,
+		)
 	}
 	m, ok := parse(body)
 	if !ok {
@@ -67,9 +69,21 @@ func (Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (so
 			if a.webm() {
 				contentType = media.WebM
 			}
-			return media.Input{ID: id, URL: a.base, Headers: env.Client.Replay(a.base, source.HeadersFor(stream.URL, a.base, stream.Headers)), ContentType: contentType}
+			return media.Input{
+				ID:          id,
+				URL:         a.base,
+				Headers:     env.Client.Replay(a.base, source.HeadersFor(stream.URL, a.base, stream.Headers)),
+				ContentType: contentType,
+			}
 		}
-		return media.Input{ID: id, URL: stream.URL, Representation: o.rep.Id, Headers: headers, ContentType: media.DASH, Fetch: fetch}
+		return media.Input{
+			ID:             id,
+			URL:            stream.URL,
+			Representation: o.rep.Id,
+			Headers:        headers,
+			ContentType:    media.DASH,
+			Fetch:          fetch,
+		}
 	}
 	var inputs []media.Input
 	var tracks []media.TrackRef
@@ -77,17 +91,24 @@ func (Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (so
 	switch {
 	case picture != nil && sound != nil:
 		inputs = []media.Input{input(media.PrimaryInputID, picture), input(media.AudioInputID, sound)}
-		tracks = []media.TrackRef{{Input: media.PrimaryInputID, Kind: media.TrackVideo}, {Input: media.AudioInputID, Kind: media.TrackAudio}}
+		tracks = []media.TrackRef{
+			{Input: media.PrimaryInputID, Kind: media.TrackVideo},
+			{Input: media.AudioInputID, Kind: media.TrackAudio},
+		}
 		// Sound missing from a Period, or from one a live presentation has yet to publish, would cut the film short at the shortest input.
-		if w, _ := wantedIn(periods, film, media.TrackAudio, sound.rep.Id); !origin.Live && !slices.ContainsFunc(periods, func(p placed) bool {
-			_, has := w.in(p.Period)
-			return !has
-		}) {
+		if w, _ := wantedIn(periods, film, media.TrackAudio, sound.rep.Id); !origin.Live &&
+			!slices.ContainsFunc(periods, func(p placed) bool {
+				_, has := w.in(p.Period)
+				return !has
+			}) {
 			end = media.EndAtShortest
 		}
 	case picture != nil:
 		inputs = []media.Input{input(media.PrimaryInputID, picture)}
-		tracks = []media.TrackRef{{Input: media.PrimaryInputID, Kind: media.TrackVideo}, {Input: media.PrimaryInputID, Kind: media.TrackAudio, Optional: true}}
+		tracks = []media.TrackRef{
+			{Input: media.PrimaryInputID, Kind: media.TrackVideo},
+			{Input: media.PrimaryInputID, Kind: media.TrackAudio, Optional: true},
+		}
 	default:
 		inputs = []media.Input{input(media.PrimaryInputID, sound)}
 		tracks = []media.TrackRef{{Input: media.PrimaryInputID, Kind: media.TrackAudio}}
@@ -97,9 +118,16 @@ func (Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (so
 			"video", chosen.Representation, "audio", sound.rep.Id, "periods", len(periods))
 	}
 
-	program, err := source.Narrowed(media.Program{Inputs: inputs, Tracks: tracks, ClockInput: media.PrimaryInputID, EndPolicy: end}, chosen, &stream)
+	program, err := source.Narrowed(
+		media.Program{Inputs: inputs, Tracks: tracks, ClockInput: media.PrimaryInputID, EndPolicy: end},
+		chosen,
+		&stream,
+	)
 	if err != nil {
-		return source.Resolution{Origin: origin, Rendition: chosen}, fmt.Errorf("binding the chosen representation: %w", err)
+		return source.Resolution{
+			Origin:    origin,
+			Rendition: chosen,
+		}, fmt.Errorf("binding the chosen representation: %w", err)
 	}
 	return source.Resolution{Program: program, Origin: origin, Rendition: chosen}, nil
 }

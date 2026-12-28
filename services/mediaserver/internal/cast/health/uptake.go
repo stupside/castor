@@ -14,7 +14,7 @@ type uptake struct {
 	handed     int64
 	sinceFetch time.Duration
 
-	// restarted is the first reading after the device asked for the stream from elsewhere, when its new read has made nothing to judge it by.
+	// restarted is the first reading after the device asked from elsewhere, when its new read has made nothing yet.
 	restarted bool
 
 	// weight is the bytes one second of this delivery has weighed lately; zero while unmeasured.
@@ -23,7 +23,6 @@ type uptake struct {
 	// took is the media the device took: what its link carried, not what the read made.
 	took time.Duration
 
-	// waiting is the media made for the device that it has not taken.
 	waiting time.Duration
 
 	// intake is the bytes a second the device took over the last intakeSpan.
@@ -57,7 +56,11 @@ type uptakeMeter struct {
 }
 
 func newUptakeMeter(start time.Time) uptakeMeter {
-	return uptakeMeter{start: start, intake: media.Trail{Span: intakeSpan}, laterIntake: media.Trail{Span: intakeSpan / 2}}
+	return uptakeMeter{
+		start:       start,
+		intake:      media.Trail{Span: intakeSpan},
+		laterIntake: media.Trail{Span: intakeSpan / 2},
+	}
 }
 
 // A replay changes the receiver's pace but bytes still map to the same media.

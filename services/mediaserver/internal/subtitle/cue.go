@@ -112,7 +112,11 @@ func (c *Cues) DiscardBefore(seconds float64) {
 		if cut == 0 {
 			return
 		}
-		next := &Snapshot{Cues: slices.Clone(current.Cues[cut:]), SettledTo: current.SettledTo, Complete: current.Complete}
+		next := &Snapshot{
+			Cues:      slices.Clone(current.Cues[cut:]),
+			SettledTo: current.SettledTo,
+			Complete:  current.Complete,
+		}
 		if c.published.CompareAndSwap(current, next) {
 			return
 		}

@@ -55,7 +55,9 @@ func TestMergeMovesEachSegmentOntoTheStreamsClock(t *testing.T) {
 	second := "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:1440000,LOCAL:00:00:00.000\n\n00:00:01.000 --> 00:00:03.500 align:start\nworld\n"
 	got := merge([]string{first, second}, 10*time.Second)
 	// 1440000/90000 = 16s against a first map of 10s: the second segment sits 6s in.
-	for _, want := range []string{"00:00:01.000 --> 00:00:02.000\nhello", "00:00:07.000 --> 00:00:09.500 align:start\nworld"} {
+	for _, want := range []string{
+		"00:00:01.000 --> 00:00:02.000\nhello", "00:00:07.000 --> 00:00:09.500 align:start\nworld",
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("merged = %q, want it to contain %q", got, want)
 		}
@@ -92,7 +94,12 @@ func TestFetchJoinsAPlaylistsSegments(t *testing.T) {
 		"/subs/seg0.vtt": "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\none\n",
 		"/subs/seg1.vtt": "WEBVTT\n\n00:00:07.000 --> 00:00:08.000\ntwo\n",
 	}
-	got, err := fetch(t.Context(), client, source.Caption{URL: &url.URL{Scheme: "http", Host: "h", Path: "/subs/en.m3u8"}}, nil)
+	got, err := fetch(
+		t.Context(),
+		client,
+		source.Caption{URL: &url.URL{Scheme: "http", Host: "h", Path: "/subs/en.m3u8"}},
+		nil,
+	)
 	if err != nil || !strings.Contains(got, "one") || !strings.Contains(got, "two") {
 		t.Errorf("Fetch = %q, %v", got, err)
 	}

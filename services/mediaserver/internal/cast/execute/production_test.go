@@ -34,7 +34,12 @@ func TestProductionCompletionKeepsPublicationAndStorageGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.scope.Publication(pub.Close)
-	proc, err := ffmpeg.Start(s.ctx, "/bin/sh", ffmpeg.Command{Args: []string{"-c", "printf artifact"}}, ffmpeg.Options{})
+	proc, err := ffmpeg.Start(
+		s.ctx,
+		"/bin/sh",
+		ffmpeg.Command{Args: []string{"-c", "printf artifact"}},
+		ffmpeg.Options{},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

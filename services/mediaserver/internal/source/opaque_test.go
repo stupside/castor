@@ -51,20 +51,34 @@ func TestDirectFileAudioPreferencesSelectTheTrackAndPreventHandoff(t *testing.T)
 		track, ok := got.Program.Track(media.TrackAudio)
 		measured, hasMeasurement := got.Program.Measurement()
 		heard := stream.Probe.AudioTracks[tc.index]
-		if !ok || !hasMeasurement || track.Index != tc.index || got.Rendition.AudioLanguage != tc.language || measured.AudioCodec != tc.codec || measured.AudioBitrate != heard.Bitrate || got.Program.SelfFetchable() != tc.handoff {
-			t.Errorf("preferences %v: track=%+v rendition=%+v measurement=%+v handoff=%v", tc.preferences, track, got.Rendition, measured, got.Program.SelfFetchable())
+		if !ok || !hasMeasurement || track.Index != tc.index || got.Rendition.AudioLanguage != tc.language ||
+			measured.AudioCodec != tc.codec || measured.AudioBitrate != heard.Bitrate ||
+			got.Program.SelfFetchable() != tc.handoff {
+			t.Errorf(
+				"preferences %v: track=%+v rendition=%+v measurement=%+v handoff=%v", tc.preferences, track,
+				got.Rendition, measured, got.Program.SelfFetchable(),
+			)
 		}
 	}
 }
 
 func TestCaptionsGivenWithALinkAreTheRenditionsToShow(t *testing.T) {
-	french := Caption{URL: &url.URL{Scheme: "https", Host: "origin.example", Path: "/film.fr.vtt"}, Language: "fre", Name: "Français"}
-	stream := &Stream{URL: &url.URL{Scheme: "https", Host: "origin.example", Path: "/film.mkv"}, ContentType: media.MKV, Captions: []Caption{french}}
+	french := Caption{
+		URL:      &url.URL{Scheme: "https", Host: "origin.example", Path: "/film.fr.vtt"},
+		Language: "fre",
+		Name:     "Français",
+	}
+	stream := &Stream{
+		URL:         &url.URL{Scheme: "https", Host: "origin.example", Path: "/film.mkv"},
+		ContentType: media.MKV,
+		Captions:    []Caption{french},
+	}
 	got, err := NewResolver(nil, 1080, nil, nil).Resolve(t.Context(), stream, Rendition{}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if captions := got.Rendition.Captions; len(captions) != 1 || captions[0].URL.String() != french.URL.String() || captions[0].Language != "fre" {
+	if captions := got.Rendition.Captions; len(captions) != 1 || captions[0].URL.String() != french.URL.String() ||
+		captions[0].Language != "fre" {
 		t.Errorf("rendition captions %+v, want the French track given with the link", captions)
 	}
 }

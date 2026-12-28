@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/machine"
@@ -64,10 +65,10 @@ func (s sessionState) String() string {
 	}[s]
 }
 
-// As in the attempt coordinator, the owner consumes events and the library
-// validates transitions. Network operations and joins run outside FSM callbacks.
+// Only the session's loop moves the machine; network calls and joins run outside it.
 func newSessionMachine() *machine.Machine[sessionState, sessionEvent] {
-	return machine.New("session", sessionStarting, []sessionState{sessionFinished}, []machine.Edge[sessionState, sessionEvent]{
+	final := []sessionState{sessionFinished}
+	return machine.New("session", sessionStarting, final, []machine.Edge[sessionState, sessionEvent]{
 		{On: remoteStarted, From: []sessionState{sessionStarting}, To: sessionActive},
 		{On: remoteEnded, From: []sessionState{sessionActive}, To: sessionJoining},
 		{On: sessionCancelled, From: []sessionState{sessionActive}, To: sessionStopping},
@@ -99,7 +100,16 @@ type session struct {
 
 // Run owns one remote cast's control protocol, including reconciliation when
 // Start's response is lost. It returns only after releasing every device borrower.
-func (c *Client) Run(parent context.Context, id string, source *mediav1.Source, asked *mediav1.PlaybackSettings, lent device.Device, info *castorv1.MediaInfo, start time.Duration, status func(*castorv1.CastStatus)) (*castorv1.Ended, error) {
+func (c *Client) Run(
+	parent context.Context,
+	id string,
+	source *mediav1.Source,
+	asked *mediav1.PlaybackSettings,
+	lent device.Device,
+	info *castorv1.MediaInfo,
+	start time.Duration,
+	status func(*castorv1.CastStatus),
+) (*castorv1.Ended, error) {
 	if cause := context.Cause(parent); cause != nil {
 		return nil, cause
 	}
@@ -124,7 +134,12 @@ func (s *session) move(event sessionEvent) {
 	s.failure = errors.Join(s.failure, s.machine.FireOrFail(s.ctx, event, sessionFailed))
 }
 
-func (s *session) observe(parent context.Context, lent device.Device, info *castorv1.MediaInfo, status func(*castorv1.CastStatus)) {
+func (s *session) observe(
+	parent context.Context,
+	lent device.Device,
+	info *castorv1.MediaInfo,
+	status func(*castorv1.CastStatus),
+) {
 	watched := make(chan watchResult, 1)
 	s.watching = watched
 	s.workers.Go(func() {

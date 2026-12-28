@@ -245,8 +245,16 @@ func TestCueTextBreaksAtTheBetterBoundary(t *testing.T) {
 		want string
 	}{
 		{"a short cue stays on one line", "Let's start with the basics.", "Let's start with the basics."},
-		{"lines are balanced", "We have better maps of Mars than of our own seafloor", "We have better maps of Mars\nthan of our own seafloor"},
-		{"a clause end is the better break", "At nine o'clock this morning, Mission Control lost contact", "At nine o'clock this morning,\nMission Control lost contact"},
+		{
+			"lines are balanced",
+			"We have better maps of Mars than of our own seafloor",
+			"We have better maps of Mars\nthan of our own seafloor",
+		},
+		{
+			"a clause end is the better break",
+			"At nine o'clock this morning, Mission Control lost contact",
+			"At nine o'clock this morning,\nMission Control lost contact",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var words []Word
@@ -261,7 +269,11 @@ func TestCueTextBreaksAtTheBetterBoundary(t *testing.T) {
 }
 
 func TestACueStaysUpLongEnoughToReadButNeverOverTheNextWord(t *testing.T) {
-	words := []Word{{Start: 10, End: 10.6, Text: "I'm"}, {Start: 10.6, End: 11, Text: "sorry,"}, {Start: 11, End: 11.9, Text: "Dave, I can't do that."}}
+	words := []Word{
+		{Start: 10, End: 10.6, Text: "I'm"},
+		{Start: 10.6, End: 11, Text: "sorry,"},
+		{Start: 11, End: 11.9, Text: "Dave, I can't do that."},
+	}
 	// 33 columns need 1.57s at 21 per second, more than the 1.55s the edge-trimmed words span.
 	got := makeCue(words, 20)
 	if want := float64(columns(got.Text)) / cueColumnsPerSecond; got.End-got.Start < want-1e-9 {

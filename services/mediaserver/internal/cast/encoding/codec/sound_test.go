@@ -17,7 +17,11 @@ func speakerInput(t *testing.T, transport media.Transport, sound media.Codec) In
 			VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoHeight: 1080, VideoRotation: 90,
 			AudioCodec: media.CodecAAC, AudioChannels: 2, AudioSampleRate: 48000,
 		},
-		Caps: media.Capabilities{Formats: []media.FormatSupport{{Transport: transport, Audio: media.AudioSupport{Codec: sound, MaxChannels: 2}}}},
+		Caps: media.Capabilities{
+			Formats: []media.FormatSupport{
+				{Transport: transport, Audio: media.AudioSupport{Codec: sound, MaxChannels: 2}},
+			},
+		},
 		Into: testFormat(t, transport.ContentType()),
 		Encoders: func(_ context.Context, c media.Codec, _ bool) (encoder.Encoder, bool) {
 			t.Errorf("asked for a %s encoder for a device that plays no picture", c)
@@ -62,13 +66,19 @@ func TestASpeakerIsServedTheSoundOfAVideoAlone(t *testing.T) {
 func TestTheBufferKeepsThePictureOnlyForADeviceThatPlaysOne(t *testing.T) {
 	in := speakerInput(t, media.TransportADTS, media.CodecAAC)
 	in.Into = testFormat(t, media.MPEGTS)
-	if plan, err := Floor(t.Context(), in); err != nil || plan.Video.Action() != OmitTrack || plan.Audio.Action() != CopyTrack {
-		t.Errorf("a speaker's buffer holds video %s, audio %s, %v; want the sound alone, copied", plan.Video.Name(), plan.Audio.Name(), err)
+	if plan, err := Floor(t.Context(), in); err != nil || plan.Video.Action() != OmitTrack ||
+		plan.Audio.Action() != CopyTrack {
+		t.Errorf(
+			"a speaker's buffer holds video %s, audio %s, %v; want the sound alone, copied", plan.Video.Name(),
+			plan.Audio.Name(), err,
+		)
 	}
 	in.Probe.VideoRotation = 0
 	in.Caps = media.Capabilities{}
 	if plan, err := Floor(t.Context(), in); err != nil || plan.Video.Action() != CopyTrack {
-		t.Errorf("the buffer of a device not known yet holds video %s, %v; want the picture copied", plan.Video.Name(), err)
+		t.Errorf(
+			"the buffer of a device not known yet holds video %s, %v; want the picture copied", plan.Video.Name(), err,
+		)
 	}
 }
 

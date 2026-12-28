@@ -9,8 +9,26 @@ import (
 )
 
 func TestTheCompositionADeviceGets(t *testing.T) {
-	selfFetching := media.Capabilities{SelfFetch: true, Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}
-	hlsFetching := media.Capabilities{SelfFetch: true, Formats: []media.FormatSupport{{Transport: media.TransportHLS, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}
+	selfFetching := media.Capabilities{
+		SelfFetch: true,
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportMP4,
+				Video:     media.VideoSupport{Codec: media.CodecH264},
+				Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+			},
+		},
+	}
+	hlsFetching := media.Capabilities{
+		SelfFetch: true,
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportHLS,
+				Video:     media.VideoSupport{Codec: media.CodecH264},
+				Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+			},
+		},
+	}
 	for _, tt := range []struct {
 		name       string
 		device     media.Capabilities
@@ -29,7 +47,14 @@ func TestTheCompositionADeviceGets(t *testing.T) {
 			Handoff,
 		},
 		{"ordinary HLS is handed to a capable device", hlsFetching, media.HLS, nil, DeliveryAuto, Handoff},
-		{"observed wrapped HLS is relayed", hlsFetching, media.HLS, media.SegmentEncodings{"marked"}, DeliveryAuto, Remux},
+		{
+			"observed wrapped HLS is relayed",
+			hlsFetching,
+			media.HLS,
+			media.SegmentEncodings{"marked"},
+			DeliveryAuto,
+			Remux,
+		},
 		{"a rejected container is remuxed", selfFetching, media.MKV, nil, DeliveryAuto, Remux},
 		{
 			"the serve preference relays what could have been handed over",

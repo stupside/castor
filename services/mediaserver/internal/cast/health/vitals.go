@@ -91,7 +91,6 @@ func (h Vitals) runsDry() bool {
 	return h.inHand().Seconds() <= short*changeReach.Seconds()
 }
 
-// keepsUp is a device measured to carry the cast as it weighs now.
 func (h Vitals) keepsUp() bool {
 	if h.cutOff {
 		return false
@@ -107,7 +106,6 @@ func (h Vitals) roomy() bool {
 	return h.switchable && h.room && !h.paused && !h.viewerHeld && h.sinceChange >= h.liftWait && h.keepsUp()
 }
 
-// limit is what a cast is made lighter for.
 type limit string
 
 const (
@@ -191,7 +189,7 @@ const (
 	// playbackRate is the pace a device plays at.
 	playbackRate = 1.0
 
-	// readCushion is the media a read holds before a device is started; a source that falls behind later is met by a pause, not a longer wait.
+	// readCushion is the media a read holds before a device starts; a source that falls behind later is met by a pause.
 	readCushion = 15 * time.Second
 
 	// deliverBudget is how long a read may stay under playback pace without landing the cushion before the gate gives the link up.

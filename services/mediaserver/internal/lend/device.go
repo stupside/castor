@@ -6,16 +6,17 @@ import (
 	"sync"
 	"time"
 
-	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
-	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"golang.org/x/sync/semaphore"
 
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
+	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/machine"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/health"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/wire"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // headEvery is how often a playing device is asked where it plays.
@@ -117,12 +118,15 @@ func lentDevice() *machine.Machine[deviceState, deviceEvent] {
 	}, nil)
 }
 
+// Heard is told whether the device is paused, and where it plays in the whole media, nil until it says.
+type Heard func(paused bool, head *castorv1.Playhead)
+
 // Device is the lent device as the engine sees it: its lender holds it for the whole cast and plays what it is asked.
 type Device struct {
 	line  *Line
 	caps  media.Capabilities
 	left  func()
-	heard func(*castorv1.Playhead)
+	heard Heard
 
 	// turn is held by whoever presses, seeks or stops the device until it answered, so presses never interleave and none spans two streams.
 	turn *semaphore.Weighted
@@ -136,9 +140,16 @@ type Device struct {
 
 var _ playback.Device = (*Device)(nil)
 
-// NewDevice plays on the device at the end of line, telling heard where it plays in the whole media.
-func NewDevice(line *Line, caps media.Capabilities, left func(), heard func(*castorv1.Playhead)) *Device {
-	return &Device{line: line, caps: caps, left: left, heard: heard, turn: semaphore.NewWeighted(1), moves: lentDevice()}
+// NewDevice plays on the device at the end of line, telling heard how it plays.
+func NewDevice(line *Line, caps media.Capabilities, left func(), heard Heard) *Device {
+	return &Device{
+		line:  line,
+		caps:  caps,
+		left:  left,
+		heard: heard,
+		turn:  semaphore.NewWeighted(1),
+		moves: lentDevice(),
+	}
 }
 
 // Play points the device at a stream, which plays whatever pause came before.
@@ -191,7 +202,10 @@ func played(p playback.Request) (*mediav1.DeviceCommand_Play, error) {
 		case s.IsLive():
 			served.Timeline = &mediav1.DeviceCommand_Play_Progressive_Live{Live: &mediav1.DeviceCommand_Play_Live{}}
 		case s.Length() > 0:
-			runtime := &mediav1.DeviceCommand_Play_Runtime{Duration: durationpb.New(s.Length()), Seek: mediav1.DeviceCommand_Play_Runtime_SEEK_START}
+			runtime := &mediav1.DeviceCommand_Play_Runtime{
+				Duration: durationpb.New(s.Length()),
+				Seek:     mediav1.DeviceCommand_Play_Runtime_SEEK_START,
+			}
 			if s.TimeSeek() {
 				runtime.Seek = mediav1.DeviceCommand_Play_Runtime_SEEK_TIME
 			}
@@ -223,7 +237,9 @@ const unsteeredMost = 12 * time.Hour
 
 // AwaitEnd waits for the device's end; once its lender has left, the cast's delivery decides it, and a cast without one is ended.
 func (d *Device) AwaitEnd(ctx context.Context) error {
-	err := d.done(ctx, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_AwaitEnd{AwaitEnd: &mediav1.DeviceCommand_AwaitEnd{}}})
+	err := d.done(ctx, &mediav1.DeviceCommand_Call{
+		Operation: &mediav1.DeviceCommand_Call_AwaitEnd{AwaitEnd: &mediav1.DeviceCommand_AwaitEnd{}},
+	})
 	if errors.Is(err, ErrLenderLeft) {
 		if stream, _ := d.current(); !stream.direct {
 			select {
@@ -326,9 +342,13 @@ func (d *Device) Hold(ctx context.Context, by Holder, held bool) error {
 
 // press pauses the device, or resumes it, and drops what it was asked before.
 func (d *Device) press(ctx context.Context, pause bool) error {
-	call := &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Resume{Resume: &mediav1.DeviceCommand_Resume{}}}
+	call := &mediav1.DeviceCommand_Call{
+		Operation: &mediav1.DeviceCommand_Call_Resume{Resume: &mediav1.DeviceCommand_Resume{}},
+	}
 	if pause {
-		call = &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Pause{Pause: &mediav1.DeviceCommand_Pause{}}}
+		call = &mediav1.DeviceCommand_Call{
+			Operation: &mediav1.DeviceCommand_Call_Pause{Pause: &mediav1.DeviceCommand_Pause{}},
+		}
 	}
 	err := d.done(ctx, call)
 	d.mu.Lock()
@@ -342,7 +362,9 @@ func (d *Device) Position(ctx context.Context) (at time.Duration, paused, ok boo
 	if !ok {
 		return 0, false, false
 	}
-	a, err := d.line.Call(ctx, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Position{Position: &mediav1.DeviceCommand_Position{}}})
+	a, err := d.line.Call(ctx, &mediav1.DeviceCommand_Call{
+		Operation: &mediav1.DeviceCommand_Call_Position{Position: &mediav1.DeviceCommand_Position{}},
+	})
 	p := a.GetPosition()
 	if err != nil || p == nil {
 		return 0, false, false
@@ -442,16 +464,18 @@ func (d *Device) Follow(ctx context.Context) {
 	}
 }
 
-// publish tells heard where the device plays in the whole media, once it said.
 func (d *Device) publish() {
-	if !d.streaming() || !d.known() {
+	if !d.streaming() {
 		return
 	}
-	head := &castorv1.Playhead{Position: durationpb.New(d.stream.begins + d.said.At), Paused: d.moves.State().held()}
-	if d.stream.runtime > 0 {
-		head.Duration = durationpb.New(d.stream.begins + d.stream.runtime)
+	var head *castorv1.Playhead
+	if d.known() {
+		head = &castorv1.Playhead{Position: durationpb.New(d.stream.begins + d.said.At)}
+		if d.stream.runtime > 0 {
+			head.Duration = durationpb.New(d.stream.begins + d.stream.runtime)
+		}
 	}
-	d.heard(head)
+	d.heard(d.moves.State().held(), head)
 }
 
 func (d *Device) Capabilities() media.Capabilities { return d.caps }

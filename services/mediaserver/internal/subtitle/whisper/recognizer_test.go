@@ -22,7 +22,12 @@ func (*languageContext) SetVADModelPath(string)       {}
 func (*languageContext) SetTokenTimestamps(bool)      {}
 func (*languageContext) SetSplitOnWord(bool)          {}
 func (*languageContext) SetMaxSegmentLength(uint)     {}
-func (*languageContext) Process([]float32, wcpp.EncoderBeginCallback, wcpp.SegmentCallback, wcpp.ProgressCallback) error {
+func (*languageContext) Process(
+	[]float32,
+	wcpp.EncoderBeginCallback,
+	wcpp.SegmentCallback,
+	wcpp.ProgressCallback,
+) error {
 	return nil
 }
 func (*languageContext) NextSegment() (wcpp.Segment, error) { return wcpp.Segment{}, io.EOF }
@@ -63,7 +68,10 @@ func TestAnEnglishOnlyModelIsRefusedAtLoadForAnyOtherLanguage(t *testing.T) {
 	} {
 		err := checkLanguage(modelOf{multilingual: tc.multilingual}, tc.language)
 		if (err != nil) != tc.refused || (err != nil && !strings.Contains(err.Error(), "supports English only")) {
-			t.Errorf("multilingual %v, language %q: checkLanguage = %v, want refused %v", tc.multilingual, tc.language, err, tc.refused)
+			t.Errorf(
+				"multilingual %v, language %q: checkLanguage = %v, want refused %v", tc.multilingual, tc.language, err,
+				tc.refused,
+			)
 		}
 	}
 }

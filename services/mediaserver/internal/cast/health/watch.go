@@ -73,7 +73,10 @@ func (o *Observer) Next(ctx context.Context) (d Decision, err error) {
 		o.rule = r
 		switch act {
 		case open:
-			slog.InfoContext(ctx, "watch cleared", "gate", t.m.Subject, "rule", r.name, "waited", time.Since(t.start).Round(time.Millisecond))
+			slog.InfoContext(
+				ctx, "watch cleared",
+				"gate", t.m.Subject, "rule", r.name, "waited", time.Since(t.start).Round(time.Millisecond),
+			)
 			return Complete, nil
 		case revise, abandon:
 			return Complete, t.fault(ctx, r, act, h)
@@ -88,7 +91,10 @@ func (o *Observer) Next(ctx context.Context) (d Decision, err error) {
 			}
 			if !o.floored {
 				o.floored = true
-				slog.WarnContext(ctx, "the device cannot keep up at any rate worth sending, so it is left to play", "gate", t.m.Subject, "limit", h.limitedBy(), "took", h.Intake().String())
+				slog.WarnContext(
+					ctx, "the device cannot keep up at any rate worth sending, so it is left to play",
+					"gate", t.m.Subject, "limit", h.limitedBy(), "took", h.Intake().String(),
+				)
 			}
 		case lift:
 			if c, ok, _ := o.asked.lift(time.Now()); ok {
@@ -107,7 +113,8 @@ func (o *Observer) Next(ctx context.Context) (d Decision, err error) {
 
 // explain logs, once per reason, why a cast lighter than it could be is not asked for more.
 func (o *Observer) explain(ctx context.Context, h Vitals) {
-	if o.asked.at == 0 || o.asked.onTrial() || h.sinceChange < o.asked.wait() || o.asked.policy != 0 && o.asked.at >= o.asked.policy {
+	if o.asked.at == 0 || o.asked.onTrial() || h.sinceChange < o.asked.wait() ||
+		o.asked.policy != 0 && o.asked.at >= o.asked.policy {
 		return
 	}
 	blocked := h.unlifted()
@@ -154,7 +161,10 @@ func (o *Observer) Rated(ctx context.Context, cut int64, switchErr error) error 
 	c, now := o.pending, time.Now()
 	if switchErr != nil {
 		o.asked.refused(now)
-		slog.WarnContext(ctx, "the cast's rate could not be changed", "gate", o.m.Subject, "move", c.move.String(), "to", c.to.String(), "error", switchErr)
+		slog.WarnContext(
+			ctx, "the cast's rate could not be changed",
+			"gate", o.m.Subject, "move", c.move.String(), "to", c.to.String(), "error", switchErr,
+		)
 		return nil
 	}
 	was := o.asked.at

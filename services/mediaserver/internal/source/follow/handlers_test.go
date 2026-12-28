@@ -28,7 +28,8 @@ func TestRepublishedVODFramesLargeHTTPBodies(t *testing.T) {
 
 	playlist := httptest.NewRecorder()
 	feed.playlist(playlist, httptest.NewRequest(http.MethodGet, "/primary.m3u8", nil))
-	if got, want := playlist.Header().Get("Content-Length"), strconv.Itoa(playlist.Body.Len()); got != want || playlist.Body.Len() <= 2048 {
+	if got, want := playlist.Header().Get("Content-Length"), strconv.Itoa(playlist.Body.Len()); got != want ||
+		playlist.Body.Len() <= 2048 {
 		t.Errorf("playlist Content-Length = %q for %d bytes, want %s", got, playlist.Body.Len(), want)
 	}
 
@@ -36,8 +37,12 @@ func TestRepublishedVODFramesLargeHTTPBodies(t *testing.T) {
 	request.SetPathValue("sequence", "0")
 	response := httptest.NewRecorder()
 	feed.segment(response, request)
-	if got, want := response.Header().Get("Content-Length"), strconv.Itoa(len(segment)); got != want || !bytes.Equal(response.Body.Bytes(), segment) {
-		t.Errorf("segment Content-Length = %q for %d bytes, want %s and the complete segment", got, response.Body.Len(), want)
+	if got, want := response.Header().Get("Content-Length"), strconv.Itoa(len(segment)); got != want ||
+		!bytes.Equal(response.Body.Bytes(), segment) {
+		t.Errorf(
+			"segment Content-Length = %q for %d bytes, want %s and the complete segment", got, response.Body.Len(),
+			want,
+		)
 	}
 
 	fragments := fragmented("avc1")
@@ -51,8 +56,12 @@ func TestRepublishedVODFramesLargeHTTPBodies(t *testing.T) {
 	request.SetPathValue("sequence", "0.ts")
 	response = httptest.NewRecorder()
 	repackaged.segment(response, request)
-	if got, want := response.Header().Get("Content-Length"), strconv.Itoa(response.Body.Len()); got != want || !bytes.HasPrefix(response.Body.Bytes(), []byte("TS:")) || response.Body.Len() <= 2048 {
-		t.Errorf("repackaged segment Content-Length = %q for %d bytes, want %s and a complete MPEG-TS body", got, response.Body.Len(), want)
+	if got, want := response.Header().Get("Content-Length"), strconv.Itoa(response.Body.Len()); got != want ||
+		!bytes.HasPrefix(response.Body.Bytes(), []byte("TS:")) || response.Body.Len() <= 2048 {
+		t.Errorf(
+			"repackaged segment Content-Length = %q for %d bytes, want %s and a complete MPEG-TS body", got,
+			response.Body.Len(), want,
+		)
 	}
 }
 
@@ -65,7 +74,8 @@ func TestRepublishedInputsRequireTheirPublicationURL(t *testing.T) {
 			t.Errorf("unpublished path %s answered %d, want 404", path, status)
 		}
 	}
-	if status, body := fetch(t, server.URL("primary").String()); status != http.StatusOK || !strings.HasPrefix(body, "#EXTM3U") {
+	if status, body := fetch(t, server.URL("primary").String()); status != http.StatusOK ||
+		!strings.HasPrefix(body, "#EXTM3U") {
 		t.Fatalf("published playlist: status %d, body %q", status, body)
 	}
 }
@@ -79,7 +89,10 @@ func TestASegmentCastorNoLongerHoldsIsGone(t *testing.T) {
 }
 
 func TestTheOriginsRefusalIsRelayedAndAnythingElseIsABadGateway(t *testing.T) {
-	for status, want := range map[int]int{http.StatusForbidden: http.StatusForbidden, http.StatusOK: http.StatusBadGateway} {
+	for status, want := range map[int]int{
+		http.StatusForbidden: http.StatusForbidden,
+		http.StatusOK:        http.StatusBadGateway,
+	} {
 		m := fragmented("av01")
 		m.fail = &timeline.Failure{Status: status, Err: errors.New("origin")}
 		server := serving(t, m, labelled)
@@ -105,7 +118,9 @@ type truncatedSegment struct{ *stored }
 
 func (s truncatedSegment) Read(ctx context.Context, uri string, r timeline.Range) (io.ReadCloser, error) {
 	if strings.HasSuffix(uri, ".m4s") {
-		return io.NopCloser(io.MultiReader(strings.NewReader("partial fragment"), iotest.ErrReader(io.ErrUnexpectedEOF))), nil
+		return io.NopCloser(io.MultiReader(
+			strings.NewReader("partial fragment"), iotest.ErrReader(io.ErrUnexpectedEOF),
+		)), nil
 	}
 	return s.stored.Read(ctx, uri, r)
 }
@@ -143,7 +158,10 @@ func TestAResumeOrAHeadNeverReachesTheOrigin(t *testing.T) {
 	}
 	head.Body.Close()
 	if head.StatusCode != http.StatusOK || m.reads["https://origin.example/1.m4s"] != 0 {
-		t.Errorf("a HEAD answered %d after %d origin reads, want 200 and none", head.StatusCode, m.reads["https://origin.example/1.m4s"])
+		t.Errorf(
+			"a HEAD answered %d after %d origin reads, want 200 and none", head.StatusCode,
+			m.reads["https://origin.example/1.m4s"],
+		)
 	}
 }
 

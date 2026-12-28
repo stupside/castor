@@ -12,7 +12,7 @@ type Joiner interface {
 	Next(io.Reader)
 }
 
-// Framing is all splice needs to know of a container to cut it: where its keyframes and its sound open, and how to drop sound from a stream carried on.
+// Framing is what splice needs of a container to cut it: where keyframes and sound open, and how to drop sound.
 type Framing interface {
 	Scanner() Scanner
 	Joiner(first io.Reader) Joiner

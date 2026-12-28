@@ -13,7 +13,7 @@ import (
 // ErrNoCut is a stream that ended before it reached a cut.
 var ErrNoCut = errors.New("the stream ended before a keyframe to cut at")
 
-// Cut is a place the stream can be cut: a keyframe or an audio packet in a sound-only stream, with the tables a reader starting there needs.
+// Cut is a place to cut the stream: a keyframe, or an audio packet without picture, and the tables a reader needs there.
 type Cut struct {
 	// Offset is where the keyframe starts in the buffer.
 	Offset int64
@@ -98,7 +98,6 @@ func (x *Index) SoundAfter(offset int64) (time.Duration, bool) {
 	return x.sounds[i].pts, true
 }
 
-// Extent is the media the stream holds, from its first cut to its latest timestamp.
 func (x *Index) Extent() time.Duration {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -114,10 +113,14 @@ func (x *Index) At(offset int64) (time.Duration, bool) {
 	defer x.mu.Unlock()
 	var at time.Duration
 	known := false
-	if i, _ := slices.BinarySearchFunc(x.sounds, offset, func(m mark, o int64) int { return cmp.Compare(m.offset, o) }); i > 0 {
+	if i, _ := slices.BinarySearchFunc(x.sounds, offset, func(m mark, o int64) int {
+		return cmp.Compare(m.offset, o)
+	}); i > 0 {
 		at, known = x.sounds[i-1].pts, true
 	}
-	if i, _ := slices.BinarySearchFunc(x.cuts, offset, func(c Cut, o int64) int { return cmp.Compare(c.Offset, o) }); i > 0 {
+	if i, _ := slices.BinarySearchFunc(x.cuts, offset, func(c Cut, o int64) int {
+		return cmp.Compare(c.Offset, o)
+	}); i > 0 {
 		if pts := x.cuts[i-1].PTS; !known || pts > at {
 			return pts, true
 		}
@@ -135,8 +138,7 @@ func (x *Index) First() (time.Duration, bool) {
 	return x.cuts[0].PTS, true
 }
 
-// Buffered finds the last cut at or before pts if the index covers pts and
-// at least reserve of media beyond it. Both checks use the same snapshot.
+// Buffered is the last cut at or before pts, false unless at least reserve of media lies beyond pts.
 func (x *Index) Buffered(pts, reserve time.Duration) (Cut, bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()

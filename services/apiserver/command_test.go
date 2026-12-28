@@ -5,8 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/stupside/castor/internal/transport"
 	"github.com/urfave/cli/v3"
+
+	"github.com/stupside/castor/internal/transport"
 )
 
 func TestEmbeddedCompositionStartsOnlyMissingServices(t *testing.T) {
@@ -28,11 +29,15 @@ func TestEmbeddedCompositionStartsOnlyMissingServices(t *testing.T) {
 			var mediaRuns, scrapingRuns, mediaStops, scrapingStops int
 			media := func(context.Context, *cli.Command) (transport.Endpoint, func(), error) {
 				mediaRuns++
-				return transport.Endpoint{URL: "http://localhost:8410", Token: "media-only"}, func() { mediaStops++ }, nil
+				return transport.Endpoint{URL: "http://localhost:8410", Token: "media-only"}, func() {
+					mediaStops++
+				}, nil
 			}
 			scraping := func(context.Context, *cli.Command) (transport.Endpoint, func(), error) {
 				scrapingRuns++
-				return transport.Endpoint{URL: "http://localhost:8412", Token: "scraping-only"}, func() { scrapingStops++ }, nil
+				return transport.Endpoint{URL: "http://localhost:8412", Token: "scraping-only"}, func() {
+					scrapingStops++
+				}, nil
 			}
 			srv, stop, err := cfg.server(t.Context(), &cli.Command{}, media, scraping)
 			if err != nil {
@@ -47,8 +52,12 @@ func TestEmbeddedCompositionStartsOnlyMissingServices(t *testing.T) {
 			if tc.scraping {
 				wantScraping = 1
 			}
-			if mediaRuns != wantMedia || mediaStops != wantMedia || scrapingRuns != wantScraping || scrapingStops != wantScraping {
-				t.Fatalf("started/stopped media %d/%d, scraping %d/%d; want %d, %d", mediaRuns, mediaStops, scrapingRuns, scrapingStops, wantMedia, wantScraping)
+			if mediaRuns != wantMedia || mediaStops != wantMedia || scrapingRuns != wantScraping ||
+				scrapingStops != wantScraping {
+				t.Fatalf(
+					"started/stopped media %d/%d, scraping %d/%d; want %d, %d", mediaRuns, mediaStops, scrapingRuns,
+					scrapingStops, wantMedia, wantScraping,
+				)
 			}
 		})
 	}

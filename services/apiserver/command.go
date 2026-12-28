@@ -47,7 +47,10 @@ func Command() *cli.Command {
 }
 
 // Embedded runs an API server in this process until stop, on loopback.
-func Embedded(media Media, scraping Scraping) func(ctx context.Context, cmd *cli.Command) (api transport.Endpoint, stop func(), err error) {
+func Embedded(
+	media Media,
+	scraping Scraping,
+) func(ctx context.Context, cmd *cli.Command) (api transport.Endpoint, stop func(), err error) {
 	return func(ctx context.Context, cmd *cli.Command) (transport.Endpoint, func(), error) {
 		cfg, err := settings.Load(cmd, defaults())
 		if err != nil {
@@ -71,7 +74,12 @@ func Embedded(media Media, scraping Scraping) func(ctx context.Context, cmd *cli
 }
 
 // server is the API server cfg describes, casting through the media server it names, or one media runs here; stop ends the one run here.
-func (c *Config) server(ctx context.Context, cmd *cli.Command, media Media, resolver Scraping) (srv *Server, stop func(), err error) {
+func (c *Config) server(
+	ctx context.Context,
+	cmd *cli.Command,
+	media Media,
+	resolver Scraping,
+) (srv *Server, stop func(), err error) {
 	at, stop := c.Servers.Media, func() {}
 	if at.URL == "" {
 		if at, stop, err = media(ctx, cmd); err != nil {

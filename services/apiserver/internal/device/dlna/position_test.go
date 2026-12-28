@@ -35,7 +35,8 @@ func clockRenderer(rel, state *string) *session {
 		case "GetPositionInfo":
 			return "<RelTime>" + *rel + "</RelTime>"
 		case "GetTransportInfo":
-			return "<CurrentTransportState>" + *state + "</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus>"
+			return "<CurrentTransportState>" + *state +
+				"</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus>"
 		}
 		return ""
 	})
@@ -73,7 +74,10 @@ func TestAZeroPositionSaysNothingUntilTheNewStreamMoves(t *testing.T) {
 		t.Fatalf("Position() = %v", err)
 	}
 	u, _ := url.Parse("http://192.0.2.1:8080/media/stream")
-	if err := s.Play(t.Context(), device.Playback{URL: u, Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS)}); err != nil {
+	if err := s.Play(t.Context(), device.Playback{
+		URL:  u,
+		Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS),
+	}); err != nil {
 		t.Fatalf("Play() = %v", err)
 	}
 	rel, state = "0:00:00", "PLAYING"

@@ -25,10 +25,15 @@ func TestDiscoveryNamesARokuByItsOwnerSetName(t *testing.T) {
 		if req.URL.Path != "/query/device-info" {
 			t.Errorf("asked %s for a name", req.URL.Path)
 		}
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`<device-info><user-device-name>Living Room</user-device-name></device-info>`))}, nil
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`<device-info><user-device-name>Living Room</user-device-name></device-info>`)),
+		}, nil
 	})}
 	found, err := discover(ctx, func(context.Context) ([]*http.Response, error) {
-		return []*http.Response{{Header: http.Header{"Location": {"http://roku.test:8060/"}, "Usn": {"uuid:roku-1"}}}}, nil
+		return []*http.Response{
+			{Header: http.Header{"Location": {"http://roku.test:8060/"}, "Usn": {"uuid:roku-1"}}},
+		}, nil
 	}, client)
 	if err != nil || len(found) != 1 || found[0].Name != "Living Room" || found[0].ID != "uuid:roku-1" {
 		t.Fatalf("discovery returned %+v, %v; want the owner-set Roku name", found, err)
@@ -41,9 +46,22 @@ func TestConnectVerifiesTheChannelItWillLaunch(t *testing.T) {
 		wantErr                     bool
 	}{
 		{name: "castor's dev channel is installed", apps: `<apps><app id="dev">Castor</app></apps>`},
-		{name: "a foreign dev channel and no password", apps: `<apps><app id="dev">SomeoneElse</app></apps>`, wantErr: true},
-		{name: "a foreign dev channel that Prepare replaces", apps: `<apps><app id="dev">SomeoneElse</app></apps>`, password: "developer-password"},
-		{name: "a published app that is not installed", apps: `<apps><app id="12345">MyChannel</app></apps>`, appID: "99999", wantErr: true},
+		{
+			name:    "a foreign dev channel and no password",
+			apps:    `<apps><app id="dev">SomeoneElse</app></apps>`,
+			wantErr: true,
+		},
+		{
+			name:     "a foreign dev channel that Prepare replaces",
+			apps:     `<apps><app id="dev">SomeoneElse</app></apps>`,
+			password: "developer-password",
+		},
+		{
+			name:    "a published app that is not installed",
+			apps:    `<apps><app id="12345">MyChannel</app></apps>`,
+			appID:   "99999",
+			wantErr: true,
+		},
 		{name: "a published app is installed", apps: `<apps><app id="12345">MyChannel</app></apps>`, appID: "12345"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -55,7 +73,9 @@ func TestConnectVerifiesTheChannelItWillLaunch(t *testing.T) {
 				_, _ = io.WriteString(w, tt.apps)
 			}))
 			defer ts.Close()
-			_, err := Family{Config: Config{AppID: tt.appID, Password: tt.password}}.Connect(t.Context(), device.Info{Name: "Bedroom Roku", Type: familyType, Address: ts.URL})
+			_, err := Family{
+				Config: Config{AppID: tt.appID, Password: tt.password},
+			}.Connect(t.Context(), device.Info{Name: "Bedroom Roku", Type: familyType, Address: ts.URL})
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Connect() = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -85,7 +105,9 @@ func TestMalformedAppListDoesNotTriggerSideloading(t *testing.T) {
 				_, _ = io.WriteString(w, body)
 			}))
 			defer ts.Close()
-			_, err := Family{Config: Config{Password: "developer-password"}}.Connect(t.Context(), device.Info{Address: ts.URL})
+			_, err := Family{
+				Config: Config{Password: "developer-password"},
+			}.Connect(t.Context(), device.Info{Address: ts.URL})
 			if err == nil || !strings.Contains(err.Error(), "decoding roku apps") {
 				t.Fatalf("Connect = %v, want the app-list decoding failure before sideloading", err)
 			}

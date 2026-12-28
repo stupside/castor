@@ -69,11 +69,18 @@ func (Served) stream()   {}
 func (Playlist) stream() {}
 
 func (s Source) LogValue() slog.Value {
-	return slog.GroupValue(slog.String("kind", "source"), slog.String("content_type", s.ContentType), slog.Duration("runtime", s.Length()), slog.Bool("live", s.IsLive()))
+	return slog.GroupValue(
+		slog.String("kind", "source"), slog.String("content_type", s.ContentType),
+		slog.Duration("runtime", s.Length()), slog.Bool("live", s.IsLive()),
+	)
 }
 
 func (s Served) LogValue() slog.Value {
-	attrs := []slog.Attr{slog.String("kind", "served"), slog.String("content_type", s.ContentType), slog.Bool("live", s.IsLive())}
+	attrs := []slog.Attr{
+		slog.String("kind", "served"),
+		slog.String("content_type", s.ContentType),
+		slog.Bool("live", s.IsLive()),
+	}
 	if s.Length() > 0 {
 		attrs = append(attrs, slog.Duration("runtime", s.Length()), slog.Bool("time_seek", s.TimeSeek()))
 	}

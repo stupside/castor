@@ -12,7 +12,11 @@ import (
 )
 
 // Drive is the line to the lent device until the cast ends or its lender leaves; a cast castor serves plays on without it.
-func (s *Service) Drive(ctx context.Context, req *mediav1.DriveRequest, out *connect.ServerStream[mediav1.DriveResponse]) error {
+func (s *Service) Drive(
+	ctx context.Context,
+	req *mediav1.DriveRequest,
+	out *connect.ServerStream[mediav1.DriveResponse],
+) error {
 	c, err := s.find(req.GetCastId())
 	if err != nil {
 		return err
@@ -44,7 +48,9 @@ func (s *Service) Answer(_ context.Context, req *mediav1.AnswerRequest) (*mediav
 		return nil, err
 	}
 	if !c.line.Answer(req) {
-		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no device command %q awaits an answer", req.GetCommandId()))
+		return nil, connect.NewError(
+			connect.CodeNotFound, fmt.Errorf("no device command %q awaits an answer", req.GetCommandId()),
+		)
 	}
 	return &mediav1.AnswerResponse{}, nil
 }

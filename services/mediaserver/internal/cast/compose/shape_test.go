@@ -10,8 +10,16 @@ import (
 
 func TestAHandoffOnlyWhenEverythingChecks(t *testing.T) {
 	caps := media.Capabilities{SelfFetch: true, Formats: []media.FormatSupport{
-		{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}},
-		{Transport: media.TransportHLS, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}},
+		{
+			Transport: media.TransportMP4,
+			Video:     media.VideoSupport{Codec: media.CodecH264},
+			Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+		},
+		{
+			Transport: media.TransportHLS,
+			Video:     media.VideoSupport{Codec: media.CodecH264},
+			Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+		},
 	}}
 	for _, tt := range []struct {
 		name           string
@@ -22,11 +30,16 @@ func TestAHandoffOnlyWhenEverythingChecks(t *testing.T) {
 		height         int
 		maxHeight      media.HeightCap
 		ceiling, rate  media.Bitrate
-		wrappedHLS     bool
 		sourceSegments media.SegmentEncodings
 		want           bool
 	}{
-		{name: "a header-free measured file at the ceiling passes through", contentType: media.MP4, height: 1080, maxHeight: 1080, want: true},
+		{
+			name:        "a header-free measured file at the ceiling passes through",
+			contentType: media.MP4,
+			height:      1080,
+			maxHeight:   1080,
+			want:        true,
+		},
 		{name: "ordinary HLS passes through", contentType: media.HLS, height: 1080, maxHeight: 1080, want: true},
 		{
 			name:           "observed wrapped HLS stays local",
@@ -35,24 +48,50 @@ func TestAHandoffOnlyWhenEverythingChecks(t *testing.T) {
 			maxHeight:      1080,
 			sourceSegments: media.SegmentEncodings{"marked"},
 		},
-		{name: "a device supporting wrapped segments can fetch HLS directly", contentType: media.HLS, height: 1080, maxHeight: 1080, wrappedHLS: true, want: true},
-		{
-			name:           "a device supporting wrapped segments can fetch observed wrapped HLS",
-			contentType:    media.HLS,
-			height:         1080,
-			maxHeight:      1080,
-			wrappedHLS:     true,
-			sourceSegments: media.SegmentEncodings{"marked"},
-			want:           true,
-		},
 		{name: "an unmeasured program is not assumed decodable", contentType: media.MP4, unmeasured: true},
-		{name: "a manifest declaration cannot authorize handoff", contentType: media.HLS, height: 1080, maxHeight: 1080, declaredOnly: true},
-		{name: "a header-gated source is served", contentType: media.MP4, headers: http.Header{"Referer": {"https://player.example/"}}},
-		{name: "a source above the ceiling is served, since a hand-off cannot be downscaled", contentType: media.MP4, height: 1600, maxHeight: 1080},
+		{
+			name:         "a manifest declaration cannot authorize handoff",
+			contentType:  media.HLS,
+			height:       1080,
+			maxHeight:    1080,
+			declaredOnly: true,
+		},
+		{
+			name:        "a header-gated source is served",
+			contentType: media.MP4,
+			headers:     http.Header{"Referer": {"https://player.example/"}},
+		},
+		{
+			name:        "a source above the ceiling is served, since a hand-off cannot be downscaled",
+			contentType: media.MP4,
+			height:      1600,
+			maxHeight:   1080,
+		},
 		{name: "a source of unknown video height is served when capped", contentType: media.HLS, maxHeight: 480},
-		{name: "a source declared under the rate ceiling passes through", contentType: media.HLS, height: 1080, maxHeight: 1080, ceiling: 4_000_000, rate: 3_000_000, want: true},
-		{name: "a source declared over the rate ceiling is served, since a hand-off cannot be lightened", contentType: media.HLS, height: 1080, maxHeight: 1080, ceiling: 4_000_000, rate: 6_000_000},
-		{name: "a source declaring no rate is served under a rate ceiling", contentType: media.HLS, height: 1080, maxHeight: 1080, ceiling: 4_000_000},
+		{
+			name:        "a source declared under the rate ceiling passes through",
+			contentType: media.HLS,
+			height:      1080,
+			maxHeight:   1080,
+			ceiling:     4_000_000,
+			rate:        3_000_000,
+			want:        true,
+		},
+		{
+			name:        "a source declared over the rate ceiling is served, since a hand-off cannot be lightened",
+			contentType: media.HLS,
+			height:      1080,
+			maxHeight:   1080,
+			ceiling:     4_000_000,
+			rate:        6_000_000,
+		},
+		{
+			name:        "a source declaring no rate is served under a rate ceiling",
+			contentType: media.HLS,
+			height:      1080,
+			maxHeight:   1080,
+			ceiling:     4_000_000,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			program, err := media.NewProgram(media.Program{
@@ -71,7 +110,12 @@ func TestAHandoffOnlyWhenEverythingChecks(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tt.declaredOnly {
-				program.SetDeclaration(media.Declaration{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoHeight: 1080, AudioCodec: media.CodecAAC})
+				program.SetDeclaration(media.Declaration{
+					VideoCodec:    media.CodecH264,
+					VideoBitDepth: 8,
+					VideoHeight:   1080,
+					AudioCodec:    media.CodecAAC,
+				})
 			} else if !tt.unmeasured {
 				program.SetMeasurement(media.ProbeInfo{
 					VideoCodec:     media.CodecH264,
@@ -81,12 +125,14 @@ func TestAHandoffOnlyWhenEverythingChecks(t *testing.T) {
 					SourceSegments: tt.sourceSegments,
 				})
 			}
-			device := caps
-			device.Formats = append([]media.FormatSupport(nil), caps.Formats...)
-			if tt.wrappedHLS {
-				device.Formats[1].ExtraSegments = media.SegmentEncodings{"marked"}
+			shape := Shape{
+				Device:     caps,
+				Program:    program,
+				Height:     tt.height,
+				MaxHeight:  tt.maxHeight,
+				MaxBitrate: tt.ceiling,
+				Rate:       tt.rate,
 			}
-			shape := Shape{Device: device, Program: program, Height: tt.height, MaxHeight: tt.maxHeight, MaxBitrate: tt.ceiling, Rate: tt.rate}
 			if got := shape.handoff(); got != tt.want {
 				t.Errorf("handoff() = %v, want %v", got, tt.want)
 			}
@@ -95,7 +141,15 @@ func TestAHandoffOnlyWhenEverythingChecks(t *testing.T) {
 }
 
 func TestAHandedOverProgramIsOneTheDevicePlaysWhole(t *testing.T) {
-	r := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}
+	r := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportMP4,
+				Video:     media.VideoSupport{Codec: media.CodecH264},
+				Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+			},
+		},
+	}
 	for _, tt := range []struct {
 		name string
 		info media.ProbeInfo
@@ -104,8 +158,21 @@ func TestAHandedOverProgramIsOneTheDevicePlaysWhole(t *testing.T) {
 		{"supported video without audio", media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8}, true},
 		{"supported audio without video", media.ProbeInfo{AudioCodec: media.CodecAAC, AudioChannels: 2}, true},
 		{"no measured tracks", media.ProbeInfo{}, false},
-		{"unsupported audio", media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, AudioCodec: media.CodecEAC3, AudioChannels: 6}, false},
-		{"HDR is never assumed safe", media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoHDR: true}, false},
+		{
+			"unsupported audio",
+			media.ProbeInfo{
+				VideoCodec:    media.CodecH264,
+				VideoBitDepth: 8,
+				AudioCodec:    media.CodecEAC3,
+				AudioChannels: 6,
+			},
+			false,
+		},
+		{
+			"HDR is never assumed safe",
+			media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoHDR: true},
+			false,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := r.CanPlaySourceIn(media.MP4, tt.info); got != tt.want {

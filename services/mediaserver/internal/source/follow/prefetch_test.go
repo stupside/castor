@@ -57,7 +57,11 @@ func origin(segments int, each time.Duration, hung ...string) *throttled {
 	o := &throttled{each: each, asked: map[string]int{}, hung: map[string]bool{}}
 	for i := range segments {
 		uri := fmt.Sprintf("https://origin.example/%d.ts", i)
-		o.window.Segments = append(o.window.Segments, timeline.Segment{URI: uri, Duration: 4 * time.Second, Place: timeline.Place{Start: int64(i), End: int64(i + 1)}})
+		o.window.Segments = append(o.window.Segments, timeline.Segment{
+			URI:      uri,
+			Duration: 4 * time.Second,
+			Place:    timeline.Place{Start: int64(i), End: int64(i + 1)},
+		})
 	}
 	for _, h := range hung {
 		o.hung[h] = true
@@ -295,7 +299,8 @@ func TestAResourceLargerThanItsLimitIsRefused(t *testing.T) {
 		t.Error("read 100 bytes against a limit of 99")
 	}
 	f = testFeed(t.Context(), "primary", readerSource{strings.NewReader(body)}, nil)
-	if b, err := f.pull(t.Context(), "https://origin.example/0.ts", timeline.Range{}, 100); err != nil || len(b) != 100 {
+	if b, err := f.pull(t.Context(), "https://origin.example/0.ts", timeline.Range{}, 100); err != nil ||
+		len(b) != 100 {
 		t.Errorf("pull at the limit = %d bytes, %v; want them all", len(b), err)
 	}
 }

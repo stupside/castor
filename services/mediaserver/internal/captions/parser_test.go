@@ -12,7 +12,12 @@ func TestNonCueBlocksCannotSuppressFallback(t *testing.T) {
 	for _, block := range []string{"NOTE a comment", "NOTE\tcomment", "STYLE", "REGION"} {
 		t.Run(block, func(t *testing.T) {
 			client := pages{"/track.vtt": "WEBVTT\n\n" + block + "\n00:00:01.000 --> 00:00:02.000\nnot a cue\n"}
-			_, err := fetch(t.Context(), client, source.Caption{URL: &url.URL{Scheme: "http", Host: "source.test", Path: "/track.vtt"}}, nil)
+			_, err := fetch(
+				t.Context(),
+				client,
+				source.Caption{URL: &url.URL{Scheme: "http", Host: "source.test", Path: "/track.vtt"}},
+				nil,
+			)
 			if err == nil {
 				t.Fatal("non-cue content accepted as captions")
 			}

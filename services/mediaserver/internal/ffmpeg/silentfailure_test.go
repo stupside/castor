@@ -35,7 +35,9 @@ func TestSilentFailuresAreCaughtOnAnyLine(t *testing.T) {
 	}
 
 	t.Run("a clean transcript reports nothing", func(t *testing.T) {
-		if _, markers := drainLines(t, "Input #0, mpegts, from 'pipe:0':", "frame=  250 fps=0.0"); markers.failure() != nil {
+		if _, markers := drainLines(
+			t, "Input #0, mpegts, from 'pipe:0':", "frame=  250 fps=0.0",
+		); markers.failure() != nil {
 			t.Errorf("clean run reported %v", markers.failure())
 		}
 	})
@@ -56,7 +58,9 @@ func TestDemuxIOErrorMarksReadIncomplete(t *testing.T) {
 func TestACutAnswerIsLostUntilItsOwnConnectionResumesIt(t *testing.T) {
 	const cut = "[http @ 0x1] [error] Stream ends prematurely at 500, should be 1000"
 	resumed := func(connection string, at int) string {
-		return fmt.Sprintf("[http @ %s] [warning] Will reconnect at %d in 0 second(s), error=Input/output error.", connection, at)
+		return fmt.Sprintf(
+			"[http @ %s] [warning] Will reconnect at %d in 0 second(s), error=Input/output error.", connection, at,
+		)
 	}
 	for _, tt := range []struct {
 		name  string
@@ -100,7 +104,8 @@ func TestARealReadOfAnAnswerCutHalfway(t *testing.T) {
 				origin := httptest.NewServer(cutHalfway(body, resumes))
 				defer origin.Close()
 				proc, err := Start(t.Context(), ffmpegPath, Command{Args: []string{
-					"-nostdin", "-loglevel", "level+warning", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "1",
+					"-nostdin", "-loglevel", "level+warning", "-reconnect", "1", "-reconnect_streamed", "1",
+					"-reconnect_delay_max", "1",
 					"-i", origin.URL + "/movie", "-c", "copy", "-f", "mpegts", "pipe:1",
 				}}, Options{})
 				if err != nil {
@@ -111,7 +116,10 @@ func TestARealReadOfAnAnswerCutHalfway(t *testing.T) {
 				}
 				exit := proc.Wait()
 				if proc.LostMedia() == resumes || (proc.SilentFailure() == nil) != resumes {
-					t.Errorf("lost = %t with failure %v (exit %v), want lost %t\n%q", proc.LostMedia(), proc.SilentFailure(), exit, !resumes, proc.Evidence().Lines)
+					t.Errorf(
+						"lost = %t with failure %v (exit %v), want lost %t\n%q", proc.LostMedia(), proc.SilentFailure(),
+						exit, !resumes, proc.Evidence().Lines,
+					)
 				}
 			})
 		}

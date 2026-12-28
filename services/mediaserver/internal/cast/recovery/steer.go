@@ -11,8 +11,7 @@ import (
 )
 
 var (
-	errSought = errors.New("the viewer moved the cast")
-	// ErrNeverResumed ends a cast its viewer left parked.
+	errSought       = errors.New("the viewer moved the cast")
 	ErrNeverResumed = errors.New("the viewer never resumed the cast")
 )
 
@@ -25,20 +24,23 @@ const parkedMost = 6 * time.Hour
 type courseState uint8
 
 const (
-	// courseSteady is an attempt nothing moved.
 	courseSteady courseState = iota
 	// courseSettling is a cast that was moved, and may be again at once.
 	courseSettling
-	// courseParked is a cast that waits for its viewer.
 	courseParked
 	// courseSet is a cast whose next attempt starts once the one it replaces is joined.
 	courseSet
-	// courseAbandoned is a parked cast its viewer never came back to.
 	courseAbandoned
 )
 
 func (s courseState) String() string {
-	return [...]string{courseSteady: "steady", courseSettling: "settling", courseParked: "parked", courseSet: "set", courseAbandoned: "abandoned"}[s]
+	return [...]string{
+		courseSteady:    "steady",
+		courseSettling:  "settling",
+		courseParked:    "parked",
+		courseSet:       "set",
+		courseAbandoned: "abandoned",
+	}[s]
 }
 
 type courseEvent uint8
@@ -52,7 +54,12 @@ const (
 )
 
 func (e courseEvent) String() string {
-	return [...]string{courseSought: "sought", courseHeld: "held", courseResumed: "resumed", courseLeftAlone: "left-alone"}[e]
+	return [...]string{
+		courseSought:    "sought",
+		courseHeld:      "held",
+		courseResumed:   "resumed",
+		courseLeftAlone: "left-alone",
+	}[e]
 }
 
 // course is where the viewer takes a cast while one of its attempts runs. Only the loop running the attempt touches it.
@@ -71,20 +78,25 @@ type course struct {
 
 func newCourse(from Attempt, ran <-chan Outcome, turns Turns, device Steered) *course {
 	moving := []courseState{courseSteady, courseSettling, courseSet}
-	return &course{from: from, ran: ran, turns: turns, device: device, moves: machine.New("course", courseSteady, nil, []machine.Edge[courseState, courseEvent]{
-		{On: courseSought, From: moving, To: courseSettling},
-		{On: courseSought, From: []courseState{courseParked}, To: courseParked},
-		{On: courseHeld, From: moving, To: courseParked},
-		{On: courseResumed, From: []courseState{courseParked}, To: courseSettling},
-		{On: courseLeftAlone, From: []courseState{courseSettling}, To: courseSet},
-		{On: courseLeftAlone, From: []courseState{courseParked}, To: courseAbandoned},
-	}, nil)}
+	return &course{
+		from:   from,
+		ran:    ran,
+		turns:  turns,
+		device: device,
+		moves: machine.New("course", courseSteady, nil, []machine.Edge[courseState, courseEvent]{
+			{On: courseSought, From: moving, To: courseSettling},
+			{On: courseSought, From: []courseState{courseParked}, To: courseParked},
+			{On: courseHeld, From: moving, To: courseParked},
+			{On: courseResumed, From: []courseState{courseParked}, To: courseSettling},
+			{On: courseLeftAlone, From: []courseState{courseSettling}, To: courseSet},
+			{On: courseLeftAlone, From: []courseState{courseParked}, To: courseAbandoned},
+		}, nil),
+	}
 }
 
 // decided is whether nothing more is awaited of the viewer before the attempt's end counts.
 func (c *course) decided() bool { return !c.moves.Is(courseSettling) && !c.moves.Is(courseParked) }
 
-// take does what the viewer asked, or says why the cast goes on as it was.
 func (c *course) take(ctx context.Context, asked Command) error {
 	switch asked := asked.(type) {
 	case SeekTo:
@@ -166,7 +178,6 @@ func (c *course) leftAlone(ctx context.Context) error {
 	return c.moves.Fire(ctx, courseLeftAlone)
 }
 
-// target is the attempt that plays from at.
 func (c *course) target(at time.Duration) (*Attempt, error) {
 	next, ok := c.from.at(at)
 	if !ok {
@@ -176,8 +187,7 @@ func (c *course) target(at time.Duration) (*Attempt, error) {
 	return &next, nil
 }
 
-// steer runs a and takes the viewer's commands meanwhile. It returns once a is joined and the viewer is done moving the cast,
-// with the attempt to run next where they moved it, and ErrNeverResumed where they parked the cast for good.
+// steer runs a and takes the viewer's commands until both are done, with the attempt to run next where they moved the cast.
 func steer(ctx context.Context, run Runner, a Attempt, in Intent) (Outcome, *Attempt, error) {
 	attempt, cut := context.WithCancelCause(ctx)
 	defer cut(nil)

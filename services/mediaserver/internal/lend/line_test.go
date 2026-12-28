@@ -12,7 +12,9 @@ import (
 )
 
 func awaitEndCommand() *mediav1.DeviceCommand_Call {
-	return &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_AwaitEnd{AwaitEnd: &mediav1.DeviceCommand_AwaitEnd{}}}
+	return &mediav1.DeviceCommand_Call{
+		Operation: &mediav1.DeviceCommand_Call_AwaitEnd{AwaitEnd: &mediav1.DeviceCommand_AwaitEnd{}},
+	}
 }
 
 // attached is a line whose commands arrive on the returned channel, as Drive would take them, until it is cut.
@@ -75,7 +77,14 @@ func TestAnAbandonedCallIsCancelledOnTheDevice(t *testing.T) {
 
 func TestCommandIdentityBelongsOnlyToCalls(t *testing.T) {
 	valid := []*mediav1.DeviceCommand{
-		{Command: &mediav1.DeviceCommand_Call_{Call: &mediav1.DeviceCommand_Call{Id: "call-1", Operation: &mediav1.DeviceCommand_Call_AwaitEnd{AwaitEnd: &mediav1.DeviceCommand_AwaitEnd{}}}}},
+		{
+			Command: &mediav1.DeviceCommand_Call_{
+				Call: &mediav1.DeviceCommand_Call{
+					Id:        "call-1",
+					Operation: &mediav1.DeviceCommand_Call_AwaitEnd{AwaitEnd: &mediav1.DeviceCommand_AwaitEnd{}},
+				},
+			},
+		},
 		{Command: &mediav1.DeviceCommand_Cancel_{Cancel: &mediav1.DeviceCommand_Cancel{CommandId: "call-1"}}},
 	}
 	for _, command := range valid {
@@ -85,7 +94,13 @@ func TestCommandIdentityBelongsOnlyToCalls(t *testing.T) {
 	}
 	invalid := []*mediav1.DeviceCommand{
 		{},
-		{Command: &mediav1.DeviceCommand_Call_{Call: &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_AwaitEnd{AwaitEnd: &mediav1.DeviceCommand_AwaitEnd{}}}}},
+		{
+			Command: &mediav1.DeviceCommand_Call_{
+				Call: &mediav1.DeviceCommand_Call{
+					Operation: &mediav1.DeviceCommand_Call_AwaitEnd{AwaitEnd: &mediav1.DeviceCommand_AwaitEnd{}},
+				},
+			},
+		},
 		{Command: &mediav1.DeviceCommand_Call_{Call: &mediav1.DeviceCommand_Call{Id: "call-1"}}},
 		{Command: &mediav1.DeviceCommand_Cancel_{Cancel: &mediav1.DeviceCommand_Cancel{}}},
 	}

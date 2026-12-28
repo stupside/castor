@@ -135,7 +135,12 @@ func TestAFrameThatWentOutInPartEndsTheConnectionSayingSo(t *testing.T) {
 	t.Cleanup(func() { _ = far.Close() })
 	broken := errors.New("broken pipe")
 	ch := newChannel(halfWriting{Conn: near, err: broken}, func(messageHeader, []byte) {})
-	if err := ch.send(t.Context(), receiverID, nsHeartbeat, &castmedia.PayloadHeader{Type: msgPing}); !errors.Is(err, broken) {
+	if err := ch.send(
+		t.Context(),
+		receiverID,
+		nsHeartbeat,
+		&castmedia.PayloadHeader{Type: msgPing},
+	); !errors.Is(err, broken) {
 		t.Fatalf("send = %v, want the write's error", err)
 	}
 	<-ch.gone
@@ -154,13 +159,17 @@ func TestAReceiversErrorCodeIsLoggedAsItArrives(t *testing.T) {
 	sender := newChannel(near, func(messageHeader, []byte) { observed <- struct{}{} })
 	t.Cleanup(func() { _ = sender.Close(); _ = far.Close() })
 	peer := &channel{conn: far, writing: make(chan struct{}, 1)}
-	for _, message := range []any{map[string]any{"type": "ERROR", "detailedErrorCode": 104}, castmedia.PayloadHeader{Type: msgMediaStatus}} {
+	for _, message := range []any{
+		map[string]any{"type": "ERROR", "detailedErrorCode": 104},
+		castmedia.PayloadHeader{Type: msgMediaStatus},
+	} {
 		if err := peer.send(t.Context(), senderID, nsMedia, message); err != nil {
 			t.Fatal(err)
 		}
 		<-observed
 	}
-	if got := logged.String(); strings.Count(got, "detailed_error_code=") != 1 || !strings.Contains(got, "detailed_error_code=104") {
+	if got := logged.String(); strings.Count(got, "detailed_error_code=") != 1 ||
+		!strings.Contains(got, "detailed_error_code=104") {
 		t.Errorf("logged %q, want the receiver's detailed error code 104 once", got)
 	}
 }

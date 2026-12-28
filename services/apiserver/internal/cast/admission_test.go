@@ -4,10 +4,11 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sync/semaphore"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/admission"
-	"golang.org/x/sync/semaphore"
 )
 
 func TestWatchRejectsAtCapacityBeforeFindingCast(t *testing.T) {

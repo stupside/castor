@@ -29,10 +29,18 @@ func videoFilters(venc codec.VideoEncode) []string {
 		filters = append(filters, "bwdif=mode=send_frame")
 	}
 	if venc.MaxFrameRate > 0 {
-		filters = append(filters, fmt.Sprintf("fps='min(source_fps,%s)'", strconv.FormatFloat(venc.MaxFrameRate, 'f', -1, 64)))
+		filters = append(
+			filters, fmt.Sprintf("fps='min(source_fps,%s)'", strconv.FormatFloat(venc.MaxFrameRate, 'f', -1, 64)),
+		)
 	}
 	if venc.MaxWidth > 0 && venc.MaxHeight > 0 {
-		filters = append(filters, fmt.Sprintf("scale=w='min(iw,%d)':h='min(ih,%d)':force_original_aspect_ratio=decrease:force_divisible_by=2", venc.MaxWidth, int(venc.MaxHeight)&^1))
+		filters = append(
+			filters,
+			fmt.Sprintf(
+				"scale=w='min(iw,%d)':h='min(ih,%d)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+				venc.MaxWidth, int(venc.MaxHeight)&^1,
+			),
+		)
 	} else if f := scaleFilter(venc.MaxHeight); f != "" {
 		filters = append(filters, f)
 	}
@@ -83,7 +91,7 @@ func drawtextFilter(textFile string) string {
 	}, ":")
 }
 
-// escapeFilterArg escapes a value for ffmpeg's two parsers: the option parser splits on ':', the graph parser on ',', ';', '[' and ']', and both unescape backslashes and quotes.
+// escapeFilterArg escapes for ffmpeg's option parser (':') and graph parser (',', ';', '[', ']'), which both unescape.
 func escapeFilterArg(s string) string {
 	r := strings.NewReplacer(
 		`\`, `\\\\`,

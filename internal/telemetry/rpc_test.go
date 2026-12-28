@@ -28,25 +28,36 @@ func TestRPCTraceFollowsUnaryAndStreamingCalls(t *testing.T) {
 	defer root.End()
 	var parent trace.SpanContext
 	mux := http.NewServeMux()
-	mux.Handle("/test.Service/Unary", connect.NewUnaryHandler("/test.Service/Unary", func(ctx context.Context, _ *connect.Request[emptypb.Empty]) (*connect.Response[emptypb.Empty], error) {
+	mux.Handle("/test.Service/Unary", connect.NewUnaryHandler("/test.Service/Unary", func(
+		ctx context.Context,
+		_ *connect.Request[emptypb.Empty],
+	) (*connect.Response[emptypb.Empty], error) {
 		parent = trace.SpanContextFromContext(ctx)
 		return connect.NewResponse(&emptypb.Empty{}), nil
 	}, transport.Options()))
-	mux.Handle("/test.Service/Watch", connect.NewServerStreamHandler("/test.Service/Watch", func(_ context.Context, _ *connect.Request[emptypb.Empty], stream *connect.ServerStream[emptypb.Empty]) error {
+	mux.Handle("/test.Service/Watch", connect.NewServerStreamHandler("/test.Service/Watch", func(
+		_ context.Context,
+		_ *connect.Request[emptypb.Empty],
+		stream *connect.ServerStream[emptypb.Empty],
+	) error {
 		if err := stream.Send(&emptypb.Empty{}); err != nil {
 			return err
 		}
 		return connect.NewError(connect.CodePermissionDenied, errors.New("private-message-not-an-attribute"))
 	}, transport.Options()))
 	server := httptest.NewTestServer(t, mux)
-	unary := connect.NewClient[emptypb.Empty, emptypb.Empty](server.Client(), server.URL+"/test.Service/Unary", transport.Options())
+	unary := connect.NewClient[emptypb.Empty, emptypb.Empty](
+		server.Client(), server.URL+"/test.Service/Unary", transport.Options(),
+	)
 	if _, err := unary.CallUnary(ctx, connect.NewRequest(&emptypb.Empty{})); err != nil {
 		t.Fatal(err)
 	}
 	if parent.TraceID() != root.SpanContext().TraceID() || parent.SpanID() == root.SpanContext().SpanID() {
 		t.Fatal("server did not receive the child trace context")
 	}
-	watch := connect.NewClient[emptypb.Empty, emptypb.Empty](server.Client(), server.URL+"/test.Service/Watch", transport.Options())
+	watch := connect.NewClient[emptypb.Empty, emptypb.Empty](
+		server.Client(), server.URL+"/test.Service/Watch", transport.Options(),
+	)
 	stream, err := watch.CallServerStream(ctx, connect.NewRequest(&emptypb.Empty{}))
 	if err != nil {
 		t.Fatal(err)

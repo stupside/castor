@@ -35,14 +35,16 @@ func (p Pace) capped(ceiling Pace) Pace {
 		return ceiling
 	}
 	capped := Pace{Realtime: min(p.Realtime, ceiling.Realtime), Burst: min(p.Burst, ceiling.Burst)}
-	if catchup := min(cmp.Or(p.Catchup, p.Realtime), cmp.Or(ceiling.Catchup, ceiling.Realtime)); catchup > capped.Realtime {
+	if catchup := min(
+		cmp.Or(p.Catchup, p.Realtime), cmp.Or(ceiling.Catchup, ceiling.Realtime),
+	); catchup > capped.Realtime {
 		capped.Catchup = catchup
 	}
 	return capped
 }
 
 var (
-	// A VOD read fills a window ahead of playback at wire speed, then keeps pace, so an origin serving on demand is never asked for the whole film.
+	// A VOD read fills a window at wire speed, then keeps pace, so an origin is never asked for the whole film at once.
 	paceVOD = Pace{Realtime: 1.0, Burst: Window, Catchup: 2.0}
 	// A live read held to 1x never wins back what a stalled segment cost it, and falls off the window.
 	paceLive = Pace{Realtime: 1.0, Catchup: paceVOD.Catchup}

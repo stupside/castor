@@ -49,8 +49,18 @@ func (*media) Stop(context.Context, *castorv1.StopRequest) (*castorv1.StopRespon
 }
 
 // Watch shows the cast casting, then how its device answered: ended, or failed by the device.
-func (m *media) Watch(ctx context.Context, _ *castorv1.WatchRequest, out *connect.ServerStream[castorv1.WatchResponse]) error {
-	if err := out.Send(&castorv1.WatchResponse{Update: &castorv1.WatchResponse_Status{Status: &castorv1.CastStatus{State: &castorv1.CastStatus_Casting{Casting: &castorv1.CastingStatus{Attempt: 1}}}}}); err != nil {
+func (m *media) Watch(
+	ctx context.Context,
+	_ *castorv1.WatchRequest,
+	out *connect.ServerStream[castorv1.WatchResponse],
+) error {
+	if err := out.Send(&castorv1.WatchResponse{
+		Update: &castorv1.WatchResponse_Status{
+			Status: &castorv1.CastStatus{
+				State: &castorv1.CastStatus_Casting{Casting: &castorv1.CastingStatus{Attempt: 1}},
+			},
+		},
+	}); err != nil {
 		return err
 	}
 	select {
@@ -58,10 +68,18 @@ func (m *media) Watch(ctx context.Context, _ *castorv1.WatchRequest, out *connec
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	return out.Send(&castorv1.WatchResponse{Update: &castorv1.WatchResponse_Ended{Ended: &castorv1.Ended{Result: &castorv1.Ended_Completed{Completed: &emptypb.Empty{}}}}})
+	return out.Send(&castorv1.WatchResponse{
+		Update: &castorv1.WatchResponse_Ended{
+			Ended: &castorv1.Ended{Result: &castorv1.Ended_Completed{Completed: &emptypb.Empty{}}},
+		},
+	})
 }
 
-func (m *media) Drive(ctx context.Context, req *mediav1.DriveRequest, out *connect.ServerStream[mediav1.DriveResponse]) error {
+func (m *media) Drive(
+	ctx context.Context,
+	req *mediav1.DriveRequest,
+	out *connect.ServerStream[mediav1.DriveResponse],
+) error {
 	defer close(m.driven)
 	m.lent <- req.GetCapabilities()
 	for _, cmd := range m.commands {
@@ -86,7 +104,11 @@ func (m *media) Answer(_ context.Context, req *mediav1.AnswerRequest) (*mediav1.
 func play(raw string, container mediav1.Container) *mediav1.DeviceCommand {
 	p := devicetest.Source(container)
 	p.Url = raw
-	return &mediav1.DeviceCommand{Command: &mediav1.DeviceCommand_Call_{Call: &mediav1.DeviceCommand_Call{Id: "play", Operation: &mediav1.DeviceCommand_Call_Play{Play: p}}}}
+	return &mediav1.DeviceCommand{
+		Command: &mediav1.DeviceCommand_Call_{
+			Call: &mediav1.DeviceCommand_Call{Id: "play", Operation: &mediav1.DeviceCommand_Call_Play{Play: p}},
+		},
+	}
 }
 
 func TestAPlayIsRefusedAStreamItsKindCannotHold(t *testing.T) {
@@ -96,8 +118,10 @@ func TestAPlayIsRefusedAStreamItsKindCannotHold(t *testing.T) {
 	emptyRuntime := devicetest.Served(served, time.Hour, timed)
 	emptyRuntime.GetProgressive().GetRuntime().Duration = nil
 	for name, play := range map[string]*mediav1.DeviceCommand_Play{
-		"no stream":                         {},
-		"a served playlist":                 devicetest.Served(mediav1.DeviceCommand_Play_Progressive_Container(mediav1.Container_CONTAINER_HLS), 0, 0),
+		"no stream": {},
+		"a served playlist": devicetest.Served(
+			mediav1.DeviceCommand_Play_Progressive_Container(mediav1.Container_CONTAINER_HLS), 0, 0,
+		),
 		"unspecified progressive container": devicetest.Served(0, 0, 0),
 		"unknown progressive container":     devicetest.Served(999, 0, 0),
 		"unspecified segments":              devicetest.Playlist(0),
@@ -128,7 +152,13 @@ func TestAPlayIsRefusedAStreamItsKindCannotHold(t *testing.T) {
 
 func serve(t *testing.T, commands ...*mediav1.DeviceCommand) (*mediaclient.Client, *media) {
 	t.Helper()
-	m := &media{commands: commands, lent: make(chan *mediav1.Capabilities, 1), answered: make(chan *mediav1.AnswerRequest, len(commands)), answers: make(chan *mediav1.AnswerRequest, 1), driven: make(chan struct{})}
+	m := &media{
+		commands: commands,
+		lent:     make(chan *mediav1.Capabilities, 1),
+		answered: make(chan *mediav1.AnswerRequest, len(commands)),
+		answers:  make(chan *mediav1.AnswerRequest, 1),
+		driven:   make(chan struct{}),
+	}
 	// Every message is held to the rules the contract states, as the media server holds them.
 	valid := connect.WithInterceptors(validate.NewInterceptor(validate.WithValidateResponses()))
 	mux := http.NewServeMux()
@@ -148,7 +178,11 @@ type lentDevice struct {
 }
 
 func newLentDevice() *lentDevice {
-	return &lentDevice{played: make(chan *url.URL, 1), play: make(chan *mediav1.DeviceCommand_Play, 1), info: make(chan *castorv1.MediaInfo, 1)}
+	return &lentDevice{
+		played: make(chan *url.URL, 1),
+		play:   make(chan *mediav1.DeviceCommand_Play, 1),
+		info:   make(chan *castorv1.MediaInfo, 1),
+	}
 }
 
 func (s *lentDevice) Play(_ context.Context, playback device.Playback) error {
@@ -174,10 +208,31 @@ func (*lentDevice) AwaitEnd(ctx context.Context) error {
 }
 
 func (*lentDevice) Capabilities() *mediav1.Capabilities {
-	return &mediav1.Capabilities{SelfFetch: true, Formats: []*mediav1.FormatSupport{{Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_MP4}}, Tracks: &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: &mediav1.VideoSupport{Codec: &mediav1.VideoSupport_H264{H264: &mediav1.H264Support{MaxLevel: 42}}}, Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_AAC}}}}}}
+	return &mediav1.Capabilities{
+		SelfFetch: true,
+		Formats: []*mediav1.FormatSupport{
+			{
+				Transport: &mediav1.FormatSupport_Progressive{
+					Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_MP4},
+				},
+				Tracks: &mediav1.FormatSupport_Av{
+					Av: &mediav1.AVSupport{
+						Video: &mediav1.VideoSupport{
+							Codec: &mediav1.VideoSupport_H264{H264: &mediav1.H264Support{MaxLevel: 42}},
+						},
+						Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_AAC},
+					},
+				},
+			},
+		},
+	}
 }
 
-var asked = &mediav1.PlaybackSettings{Delivery: castorv1.Delivery_DELIVERY_AUTO, MaxHeight: 1080, Subtitles: &castorv1.SubtitleSelection{Mode: &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}}}}
+var asked = &mediav1.PlaybackSettings{
+	Delivery:  castorv1.Delivery_DELIVERY_AUTO,
+	MaxHeight: 1080,
+	Subtitles: &castorv1.SubtitleSelection{Mode: &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}}},
+}
 
 // watching is what a watch of a cast was shown, and how it ended.
 type watching struct {
@@ -192,7 +247,13 @@ func cast(t *testing.T, c *mediaclient.Client, lent device.Device) (watching, er
 
 func castWithInfo(t *testing.T, c *mediaclient.Client, lent device.Device, info *castorv1.MediaInfo) (watching, error) {
 	t.Helper()
-	err := c.Start(t.Context(), castID, &mediav1.Source{Source: &mediav1.Source_Stream{Stream: &castorv1.Stream{Url: "https://cdn.example/direct"}}}, asked, 0)
+	err := c.Start(
+		t.Context(),
+		castID,
+		&mediav1.Source{Source: &mediav1.Source_Stream{Stream: &castorv1.Stream{Url: "https://cdn.example/direct"}}},
+		asked,
+		0,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +346,14 @@ func TestADeviceGoneIsAnsweredGoneSoTheCastsRecoveryReadsIt(t *testing.T) {
 }
 
 func TestAPositionIsAnsweredWithWhetherTheViewerHoldsTheDevice(t *testing.T) {
-	position := &mediav1.DeviceCommand{Command: &mediav1.DeviceCommand_Call_{Call: &mediav1.DeviceCommand_Call{Id: "position", Operation: &mediav1.DeviceCommand_Call_Position{Position: &mediav1.DeviceCommand_Position{}}}}}
+	position := &mediav1.DeviceCommand{
+		Command: &mediav1.DeviceCommand_Call_{
+			Call: &mediav1.DeviceCommand_Call{
+				Id:        "position",
+				Operation: &mediav1.DeviceCommand_Call_Position{Position: &mediav1.DeviceCommand_Position{}},
+			},
+		},
+	}
 	c, m := serve(t, position)
 	lent := newLentDevice()
 	lent.playhead = &device.Playhead{At: 42 * time.Second, Paused: true}
@@ -309,8 +377,13 @@ func (s steered) Stop(context.Context) error                     { s.moves <- "s
 
 func TestASeekAndAStopReachTheDevice(t *testing.T) {
 	for want, call := range map[string]*mediav1.DeviceCommand_Call{
-		"1m30s": {Id: "seek", Operation: &mediav1.DeviceCommand_Call_Seek{Seek: &mediav1.DeviceCommand_Seek{Position: durationpb.New(90 * time.Second)}}},
-		"stop":  {Id: "stop", Operation: &mediav1.DeviceCommand_Call_Stop{Stop: &mediav1.DeviceCommand_Stop{}}},
+		"1m30s": {
+			Id: "seek",
+			Operation: &mediav1.DeviceCommand_Call_Seek{
+				Seek: &mediav1.DeviceCommand_Seek{Position: durationpb.New(90 * time.Second)},
+			},
+		},
+		"stop": {Id: "stop", Operation: &mediav1.DeviceCommand_Call_Stop{Stop: &mediav1.DeviceCommand_Stop{}}},
 	} {
 		c, m := serve(t, &mediav1.DeviceCommand{Command: &mediav1.DeviceCommand_Call_{Call: call}})
 		lent := steered{newLentDevice(), make(chan string, 1)}
@@ -334,7 +407,14 @@ func (pauseless) Pause(context.Context) error {
 }
 
 func TestAPauseTheDeviceDoesNotHaveIsAnsweredAsUnsupported(t *testing.T) {
-	c, m := serve(t, &mediav1.DeviceCommand{Command: &mediav1.DeviceCommand_Call_{Call: &mediav1.DeviceCommand_Call{Id: "pause", Operation: &mediav1.DeviceCommand_Call_Pause{Pause: &mediav1.DeviceCommand_Pause{}}}}})
+	c, m := serve(t, &mediav1.DeviceCommand{
+		Command: &mediav1.DeviceCommand_Call_{
+			Call: &mediav1.DeviceCommand_Call{
+				Id:        "pause",
+				Operation: &mediav1.DeviceCommand_Call_Pause{Pause: &mediav1.DeviceCommand_Pause{}},
+			},
+		},
+	})
 	if _, driven := cast(t, c, pauseless{newLentDevice()}); driven != nil {
 		t.Errorf("the drive ended with %v", driven)
 	}

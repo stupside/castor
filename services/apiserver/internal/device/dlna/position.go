@@ -50,7 +50,8 @@ func parseClock(s string) (time.Duration, error) {
 	hours, err1 := strconv.ParseUint(h, 10, 32)
 	minutes, err2 := strconv.ParseUint(m, 10, 8)
 	seconds, err3 := strconv.ParseUint(whole, 10, 8)
-	if !ok1 || !ok2 || err1 != nil || err2 != nil || err3 != nil || minutes > 59 || seconds > 59 || strings.Trim(frac, "0123456789") != "" {
+	if !ok1 || !ok2 || err1 != nil || err2 != nil || err3 != nil || minutes > 59 || seconds > 59 ||
+		strings.Trim(frac, "0123456789") != "" {
 		return 0, fmt.Errorf("the position %q is not H:MM:SS", s)
 	}
 	at := time.Duration(hours)*time.Hour + time.Duration(minutes)*time.Minute + time.Duration(seconds)*time.Second

@@ -31,8 +31,16 @@ func TestEncodeTriesNextTransportWhenHostCannotEncodeForFirst(t *testing.T) {
 	}
 	buf.reader.first.spool.CloseWrite(nil)
 	s.capabilities = media.Capabilities{Formats: []media.FormatSupport{
-		{Transport: media.TransportHLS, Video: media.VideoSupport{Codec: media.CodecHEVC}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}},
-		{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}},
+		{
+			Transport: media.TransportHLS,
+			Video:     media.VideoSupport{Codec: media.CodecHEVC},
+			Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+		},
+		{
+			Transport: media.TransportMP4,
+			Video:     media.VideoSupport{Codec: media.CodecH264},
+			Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+		},
 	}}
 	s.Encoders = nil
 	opts, err := s.encode(feed{buffered: buf}, nil)
@@ -40,7 +48,9 @@ func TestEncodeTriesNextTransportWhenHostCannotEncodeForFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	if opts.Format.ContentType != media.MP4 || opts.Video.Name() != "copy" || opts.Audio.Name() != "copy" {
-		t.Fatalf("fallback envelope = %s, video=%s audio=%s", opts.Format.ContentType, opts.Video.Name(), opts.Audio.Name())
+		t.Fatalf(
+			"fallback envelope = %s, video=%s audio=%s", opts.Format.ContentType, opts.Video.Name(), opts.Audio.Name(),
+		)
 	}
 }
 
@@ -82,7 +92,10 @@ func TestTheBufferedEncodeIsMeasuredFromTheBufferAndNotTheSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A source nothing can measure: nothing is listening on that port.
-	s.attempt.Program = programFromStream(t, &source.Stream{URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1", Path: "/gone.mp4"}, ContentType: media.MP4})
+	s.attempt.Program = programFromStream(t, &source.Stream{
+		URL:         &url.URL{Scheme: "http", Host: "127.0.0.1:1", Path: "/gone.mp4"},
+		ContentType: media.MP4,
+	})
 
 	s.capabilities = dlnaLike()
 	opts, err := s.encode(feed{buffered: buf}, nil)
@@ -118,7 +131,10 @@ func TestALiveCastIsOfferedSegmentedBeforeWhatTheDeviceListsFirst(t *testing.T) 
 			// The device lists MP4 first.
 			offered := outputtest.Factory().Selections(outputtest.ChromecastLike(media.MP4, media.HLS), nil, tt.live)
 			if len(offered) != 2 || offered[0].Plan.Format().ContentType != tt.want {
-				t.Fatalf("offered %d deliveries, the first %v, want 2 and %s first", len(offered), offered[0].Plan.Format().ContentType, tt.want)
+				t.Fatalf(
+					"offered %d deliveries, the first %v, want 2 and %s first", len(offered),
+					offered[0].Plan.Format().ContentType, tt.want,
+				)
 			}
 		})
 	}

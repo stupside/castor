@@ -16,7 +16,9 @@ func TestAnEndingIsDecidedByItsFirstFinish(t *testing.T) {
 		first := errors.New("refused")
 		e.Finish(first)
 		e.Finish(nil)
-		if err := AwaitEnding(t.Context(), e, make(chan struct{}), nothing, "Living Room", "closed"); !errors.Is(err, first) {
+		if err := AwaitEnding(
+			t.Context(), e, make(chan struct{}), nothing, "Living Room", "closed",
+		); !errors.Is(err, first) {
 			t.Fatalf("AwaitEnding = %v, want the first end", err)
 		}
 	})
@@ -26,7 +28,9 @@ func TestAConnectionThatClosesNamesTheDeviceGoneUnlessTheEndWasReadFirst(t *test
 	synctest.Test(t, func(t *testing.T) {
 		gone := make(chan struct{})
 		close(gone)
-		if _, isGone := errors.AsType[*Gone](AwaitEnding(t.Context(), NewEnding(), gone, nothing, "Living Room", "the connection closed")); !isGone {
+		if _, isGone := errors.AsType[*Gone](AwaitEnding(
+			t.Context(), NewEnding(), gone, nothing, "Living Room", "the connection closed",
+		)); !isGone {
 			t.Error("a closed connection with no end read is not the device gone")
 		}
 		read := NewEnding()
@@ -41,7 +45,8 @@ func TestAPlaybackNeverBegunNeverEndsButWithItsConnectionOrItsContext(t *testing
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		cancel(errors.New("stopped"))
-		if err := AwaitEnding(ctx, nil, make(chan struct{}), nothing, "Living Room", "closed"); err == nil || err.Error() != "stopped" {
+		if err := AwaitEnding(ctx, nil, make(chan struct{}), nothing, "Living Room", "closed"); err == nil ||
+			err.Error() != "stopped" {
 			t.Fatalf("AwaitEnding = %v, want the context's cause", err)
 		}
 	})
@@ -52,7 +57,9 @@ func TestAConnectionThatClosesTellsWhyTheDeviceIsGone(t *testing.T) {
 		gone := make(chan struct{})
 		close(gone)
 		reset := errors.New("connection reset by peer")
-		g, isGone := errors.AsType[*Gone](AwaitEnding(t.Context(), NewEnding(), gone, func() error { return reset }, "Living Room", "the connection closed"))
+		g, isGone := errors.AsType[*Gone](AwaitEnding(t.Context(), NewEnding(), gone, func() error {
+			return reset
+		}, "Living Room", "the connection closed"))
 		if !isGone || !errors.Is(g, reset) {
 			t.Errorf("AwaitEnding = %v, want the device gone for the reason the connection gave", g)
 		}

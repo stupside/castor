@@ -97,7 +97,9 @@ func admit(c measured) admissionRule {
 func logRejection(ctx context.Context, c measured, v admissionRule) {
 	attrs := []any{"url", c.URL.String(), "reason", string(v.reason), "reach", c.reach}
 	if probe := c.Probe; probe != nil {
-		attrs = append(attrs, "video", string(probe.VideoCodec), "audio", string(probe.AudioCodec), "duration", probe.Duration)
+		attrs = append(
+			attrs, "video", string(probe.VideoCodec), "audio", string(probe.AudioCodec), "duration", probe.Duration,
+		)
 	}
 	slog.WarnContext(ctx, "candidate rejected", attrs...)
 }

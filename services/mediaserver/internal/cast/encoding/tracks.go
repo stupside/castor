@@ -27,7 +27,15 @@ type axis struct {
 }
 
 func videoAxis(probe media.ProbeInfo, video codec.Track[codec.VideoEncode], refused media.Axes) axis {
-	a := axis{spec: "v", kind: media.TrackVideo, name: video.Name(), codec: probe.VideoCodec, copying: video.Action() == codec.CopyTrack, action: video.Action(), refused: refused.Video}
+	a := axis{
+		spec:    "v",
+		kind:    media.TrackVideo,
+		name:    video.Name(),
+		codec:   probe.VideoCodec,
+		copying: video.Action() == codec.CopyTrack,
+		action:  video.Action(),
+		refused: refused.Video,
+	}
 	if venc, ok := video.Encode(); ok {
 		a.codec, a.copying, a.encode = venc.Encoder.Codec, false, videoEncodeArgs(venc)
 	}
@@ -35,7 +43,15 @@ func videoAxis(probe media.ProbeInfo, video codec.Track[codec.VideoEncode], refu
 }
 
 func audioAxis(probe media.ProbeInfo, audio codec.Track[codec.AudioEncode], refused media.Axes) axis {
-	a := axis{spec: "a", kind: media.TrackAudio, name: audio.Name(), codec: probe.AudioCodec, copying: audio.Action() == codec.CopyTrack, action: audio.Action(), refused: refused.Audio}
+	a := axis{
+		spec:    "a",
+		kind:    media.TrackAudio,
+		name:    audio.Name(),
+		codec:   probe.AudioCodec,
+		copying: audio.Action() == codec.CopyTrack,
+		action:  audio.Action(),
+		refused: refused.Audio,
+	}
 	if aenc, ok := audio.Encode(); ok {
 		a.codec, a.copying, a.encode = aenc.Codec, false, audioEncodeArgs(aenc)
 	}
@@ -136,7 +152,12 @@ func audioEncodeArgs(aenc codec.AudioEncode) []string {
 }
 
 // trackArgs renders both decided axes into format: codecs first, then the output options their adaptations add.
-func trackArgs(probe media.ProbeInfo, format container.Format, video codec.Track[codec.VideoEncode], audio codec.Track[codec.AudioEncode]) (codecs, output []string, err error) {
+func trackArgs(
+	probe media.ProbeInfo,
+	format container.Format,
+	video codec.Track[codec.VideoEncode],
+	audio codec.Track[codec.AudioEncode],
+) (codecs, output []string, err error) {
 	if video.Action() == codec.OmitTrack && audio.Action() == codec.OmitTrack {
 		return nil, nil, fmt.Errorf("plan omits both video and audio")
 	}
@@ -149,7 +170,9 @@ func trackArgs(probe media.ProbeInfo, format container.Format, video codec.Track
 	if err != nil {
 		return nil, nil, err
 	}
-	return slices.Concat(videoFilterArgs(video), v.args, a.args), slices.Concat(v.outputArgs, a.outputArgs, movFlagsArgs(format.Tuning.MovFlags, v.movFlags, a.movFlags)), nil
+	return slices.Concat(
+		videoFilterArgs(video), v.args, a.args,
+	), slices.Concat(v.outputArgs, a.outputArgs, movFlagsArgs(format.Tuning.MovFlags, v.movFlags, a.movFlags)), nil
 }
 
 func movFlagsArgs(base []string, extra ...[]string) []string {

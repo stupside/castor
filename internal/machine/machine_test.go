@@ -44,7 +44,10 @@ func TestAMachineMovesEvenUnderACancelledContextAndRefusesWhatItsStateDoesNotTak
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := m.Fire(cancelled, opened); err != nil || m.State() != open || ran != 1 {
-		t.Fatalf("opening under a cancelled context = %v, in %s, after ran %d times; want open, after run once", err, m.State(), ran)
+		t.Fatalf(
+			"opening under a cancelled context = %v, in %s, after ran %d times; want open, after run once", err,
+			m.State(), ran,
+		)
 	}
 	if err := m.Fire(t.Context(), knocked); !errors.Is(err, machine.ErrRefused) || m.State() != open {
 		t.Errorf("knocking on an open door = %v, in %s; want it refused, the door left open", err, m.State())
@@ -57,7 +60,9 @@ func TestAnAfterNoEdgeTakesIsRefusedWhenTheMachineIsBuilt(t *testing.T) {
 			t.Error("a machine was built with something to run after an event no edge takes")
 		}
 	}()
-	machine.New("door", closed, nil, []machine.Edge[doorState, doorEvent]{{On: opened, From: []doorState{closed}, To: open}},
+	machine.New("door", closed, nil, []machine.Edge[doorState, doorEvent]{
+		{On: opened, From: []doorState{closed}, To: open},
+	},
 		map[doorEvent]func(context.Context){knocked: func(context.Context) {}})
 }
 
@@ -81,10 +86,35 @@ func TestATableThatCannotMeanWhatItsAuthorWroteIsRefusedWhenTheMachineIsBuilt(t 
 		terminal []doorState
 		edges    edges
 	}{
-		{"an event taken twice from one state", nil, edges{{On: opened, From: []doorState{closed}, To: open}, {On: opened, From: []doorState{closed}, To: closed}}},
-		{"a way out of a terminal state", []doorState{open}, edges{{On: opened, From: []doorState{closed}, To: open}, {On: knocked, From: []doorState{open}, To: closed}}},
-		{"a state no event reaches", nil, edges{{On: knocked, From: []doorState{closed}, To: closed}, {On: opened, From: []doorState{open}, To: open}}},
-		{"a terminal state no event reaches", []doorState{open}, edges{{On: knocked, From: []doorState{closed}, To: closed}}},
+		{
+			"an event taken twice from one state",
+			nil,
+			edges{
+				{On: opened, From: []doorState{closed}, To: open},
+				{On: opened, From: []doorState{closed}, To: closed},
+			},
+		},
+		{
+			"a way out of a terminal state",
+			[]doorState{open},
+			edges{
+				{On: opened, From: []doorState{closed}, To: open},
+				{On: knocked, From: []doorState{open}, To: closed},
+			},
+		},
+		{
+			"a state no event reaches",
+			nil,
+			edges{
+				{On: knocked, From: []doorState{closed}, To: closed},
+				{On: opened, From: []doorState{open}, To: open},
+			},
+		},
+		{
+			"a terminal state no event reaches",
+			[]doorState{open},
+			edges{{On: knocked, From: []doorState{closed}, To: closed}},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			defer func() {
@@ -121,7 +151,16 @@ func TestTwoStatesOrEventsSpelledAlikeAreRefusedWhenTheMachineIsBuilt(t *testing
 				t.Error("a machine was built with two events spelled alike")
 			}
 		}()
-		machine.New("pair", closed, nil, []machine.Edge[doorState, alike]{{On: 0, From: []doorState{closed}, To: open}, {On: 1, From: []doorState{open}, To: closed}}, nil)
+		machine.New(
+			"pair",
+			closed,
+			nil,
+			[]machine.Edge[doorState, alike]{
+				{On: 0, From: []doorState{closed}, To: open},
+				{On: 1, From: []doorState{open}, To: closed},
+			},
+			nil,
+		)
 	})
 }
 
@@ -177,7 +216,10 @@ func job() *machine.Machine[jobState, jobEvent] {
 func TestFireOrFailStopsTheMachineItsNormalWayWhereTheEventIsRefused(t *testing.T) {
 	m := job()
 	if err := m.FireOrFail(t.Context(), finished, failed); !errors.Is(err, machine.ErrRefused) || m.State() != stopped {
-		t.Fatalf("finishing a job that never started = %v, in %s; want the refusal reported and the job stopped", err, m.State())
+		t.Fatalf(
+			"finishing a job that never started = %v, in %s; want the refusal reported and the job stopped", err,
+			m.State(),
+		)
 	}
 	if err := m.FireOrFail(t.Context(), finished, failed); !errors.Is(err, machine.ErrRefused) || m.State() != stopped {
 		t.Errorf("finishing a stopped job = %v, in %s; want only the refusal, the job still stopped", err, m.State())

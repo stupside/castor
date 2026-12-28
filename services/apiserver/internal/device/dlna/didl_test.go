@@ -32,13 +32,37 @@ func TestADeviceIsAnnouncedTheProfileItNamedAndHowCastorServesTheStream(t *testi
 		want      string
 	}{
 		// A stream castor does not serve is announced as the device's own sink entry describes it.
-		{mediav1.Container_CONTAINER_MPEGTS, devicetest.Source(mediav1.Container_CONTAINER_MPEGTS), "http-get:*:video/vnd.dlna.mpeg-tts:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO;DLNA.ORG_OP=01;DLNA.ORG_CI=0"},
+		{
+			mediav1.Container_CONTAINER_MPEGTS,
+			devicetest.Source(mediav1.Container_CONTAINER_MPEGTS),
+			"http-get:*:video/vnd.dlna.mpeg-tts:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO;DLNA.ORG_OP=01;DLNA.ORG_CI=0",
+		},
 		{mediav1.Container_CONTAINER_MP4, devicetest.Source(mediav1.Container_CONTAINER_MP4), "http-get:*:video/mp4:*"},
-		{mediav1.Container_CONTAINER_MPEGTS, devicetest.Served(servedTS, 0, 0), "http-get:*:video/vnd.dlna.mpeg-tts:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO;DLNA.ORG_OP=00" + flags},
-		{mediav1.Container_CONTAINER_MPEGTS, devicetest.Served(servedTS, time.Hour, from), "http-get:*:video/vnd.dlna.mpeg-tts:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO;DLNA.ORG_OP=00" + flags},
-		{mediav1.Container_CONTAINER_MPEGTS, devicetest.Served(servedTS, time.Hour, timed), "http-get:*:video/vnd.dlna.mpeg-tts:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO;DLNA.ORG_OP=10" + flags},
-		{mediav1.Container_CONTAINER_MP4, devicetest.Served(servedMP4, 0, 0), "http-get:*:video/mp4:DLNA.ORG_OP=00" + flags},
-		{mediav1.Container_CONTAINER_MP4, devicetest.Served(servedMP4, time.Hour, timed), "http-get:*:video/mp4:DLNA.ORG_OP=10" + flags},
+		{
+			mediav1.Container_CONTAINER_MPEGTS,
+			devicetest.Served(servedTS, 0, 0),
+			"http-get:*:video/vnd.dlna.mpeg-tts:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO;DLNA.ORG_OP=00" + flags,
+		},
+		{
+			mediav1.Container_CONTAINER_MPEGTS,
+			devicetest.Served(servedTS, time.Hour, from),
+			"http-get:*:video/vnd.dlna.mpeg-tts:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO;DLNA.ORG_OP=00" + flags,
+		},
+		{
+			mediav1.Container_CONTAINER_MPEGTS,
+			devicetest.Served(servedTS, time.Hour, timed),
+			"http-get:*:video/vnd.dlna.mpeg-tts:DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO;DLNA.ORG_OP=10" + flags,
+		},
+		{
+			mediav1.Container_CONTAINER_MP4,
+			devicetest.Served(servedMP4, 0, 0),
+			"http-get:*:video/mp4:DLNA.ORG_OP=00" + flags,
+		},
+		{
+			mediav1.Container_CONTAINER_MP4,
+			devicetest.Served(servedMP4, time.Hour, timed),
+			"http-get:*:video/mp4:DLNA.ORG_OP=10" + flags,
+		},
 	} {
 		metadata, err := buildDIDLMetadata(sinks[tt.container], device.Playback{URL: stream, Play: tt.play}, false)
 		if err != nil {
@@ -52,9 +76,16 @@ func TestADeviceIsAnnouncedTheProfileItNamedAndHowCastorServesTheStream(t *testi
 
 func TestAProgressiveStreamIsServedWithTheDLNAStreamingHeaders(t *testing.T) {
 	progressive := func(c mediav1.ProgressiveSupport_Container) *mediav1.FormatSupport {
-		return &mediav1.FormatSupport{Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: c}}}
+		return &mediav1.FormatSupport{
+			Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: c}},
+		}
 	}
-	caps := &mediav1.Capabilities{Formats: []*mediav1.FormatSupport{progressive(mediav1.ProgressiveSupport_CONTAINER_MPEGTS), progressive(mediav1.ProgressiveSupport_CONTAINER_MP4)}}
+	caps := &mediav1.Capabilities{
+		Formats: []*mediav1.FormatSupport{
+			progressive(mediav1.ProgressiveSupport_CONTAINER_MPEGTS),
+			progressive(mediav1.ProgressiveSupport_CONTAINER_MP4),
+		},
+	}
 	streamed(caps)
 	for _, f := range caps.Formats {
 		if p := f.GetProgressive(); p != nil && p.GetServedHeaders()["transferMode.dlna.org"] != "Streaming" {
@@ -66,7 +97,10 @@ func TestAProgressiveStreamIsServedWithTheDLNAStreamingHeaders(t *testing.T) {
 func TestACaptionIsAnnouncedBesideTheStreamTheWayRenderersReadIt(t *testing.T) {
 	_, sinks := parseSinkProtocolInfo("http-get:*:video/mp4:*")
 	stream := &url.URL{Scheme: "http", Host: "192.0.2.1:8080", Path: "/stream"}
-	caption := &mediav1.DeviceCommand_Caption{Url: "http://192.0.2.1:8080/en.srt", Format: mediav1.CaptionFormat_CAPTION_FORMAT_SRT}
+	caption := &mediav1.DeviceCommand_Caption{
+		Url:    "http://192.0.2.1:8080/en.srt",
+		Format: mediav1.CaptionFormat_CAPTION_FORMAT_SRT,
+	}
 	play := device.Playback{
 		URL:  stream,
 		Play: &mediav1.DeviceCommand_Play{Captions: []*mediav1.DeviceCommand_Caption{caption}},
@@ -101,8 +135,17 @@ func TestACaptionIsAnnouncedBesideTheStreamTheWayRenderersReadIt(t *testing.T) {
 func TestSelectedMovieDetailsAreAnnouncedToDLNAReceiver(t *testing.T) {
 	_, sinks := parseSinkProtocolInfo("http-get:*:video/mp4:*")
 	stream := &url.URL{Scheme: "http", Host: "192.0.2.1:8080", Path: "/stream"}
-	info := &castorv1.MediaInfo{Title: "A & B", Synopsis: "A story <on screen>", ImageUrl: "https://image.tmdb.org/t/p/w500/poster.jpg", ReleaseDate: "2025-03-01"}
-	metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MP4], device.Playback{URL: stream, Info: info}, false)
+	info := &castorv1.MediaInfo{
+		Title:       "A & B",
+		Synopsis:    "A story <on screen>",
+		ImageUrl:    "https://image.tmdb.org/t/p/w500/poster.jpg",
+		ReleaseDate: "2025-03-01",
+	}
+	metadata, err := buildDIDLMetadata(
+		sinks[mediav1.Container_CONTAINER_MP4],
+		device.Playback{URL: stream, Info: info},
+		false,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +162,11 @@ func TestSelectedMovieDetailsAreAnnouncedToDLNAReceiver(t *testing.T) {
 }
 
 func TestClock(t *testing.T) {
-	for d, want := range map[time.Duration]string{0: "0:00:00", 90 * time.Minute: "1:30:00", 7325*time.Second + 400*time.Millisecond: "2:02:05"} {
+	for d, want := range map[time.Duration]string{
+		0:                                       "0:00:00",
+		90 * time.Minute:                        "1:30:00",
+		7325*time.Second + 400*time.Millisecond: "2:02:05",
+	} {
 		if got := clock(d); got != want {
 			t.Errorf("clock(%v) = %q, want %q", d, got, want)
 		}
@@ -135,13 +182,32 @@ func TestALiveStreamIsAnnouncedWithALengthTheRendererCounts(t *testing.T) {
 		want string
 	}{
 		{"a live source", devicetest.Live(devicetest.Source(mediav1.Container_CONTAINER_MP4)), `duration="23:59:59"`},
-		{"a live served stream", devicetest.Live(devicetest.Served(mediav1.DeviceCommand_Play_Progressive_CONTAINER_MP4, 0, 0)), `duration="23:59:59"`},
-		{"a live playlist", devicetest.Live(devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)), `duration="23:59:59"`},
-		{"a stream with its own length", devicetest.Served(mediav1.DeviceCommand_Play_Progressive_CONTAINER_MP4, 90*time.Minute, mediav1.DeviceCommand_Play_Runtime_SEEK_START), `duration="1:30:00"`},
+		{
+			"a live served stream",
+			devicetest.Live(devicetest.Served(mediav1.DeviceCommand_Play_Progressive_CONTAINER_MP4, 0, 0)),
+			`duration="23:59:59"`,
+		},
+		{
+			"a live playlist",
+			devicetest.Live(devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)),
+			`duration="23:59:59"`,
+		},
+		{
+			"a stream with its own length",
+			devicetest.Served(
+				mediav1.DeviceCommand_Play_Progressive_CONTAINER_MP4, 90*time.Minute,
+				mediav1.DeviceCommand_Play_Runtime_SEEK_START,
+			),
+			`duration="1:30:00"`,
+		},
 		{"a finite stream of no declared length", devicetest.Source(mediav1.Container_CONTAINER_MP4), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MP4], device.Playback{URL: stream, Play: tt.play}, false)
+			metadata, err := buildDIDLMetadata(
+				sinks[mediav1.Container_CONTAINER_MP4],
+				device.Playback{URL: stream, Play: tt.play},
+				false,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,8 +228,11 @@ func TestAStreamServedFromAnyTimeIsAnnouncedSeekableOverItsRuntime(t *testing.T)
 	_, sinks := parseSinkProtocolInfo("http-get:*:video/mp4:*")
 	stream := &url.URL{Scheme: "http", Host: "192.0.2.1:8080", Path: "/stream"}
 	metadata, err := buildDIDLMetadata(sinks[mediav1.Container_CONTAINER_MP4], device.Playback{
-		URL:  stream,
-		Play: devicetest.Served(mediav1.DeviceCommand_Play_Progressive_CONTAINER_MP4, 102*time.Minute, mediav1.DeviceCommand_Play_Runtime_SEEK_TIME),
+		URL: stream,
+		Play: devicetest.Served(
+			mediav1.DeviceCommand_Play_Progressive_CONTAINER_MP4, 102*time.Minute,
+			mediav1.DeviceCommand_Play_Runtime_SEEK_TIME,
+		),
 	}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -200,19 +269,44 @@ func TestAStreamForASamsungIsServedWithTheFeaturesItsMetadataStates(t *testing.T
 	if ts.GetServedHeaders()["transferMode.dlna.org"] != "Streaming" {
 		t.Errorf("the features replaced the streaming headers: %v", ts.GetServedHeaders())
 	}
-	const playedTS, playedMP4 = mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS, mediav1.DeviceCommand_Play_Progressive_CONTAINER_MP4
+	const playedTS = mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS
+	const playedMP4 = mediav1.DeviceCommand_Play_Progressive_CONTAINER_MP4
 	for name, tt := range map[string]struct {
 		container mediav1.Container
 		play      *mediav1.DeviceCommand_Play
 		features  string
 		op        string
 	}{
-		"sought in time":             {mediav1.Container_CONTAINER_MPEGTS, devicetest.Served(playedTS, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_TIME), ts.GetTimeSeek().GetHeaders()[header], "DLNA.ORG_OP=10"},
-		"served from its start only": {mediav1.Container_CONTAINER_MPEGTS, devicetest.Served(playedTS, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_START), ts.GetServedHeaders()[header], "DLNA.ORG_OP=00"},
-		"live":                       {mediav1.Container_CONTAINER_MPEGTS, devicetest.Live(devicetest.Served(playedTS, 0, 0)), ts.GetServedHeaders()[header], "DLNA.ORG_OP=00"},
-		"MP4":                        {mediav1.Container_CONTAINER_MP4, devicetest.Served(playedMP4, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_START), mp4.GetServedHeaders()[header], "DLNA.ORG_OP=00"},
+		"sought in time": {
+			mediav1.Container_CONTAINER_MPEGTS,
+			devicetest.Served(playedTS, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_TIME),
+			ts.GetTimeSeek().GetHeaders()[header],
+			"DLNA.ORG_OP=10",
+		},
+		"served from its start only": {
+			mediav1.Container_CONTAINER_MPEGTS,
+			devicetest.Served(playedTS, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_START),
+			ts.GetServedHeaders()[header],
+			"DLNA.ORG_OP=00",
+		},
+		"live": {
+			mediav1.Container_CONTAINER_MPEGTS,
+			devicetest.Live(devicetest.Served(playedTS, 0, 0)),
+			ts.GetServedHeaders()[header],
+			"DLNA.ORG_OP=00",
+		},
+		"MP4": {
+			mediav1.Container_CONTAINER_MP4,
+			devicetest.Served(playedMP4, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_START),
+			mp4.GetServedHeaders()[header],
+			"DLNA.ORG_OP=00",
+		},
 	} {
-		metadata, err := buildDIDLMetadata(sinks[tt.container], device.Playback{URL: &url.URL{Scheme: "http", Host: "192.0.2.1"}, Play: tt.play}, true)
+		metadata, err := buildDIDLMetadata(
+			sinks[tt.container],
+			device.Playback{URL: &url.URL{Scheme: "http", Host: "192.0.2.1"}, Play: tt.play},
+			true,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

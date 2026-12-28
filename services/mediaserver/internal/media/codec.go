@@ -11,8 +11,7 @@ const (
 	CodecAAC  Codec = "aac"
 	CodecAC3  Codec = "ac3"
 	CodecEAC3 Codec = "eac3"
-	// CodecPCM is the uncompressed sound WAV carries.
-	CodecPCM Codec = "pcm_s16le"
+	CodecPCM  Codec = "pcm_s16le"
 )
 
 // The codecs castor only reads from a source, and copies where a device decodes them.

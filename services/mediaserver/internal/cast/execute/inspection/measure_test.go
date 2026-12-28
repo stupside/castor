@@ -39,7 +39,9 @@ func TestMeasureKeepsWhatAnsweredWithinItsOwnDeadline(t *testing.T) {
 		t.Errorf("the probe was given %s, want a deadline within %s", half.budget, probeBudget)
 	}
 
-	if whole := Measure(t.Context(), "the source", &fakeProber{info: media.ProbeInfo{AudioChannels: 6}}); !whole.Complete || whole.Probe.AudioChannels != 6 {
+	if whole := Measure(t.Context(), "the source", &fakeProber{
+		info: media.ProbeInfo{AudioChannels: 6},
+	}); !whole.Complete || whole.Probe.AudioChannels != 6 {
 		t.Errorf("a probe that answered reports %+v", whole)
 	}
 }
@@ -62,7 +64,10 @@ func TestARenditionThatStartsLaterPlaysLater(t *testing.T) {
 	if _, set := program.Offsets["audio"]; set {
 		t.Error("aligning changed the program it was given")
 	}
-	if same := Align(program, map[media.InputID]time.Duration{"video": time.Second, "audio": time.Second + time.Millisecond}); same.Offsets["audio"] != 0 {
+	if same := Align(program, map[media.InputID]time.Duration{
+		"video": time.Second,
+		"audio": time.Second + time.Millisecond,
+	}); same.Offsets["audio"] != 0 {
 		t.Errorf("inputs a millisecond apart were offset by %v, want them left together", same.Offsets["audio"])
 	}
 }
@@ -76,7 +81,9 @@ func declared(p media.Program, info media.Declaration) media.Program {
 // A transcription adds a sound-only output, which ffmpeg refuses to open over a source with no sound.
 func TestOnlyAReadSureToCarrySoundIsTranscribed(t *testing.T) {
 	program := func(optional bool) media.Program {
-		return media.Program{Tracks: []media.TrackRef{{Kind: media.TrackAudio, Input: media.PrimaryInputID, Optional: optional}}}
+		return media.Program{
+			Tracks: []media.TrackRef{{Kind: media.TrackAudio, Input: media.PrimaryInputID, Optional: optional}},
+		}
 	}
 	for _, tt := range []struct {
 		name    string
@@ -84,12 +91,27 @@ func TestOnlyAReadSureToCarrySoundIsTranscribed(t *testing.T) {
 		program media.Program
 		want    bool
 	}{
-		{"the probe heard sound", Facts{Probe: media.ProbeInfo{AudioCodec: media.CodecAAC}, Complete: true}, program(true), true},
+		{
+			"the probe heard sound",
+			Facts{Probe: media.ProbeInfo{AudioCodec: media.CodecAAC}, Complete: true},
+			program(true),
+			true,
+		},
 		{"the probe heard silence", Facts{Complete: true}, program(false), false},
 		{"unprobed, and the program may be silent", Facts{}, program(true), false},
 		{"unprobed, and the program requires sound", Facts{}, program(false), true},
-		{"half a probe that heard sound", Facts{Probe: media.ProbeInfo{AudioCodec: media.CodecAAC}}, program(true), true},
-		{"unprobed, and the source declared sound", Facts{}, declared(program(true), media.Declaration{AudioCodec: media.CodecAAC}), true},
+		{
+			"half a probe that heard sound",
+			Facts{Probe: media.ProbeInfo{AudioCodec: media.CodecAAC}},
+			program(true),
+			true,
+		},
+		{
+			"unprobed, and the source declared sound",
+			Facts{},
+			declared(program(true), media.Declaration{AudioCodec: media.CodecAAC}),
+			true,
+		},
 	} {
 		if got := tt.facts.HasAudio(tt.program); got != tt.want {
 			t.Errorf("%s: sounds = %v, want %v", tt.name, got, tt.want)

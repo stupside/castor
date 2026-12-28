@@ -45,7 +45,12 @@ func serveSegmentsFixture(ctx context.Context, o testOpening, dir string, reader
 		return err
 	})
 }
-func publishSegmentsFixture(ctx context.Context, o testOpening, store *segmentStore, write func(context.Context) error) (*testSegments, error) {
+func publishSegmentsFixture(
+	ctx context.Context,
+	o testOpening,
+	store *segmentStore,
+	write func(context.Context) error,
+) (*testSegments, error) {
 	view := &Segments{o: o.Opening, store: store, lastRequest: time.Now()}
 	pub, err := o.Publisher.Publish(ctx, view.Handler())
 	if err != nil {

@@ -32,7 +32,10 @@ func (s *session) sendHeldPlay(ctx context.Context, target *url.URL) error {
 			case <-time.After(wait):
 			}
 			if wait == actionTimeout {
-				slog.InfoContext(ctx, "the renderer holds Play unanswered, so castor watches for the stream to play", "after", wait, "patience", heldPlayPatience)
+				slog.InfoContext(
+					ctx, "the renderer holds Play unanswered, so castor watches for the stream to play",
+					"after", wait, "patience", heldPlayPatience,
+				)
 			}
 			if s.playingStream(ctx, target) {
 				finish(errPlaying)

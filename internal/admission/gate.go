@@ -55,7 +55,7 @@ func (g *Gate) Enter(ctx context.Context) (working context.Context, leave func()
 	}, nil
 }
 
-// Answer is what work that failed with err under working answers, before it leaves: the shutdown once life cut it off, its caller's end once the caller gave up, else err.
+// Answer says why work under working failed: life's shutdown, else its caller's end, else err.
 func (g *Gate) Answer(working context.Context, err error) error {
 	if g.life.Err() != nil && errors.Is(context.Cause(working), context.Cause(g.life)) {
 		return connect.NewError(connect.CodeUnavailable, context.Cause(g.life))

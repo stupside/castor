@@ -6,7 +6,7 @@ import (
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 )
 
-// ListCasts shares the source description, never request credentials or unknown fields.
+// shareable is the source as ListCasts shows it, without request credentials or unknown fields.
 func shareable(source *castorv1.Source) *castorv1.Source {
 	switch s := source.GetSource().(type) {
 	case *castorv1.Source_Stream:
@@ -28,13 +28,7 @@ func shareable(source *castorv1.Source) *castorv1.Source {
 	return nil
 }
 
-type streamMetadata interface {
-	GetUrl() string
-	GetContentType() string
-	GetCaptions() []*castorv1.Caption
-}
-
-func listedStream(s streamMetadata) *castorv1.Stream {
+func listedStream(s *castorv1.Stream) *castorv1.Stream {
 	out := &castorv1.Stream{Url: s.GetUrl(), ContentType: s.GetContentType()}
 	for _, c := range s.GetCaptions() {
 		out.Captions = append(out.Captions, &castorv1.Caption{

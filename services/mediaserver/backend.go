@@ -44,7 +44,14 @@ import (
 var formats = source.Formats{hls.Format{}, dash.Format{}}
 
 // hardwareFamilies is every hardware encoder family castor knows, in the order they are tried.
-var hardwareFamilies = []encoder.Family{videotoolbox.Family{}, nvenc.Family{}, qsv.Family{}, vaapi.Family{}, amf.Family{}, mediacodec.Family{}}
+var hardwareFamilies = []encoder.Family{
+	videotoolbox.Family{},
+	nvenc.Family{},
+	qsv.Family{},
+	vaapi.Family{},
+	amf.Family{},
+	mediacodec.Family{},
+}
 
 const (
 	// fetchTimeout bounds each playlist fetch and each probe.
@@ -74,11 +81,19 @@ func (c *Config) backend() func(*mediav1.PlaybackSettings) cast.Caster {
 	return func(asked *mediav1.PlaybackSettings) cast.Caster {
 		client := web.New(fetchTimeout)
 		timelines := follow.New(client, formats, follow.Repackager(ffmpegBinary))
-		resolver := resolverWithProbe(client, media.HeightCap(asked.GetMaxHeight()), asked.GetAudio().GetLanguages(), machinery.Probes)
+		maxHeight, languages := media.HeightCap(asked.GetMaxHeight()), asked.GetAudio().GetLanguages()
+		resolver := resolverWithProbe(client, maxHeight, languages, machinery.Probes)
+		inspect := func(ctx context.Context, s *source.Stream) (source.Inspection, error) {
+			return (candidateProbe{
+				stream:    s,
+				client:    client,
+				resolver:  resolver,
+				timelines: timelines,
+				binary:    machinery.Probes,
+			}).Inspect(ctx)
+		}
 		return caster{
-			Ranker: rank.New(resolverConfig, media.HeightCap(asked.GetMaxHeight()), asked.GetAudio().GetLanguages(), func(ctx context.Context, s *source.Stream) (source.Inspection, error) {
-				return (candidateProbe{stream: s, client: client, resolver: resolver, timelines: timelines, binary: machinery.Probes}).Inspect(ctx)
-			}),
+			Ranker:        rank.New(resolverConfig, maxHeight, languages, inspect),
 			machinery:     machinery,
 			client:        client,
 			resolver:      resolver,
@@ -90,7 +105,10 @@ func (c *Config) backend() func(*mediav1.PlaybackSettings) cast.Caster {
 }
 
 // transcription selects a lazy recognizer factory for each resolved audio language.
-func transcription(cfg whisper.Config, selection *castorv1.SubtitleSelection) func(context.Context, string) execute.Subtitles {
+func transcription(
+	cfg whisper.Config,
+	selection *castorv1.SubtitleSelection,
+) func(context.Context, string) execute.Subtitles {
 	if !selection.GetPreferences().GetTranscribeIfMissing() {
 		return nil
 	}
@@ -98,7 +116,10 @@ func transcription(cfg whisper.Config, selection *castorv1.SubtitleSelection) fu
 	return func(ctx context.Context, audioLanguage string) execute.Subtitles {
 		language := transcriptLanguage(preferred, audioLanguage)
 		if language == "" {
-			slog.WarnContext(ctx, "transcription skipped: selected audio language is not among subtitle preferences", "audio_language", audioLanguage, "preferred_languages", preferred)
+			slog.WarnContext(
+				ctx, "transcription skipped: selected audio language is not among subtitle preferences",
+				"audio_language", audioLanguage, "preferred_languages", preferred,
+			)
 			return nil
 		}
 		return func(ctx context.Context) execute.Transcript {
@@ -168,7 +189,15 @@ func announce(s *source.Stream) *source.Stream {
 	return &announced
 }
 
-func (k caster) Play(ctx context.Context, device playback.Device, publisher output.Publisher, streams []*source.Stream, start time.Duration, turns recovery.Turns, helm *recovery.Helm) error {
+func (k caster) Play(
+	ctx context.Context,
+	device playback.Device,
+	publisher output.Publisher,
+	streams []*source.Stream,
+	start time.Duration,
+	turns recovery.Turns,
+	helm *recovery.Helm,
+) error {
 	maxBitrate := media.Bitrate(k.asked.GetMaxBitrate().GetBitsPerSecond())
 	run := execute.Cast{
 		Machinery:     k.machinery,
@@ -193,11 +222,24 @@ func (k caster) Play(ctx context.Context, device playback.Device, publisher outp
 	}, run, k.resolver)
 }
 
-func resolverWithProbe(client source.Client, height media.HeightCap, languages []string, binary probe.FFprobe) *source.Resolver {
+func resolverWithProbe(
+	client source.Client,
+	height media.HeightCap,
+	languages []string,
+	binary probe.FFprobe,
+) *source.Resolver {
 	measure := func(ctx context.Context, u *url.URL, h http.Header) (media.ProbeInfo, error) {
-		args := encoding.CandidateArgs(formats.InputArgs, h, media.HLS, fetch.For(media.Fetch{Segmented: true}, readDeadline))
+		args := encoding.CandidateArgs(
+			formats.InputArgs,
+			h,
+			media.HLS,
+			fetch.For(media.Fetch{Segmented: true}, readDeadline),
+		)
 		info, _, err := binary.Link(probe.Link{URL: u, Args: args}, fetchTimeout).Probe(ctx)
 		return info, err
 	}
-	return source.NewResolver(client, height, languages, source.Formats{hls.Format{ProbeRendition: measure}, dash.Format{}})
+	return source.NewResolver(client, height, languages, source.Formats{
+		hls.Format{ProbeRendition: measure},
+		dash.Format{},
+	})
 }

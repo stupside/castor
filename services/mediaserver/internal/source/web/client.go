@@ -26,7 +26,7 @@ type client struct {
 	http *http.Client
 }
 
-// transport is shared by every cast; it speaks HTTP/1.1 alone, since HTTP/2 puts all reads of a host on one connection, throttled and lost as one.
+// transport is shared by every cast; HTTP/1.1 alone, since HTTP/2 puts a host's reads on one connection, lost as one.
 var transport = newTransport()
 
 func newTransport() *http.Transport {
@@ -128,9 +128,12 @@ func (c *client) Read(ctx context.Context, u *url.URL, h http.Header, r timeline
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
 		var first, last int64
-		if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/", &first, &last); err != nil || first != r.Offset || last != r.Offset+r.Length-1 {
+		if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/", &first, &last); err != nil ||
+			first != r.Offset || last != r.Offset+r.Length-1 {
 			_ = resp.Body.Close()
-			return nil, fmt.Errorf("fetching media: Content-Range %q does not match %s", resp.Header.Get("Content-Range"), r.Header())
+			return nil, fmt.Errorf(
+				"fetching media: Content-Range %q does not match %s", resp.Header.Get("Content-Range"), r.Header(),
+			)
 		}
 	case http.StatusOK:
 		// An origin that ignores Range answers the whole resource, of which only r is wanted.

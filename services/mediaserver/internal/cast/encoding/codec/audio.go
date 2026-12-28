@@ -78,19 +78,7 @@ func decideAudio(in Inputs) (Track[AudioEncode], []Reason, error) {
 		targets = append([]audioTarget{floorAudio}, surroundTargets...)
 	}
 	for _, t := range targets {
-		outputChannels := 0
-		for _, format := range in.Caps.Formats {
-			support := format.Audio
-			if support.Codec != t.codec {
-				continue
-			}
-			limit := t.maxChannels
-			if support.MaxChannels > 0 {
-				limit = min(limit, support.MaxChannels)
-			}
-			// Keep the stereo floor unless the device advertises a lower ceiling.
-			outputChannels = max(outputChannels, min(max(channels, 2), limit))
-		}
+		outputChannels := playedChannels(in.Caps, t, channels)
 		if outputChannels == 0 {
 			continue
 		}
@@ -106,6 +94,24 @@ func decideAudio(in Inputs) (Track[AudioEncode], []Reason, error) {
 		return CopyAudio(), []Reason{reasonBitrateFloor}, nil
 	}
 	return Track[AudioEncode]{}, refused, fmt.Errorf("no supported audio codec for re-encoding %q", in.Probe.AudioCodec)
+}
+
+// playedChannels is how many channels of a source of that many the device plays encoded as t, zero where it does not play t's codec.
+func playedChannels(caps media.Capabilities, t audioTarget, source int) int {
+	played := 0
+	for _, format := range caps.Formats {
+		support := format.Audio
+		if support.Codec != t.codec {
+			continue
+		}
+		limit := t.maxChannels
+		if support.MaxChannels > 0 {
+			limit = min(limit, support.MaxChannels)
+		}
+		// Keep the stereo floor unless the device advertises a lower ceiling.
+		played = max(played, min(max(source, 2), limit))
+	}
+	return played
 }
 
 // weighs is what a planned sound adds to the cast; a copy nobody weighed is reserved the lightest target.

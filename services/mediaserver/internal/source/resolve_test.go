@@ -41,7 +41,10 @@ func TestNarrowedRenditionDoesNotBorrowMasterObservation(t *testing.T) {
 }
 
 func TestResolutionReusesOnlyTheObservedRendition(t *testing.T) {
-	stream := &Stream{URL: &url.URL{Scheme: "https", Host: "origin.example", Path: "/master.m3u8"}, ContentType: media.HLS}
+	stream := &Stream{
+		URL:         &url.URL{Scheme: "https", Host: "origin.example", Path: "/master.m3u8"},
+		ContentType: media.HLS,
+	}
 	selected, err := ProgramFor(stream)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +68,8 @@ func TestResolutionReusesOnlyTheObservedRendition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := resolved.Measurement(); !ok || !slices.Equal(got.SourceSegments, media.SegmentEncodings{"marked"}) || got.VideoHeight != 720 {
+	if got, ok := resolved.Measurement(); !ok || !slices.Equal(got.SourceSegments, media.SegmentEncodings{"marked"}) ||
+		got.VideoHeight != 720 {
 		t.Fatalf("matching selection lost its observation: %+v, observed=%t", got, ok)
 	}
 	selected.Inputs[0].URL.Path = "/replacement.m3u8"

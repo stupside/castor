@@ -15,7 +15,12 @@ func TestLiveRingCarriesRealFFmpegAcrossWraps(t *testing.T) {
 		args                []string
 	}{
 		{"MPEGTS", "mpegts", "h264", []string{"-c:v", "libx264", "-preset", "ultrafast"}},
-		{"FragmentedMP4", "mp4", "h264", []string{"-c:v", "libx264", "-preset", "ultrafast", "-movflags", "frag_keyframe+empty_moov"}},
+		{
+			"FragmentedMP4",
+			"mp4",
+			"h264",
+			[]string{"-c:v", "libx264", "-preset", "ultrafast", "-movflags", "frag_keyframe+empty_moov"},
+		},
 		{"WebM", "webm", "vp8", []string{"-c:v", "libvpx", "-deadline", "realtime"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) { testLiveRingFFmpeg(t, tc.format, tc.codec, tc.args) })
@@ -37,7 +42,9 @@ func testLiveRingFFmpeg(t *testing.T, format, codec string, encoding []string) {
 	args = append(args, encoding...)
 	args = append(args, "-f", format, "pipe:1")
 	producer := exec.CommandContext(t.Context(), binary, args...)
-	decoder := exec.CommandContext(t.Context(), binary, "-hide_banner", "-v", "error", "-f", format, "-i", "pipe:0", "-f", "framemd5", "pipe:1")
+	decoder := exec.CommandContext(
+		t.Context(), binary, "-hide_banner", "-v", "error", "-f", format, "-i", "pipe:0", "-f", "framemd5", "pipe:1",
+	)
 	var producerErr, decoderErr, frames bytes.Buffer
 	producer.Stderr = &producerErr
 	decoder.Stderr = &decoderErr
@@ -109,7 +116,10 @@ func testLiveRingFFmpeg(t *testing.T, format, codec string, encoding []string) {
 		t.Fatalf("decoded %d frames, want125", count)
 	}
 	if probe, err := exec.LookPath("ffprobe"); err == nil {
-		result, err := exec.CommandContext(t.Context(), probe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", spool.ProbePath()).CombinedOutput()
+		result, err := exec.CommandContext(
+			t.Context(), probe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+			"-of", "csv=p=0", spool.ProbePath(),
+		).CombinedOutput()
 		if err != nil || !strings.Contains(string(result), codec) {
 			t.Fatalf("initial snapshot probe = %q, %v", result, err)
 		}

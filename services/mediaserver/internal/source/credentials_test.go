@@ -23,9 +23,16 @@ func TestCredentialsStayOnTheSiteTheyWereCapturedFor(t *testing.T) {
 	} {
 		home, _ := url.Parse(tc.home)
 		to, _ := url.Parse(tc.to)
-		captured := http.Header{"Cookie": {"session=1"}, "Authorization": {"Bearer x"}, "Referer": {"https://player.example/"}, "Origin": {"https://player.example"}, "User-Agent": {"Browser"}}
+		captured := http.Header{
+			"Cookie":        {"session=1"},
+			"Authorization": {"Bearer x"},
+			"Referer":       {"https://player.example/"},
+			"Origin":        {"https://player.example"},
+			"User-Agent":    {"Browser"},
+		}
 		got := HeadersFor(home, to, captured)
-		if kept := got.Get("Cookie") != "" && got.Get("Authorization") != ""; kept != tc.kept || (!kept && (got.Get("Cookie") != "" || got.Get("Authorization") != "")) {
+		if kept := got.Get("Cookie") != "" && got.Get("Authorization") != ""; kept != tc.kept ||
+			(!kept && (got.Get("Cookie") != "" || got.Get("Authorization") != "")) {
 			t.Errorf("%s to %s carries %v, want credentials kept: %v", tc.home, tc.to, got, tc.kept)
 		}
 		if got.Get("Referer") == "" || got.Get("Origin") == "" || got.Get("User-Agent") == "" {

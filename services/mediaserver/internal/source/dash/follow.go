@@ -31,10 +31,9 @@ type follower struct {
 	kind media.TrackKind
 	id   string
 
-	url    *url.URL
-	want   *wanted
-	offset *time.Duration
-	// clockAskedAgain is when a clock server that stayed silent is asked again.
+	url             *url.URL
+	want            *wanted
+	offset          *time.Duration
 	clockAskedAgain time.Time
 }
 
@@ -44,7 +43,7 @@ const (
 	clockRetry    = time.Minute
 )
 
-// defaultDepth is how far back castor lists a live presentation that states no time-shift buffer: a reader joins three segments from the edge.
+// defaultDepth is how far back a live presentation with no time-shift buffer is listed: a reader joins 3 segments back.
 const defaultDepth = 30 * time.Second
 
 func (f *follower) Window(ctx context.Context) (timeline.Window, error) {
@@ -108,7 +107,7 @@ func (f *follower) Window(ctx context.Context) (timeline.Window, error) {
 	return w, nil
 }
 
-// skew is how far the presentation's clock stands from this machine's, read from UTCTiming until one answers; zero when it names none castor reads.
+// skew is the presentation's clock less this machine's, asked of UTCTiming until one answers; zero without one.
 func (f *follower) skew(ctx context.Context, m presentation, from *url.URL) time.Duration {
 	if f.offset != nil {
 		return *f.offset

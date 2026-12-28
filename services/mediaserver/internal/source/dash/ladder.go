@@ -40,17 +40,21 @@ func offers(p *mpd.Period, k media.TrackKind) []offered {
 	return out
 }
 
-// feature is the Period a choice is made in: live, the one still open; else the longest, since ads are short and the film is what is chosen for.
+// feature is the Period a choice is made in: the one still open when live, else the longest, since ads are short.
 func feature(periods []placed, live bool) placed {
 	if live {
 		return periods[len(periods)-1]
 	}
 	return slices.MaxFunc(periods, func(a, b placed) int {
-		return cmp.Or(cmp.Compare(a.duration, b.duration), cmp.Compare(len(offers(a.Period, media.TrackVideo)), len(offers(b.Period, media.TrackVideo))), cmp.Compare(b.index, a.index))
+		return cmp.Or(
+			cmp.Compare(a.duration, b.duration),
+			cmp.Compare(len(offers(a.Period, media.TrackVideo)), len(offers(b.Period, media.TrackVideo))),
+			cmp.Compare(b.index, a.index),
+		)
 	})
 }
 
-// ladder is the feature's video rungs, each weighing its sound too; a measurement only fills an omitted height, since ffprobe pairs them by position.
+// ladder is the feature's video rungs, each weighing its sound too; a measurement only fills an omitted height.
 func ladder(p placed, probe *media.ProbeInfo, sound *offered) []source.Rendition {
 	video := offers(p.Period, media.TrackVideo)
 	rungs := make([]source.Rendition, len(video))
@@ -77,7 +81,7 @@ func ladder(p placed, probe *media.ProbeInfo, sound *offered) []source.Rendition
 	return rungs
 }
 
-// byHeight prefers the tallest rung, then the richer, then the one every device decodes: a rung inherits a height from its set, and twin encodes differ only by codec.
+// byHeight prefers the tallest rung, then the richer, then the codec every device decodes, as twin encodes share both.
 func byHeight(a, b source.Rendition) int {
 	return cmp.Or(cmp.Compare(a.Height, b.Height), cmp.Compare(a.Bitrate, b.Bitrate), cmp.Compare(avc(a), avc(b)))
 }
@@ -101,7 +105,10 @@ func rank(codecs string) int {
 
 // byAudio prefers the main track, then the codec a device likeliest decodes, then the richer.
 func byAudio(a, b offered) int {
-	return cmp.Or(source.CompareBool(mainRole(a.set), mainRole(b.set)), cmp.Compare(rank(a.codecs()), rank(b.codecs())), cmp.Compare(a.rep.Bandwidth, b.rep.Bandwidth))
+	return cmp.Or(
+		source.CompareBool(mainRole(a.set), mainRole(b.set)), cmp.Compare(rank(a.codecs()), rank(b.codecs())),
+		cmp.Compare(a.rep.Bandwidth, b.rep.Bandwidth),
+	)
 }
 
 // preferredAudio chooses the first requested language the presentation offers.

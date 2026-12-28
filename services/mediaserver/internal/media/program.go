@@ -230,7 +230,7 @@ func (p Program) PrimaryInput() (Input, bool) {
 	return p.LookupInput(p.ClockInput)
 }
 
-// SelfFetchable reports whether one URL is sufficient for a device to fetch the complete program; a device handed one would play it from the start.
+// SelfFetchable reports whether one URL gives a device the complete program, which it plays from the start.
 func (p Program) SelfFetchable() bool {
 	if len(p.Inputs) != 1 || p.Start != 0 {
 		return false

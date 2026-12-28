@@ -25,7 +25,7 @@ const (
 	// stepSeconds trades committing sooner against running the recognizer more often.
 	stepSeconds = 3
 
-	// The buffer is trimmed at a sentence boundary past the first, and capped short of whisper's 30s window.
+	// Past the first, the buffer is trimmed at its quietest confirmed point; the second keeps it short of whisper's 30s window.
 	trimAfterSeconds = 15
 	maxBufferSeconds = 28
 
@@ -171,7 +171,14 @@ func readStep(pcm io.Reader, step []byte) (int, bool, error) {
 	return n, atEOF, nil
 }
 
-func confirm(ctx context.Context, r Recognizer, heard window, prev []Word, done committed, atEOF bool) (agreed, tail []Word, err error) {
+func confirm(
+	ctx context.Context,
+	r Recognizer,
+	heard window,
+	prev []Word,
+	done committed,
+	atEOF bool,
+) (agreed, tail []Word, err error) {
 	words, err := r.Recognize(ctx, heard.samples, heard.start)
 	if err != nil {
 		return nil, prev, fmt.Errorf("recognizing speech: %w", err)
@@ -207,7 +214,8 @@ func collapseLoops(words []Word) []Word {
 		var kept []Word
 		for i := 0; i < len(words); {
 			times := 1
-			for i+(times+1)*n <= len(words) && slices.EqualFunc(words[i:i+n], words[i+times*n:i+(times+1)*n], sameWord) {
+			for i+(times+1)*n <= len(words) &&
+				slices.EqualFunc(words[i:i+n], words[i+times*n:i+(times+1)*n], sameWord) {
 				times++
 			}
 			if times >= loopMinTimes {

@@ -38,7 +38,12 @@ func TestOmittedTracksAreNotMappedOrAdapted(t *testing.T) {
 	source := muxedSource(t, mustURL(t, "http://example.test/movie.mkv"), media.MKV, fetch.Policy{})
 	for _, input := range []EncodeInput{FromPipe(fetch.Pace{}), FromSource(source)} {
 		for _, omitVideo := range []bool{true, false} {
-			opts := EncodeOptions{Input: input, Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: codec.CopyAudio()}
+			opts := EncodeOptions{
+				Input:  input,
+				Format: mpegtsFormat,
+				Video:  codec.CopyVideo(),
+				Audio:  codec.CopyAudio(),
+			}
 			omitted, disable := "0:V:0?", "-vn"
 			if omitVideo {
 				// VP9 is not carried in this container, but this plan omits it.
@@ -78,8 +83,16 @@ func TestUnfinishedOrEmptyTrackPlanCannotBuildACommand(t *testing.T) {
 
 func TestOmittingAnUnidentifiedTrackCannotReuseTheWholeSpool(t *testing.T) {
 	for _, opts := range []EncodeOptions{
-		{Video: codec.OmitVideo(), Audio: codec.CopyAudio(), Probe: media.ProbeInfo{VideoPresent: true, AudioCodec: media.CodecAAC}},
-		{Video: codec.CopyVideo(), Audio: codec.OmitAudio(), Probe: media.ProbeInfo{VideoCodec: media.CodecH264, AudioPresent: true}},
+		{
+			Video: codec.OmitVideo(),
+			Audio: codec.CopyAudio(),
+			Probe: media.ProbeInfo{VideoPresent: true, AudioCodec: media.CodecAAC},
+		},
+		{
+			Video: codec.CopyVideo(),
+			Audio: codec.OmitAudio(),
+			Probe: media.ProbeInfo{VideoCodec: media.CodecH264, AudioPresent: true},
+		},
 	} {
 		opts.Input, opts.Format = FromPipe(fetch.Pace{}), mpegtsFormat
 		if opts.Verbatim() {
@@ -99,7 +112,13 @@ func TestTheArgvRendersTheDecision(t *testing.T) {
 		Flags:    []string{"-preset", "fast"},
 	}
 	copyInto := func(format container.Format, probe media.ProbeInfo) []string {
-		return mustEncodeArgs(t, EncodeOptions{Input: piped, Format: format, Probe: probe, Video: codec.CopyVideo(), Audio: codec.CopyAudio()})
+		return mustEncodeArgs(t, EncodeOptions{
+			Input:  piped,
+			Format: format,
+			Probe:  probe,
+			Video:  codec.CopyVideo(),
+			Audio:  codec.CopyAudio(),
+		})
 	}
 	baseMov := "+frag_keyframe+empty_moov+default_base_moof"
 
@@ -116,7 +135,12 @@ func TestTheArgvRendersTheDecision(t *testing.T) {
 		absent: []string{"-vf", "-bsf:a", "-copyts"},
 	}, {
 		name: "a pull that may move to another rung keeps the source's clock",
-		args: mustPullArgs(t, PullOptions{Source: src, Audio: codec.CopyAudio(), Video: codec.CopyVideo(), KeepTimeline: true}),
+		args: mustPullArgs(t, PullOptions{
+			Source:       src,
+			Audio:        codec.CopyAudio(),
+			Video:        codec.CopyVideo(),
+			KeepTimeline: true,
+		}),
 		want: []string{"-copyts"},
 	}, {
 		name: "a software floor pull scales to the ceiling under a quality target",
@@ -129,34 +153,69 @@ func TestTheArgvRendersTheDecision(t *testing.T) {
 		},
 	}, {
 		name: "a hardware encode uploads after the scale and runs at a bitrate",
-		args: mustEncodeArgs(t, EncodeOptions{Input: piped, Format: mpegtsFormat, Audio: aacAudio, Video: codec.Encode(codec.VideoEncode{
-			Encoder: hardware, Bitrate: 4_000_000, MaxHeight: 1080, KeyframeIntervalSec: 2,
-		})}),
+		args: mustEncodeArgs(t, EncodeOptions{
+			Input:  piped,
+			Format: mpegtsFormat,
+			Audio:  aacAudio,
+			Video: codec.Encode(codec.VideoEncode{
+				Encoder: hardware, Bitrate: 4_000_000, MaxHeight: 1080, KeyframeIntervalSec: 2,
+			}),
+		}),
 		want: []string{
 			"-vf", scale + ",format=nv12,hwupload", "-c:v", "h264_test_hw", "-preset", "fast",
 			"-b:v", "4000k", "-force_key_frames", "expr:gte(t,n_forced*2)",
 		},
 	}, {
-		name:   "a copied picture beside an encoded sound, codecs before -strict, reporting on pipe 3",
-		args:   mustEncodeArgs(t, EncodeOptions{Input: piped, Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: codec.Encode(codec.AudioEncode{Codec: media.CodecAAC, Bitrate: 256_000, Channels: 2})}),
-		want:   []string{"-c:v", "copy", "-c:a", "aac", "-ac", "2", "-b:a", "256k", "-strict", "-2", "-progress", "pipe:3"},
+		name: "a copied picture beside an encoded sound, codecs before -strict, reporting on pipe 3",
+		args: mustEncodeArgs(t, EncodeOptions{
+			Input:  piped,
+			Format: mpegtsFormat,
+			Video:  codec.CopyVideo(),
+			Audio:  codec.Encode(codec.AudioEncode{Codec: media.CodecAAC, Bitrate: 256_000, Channels: 2}),
+		}),
+		want: []string{
+			"-c:v", "copy", "-c:a", "aac", "-ac", "2", "-b:a", "256k", "-strict", "-2", "-progress", "pipe:3",
+		},
 		absent: []string{"-vf", "-preset", "-b:v", "-readrate", "-stats_period"},
 	}, {
 		name: "a piped encode renders its pace ahead of the pipe input",
-		args: mustEncodeArgs(t, EncodeOptions{Input: FromPipe(fetch.Pace{Realtime: 1, Burst: 32 * time.Second}), Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: aacAudio}),
-		want: slices.Concat([]string{"-readrate", "1.0", "-readrate_initial_burst", "32"}, demuxFlags, []string{"-f", SpoolFormat.Muxer, "-i", "pipe:0"}),
+		args: mustEncodeArgs(t, EncodeOptions{
+			Input:  FromPipe(fetch.Pace{Realtime: 1, Burst: 32 * time.Second}),
+			Format: mpegtsFormat,
+			Video:  codec.CopyVideo(),
+			Audio:  aacAudio,
+		}),
+		want: slices.Concat([]string{
+			"-readrate", "1.0", "-readrate_initial_burst", "32",
+		}, demuxFlags, []string{"-f", SpoolFormat.Muxer, "-i", "pipe:0"}),
 	}, {
-		name:   "an encode that joins others of one buffer keeps the buffer's timestamps",
-		args:   mustEncodeArgs(t, EncodeOptions{Input: piped, Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: aacAudio, KeepTimeline: true}),
+		name: "an encode that joins others of one buffer keeps the buffer's timestamps",
+		args: mustEncodeArgs(t, EncodeOptions{
+			Input:        piped,
+			Format:       mpegtsFormat,
+			Video:        codec.CopyVideo(),
+			Audio:        aacAudio,
+			KeepTimeline: true,
+		}),
 		want:   []string{"-copyts"},
 		absent: []string{"-output_ts_offset"},
 	}, {
-		name:   "an encode on its own rebases them",
-		args:   mustEncodeArgs(t, EncodeOptions{Input: piped, Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: aacAudio}),
+		name: "an encode on its own rebases them",
+		args: mustEncodeArgs(t, EncodeOptions{
+			Input:  piped,
+			Format: mpegtsFormat,
+			Video:  codec.CopyVideo(),
+			Audio:  aacAudio,
+		}),
 		absent: []string{"-copyts"},
 	}, {
 		name: "a burn-in draws text and reports every tenth of a second",
-		args: mustEncodeArgs(t, EncodeOptions{Input: piped, Format: mpegtsFormat, Audio: aacAudio, Video: codec.Encode(codec.VideoEncode{Encoder: libx264, SubtitleTextFile: "/tmp/cue.txt"})}),
+		args: mustEncodeArgs(t, EncodeOptions{
+			Input:  piped,
+			Format: mpegtsFormat,
+			Audio:  aacAudio,
+			Video:  codec.Encode(codec.VideoEncode{Encoder: libx264, SubtitleTextFile: "/tmp/cue.txt"}),
+		}),
 		want: []string{"-stats_period", "0.1"},
 		vf:   "drawtext=textfile=/tmp/cue.txt",
 	}, {
@@ -208,12 +267,41 @@ func TestOnlyAnEncodeThatWouldRewriteItsSpoolUnchangedIsVerbatim(t *testing.T) {
 		opts EncodeOptions
 		want bool
 	}{
-		{"both axes copied from the spool into its own container", EncodeOptions{Input: piped, Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: codec.CopyAudio()}, true},
-		{"an encoded picture", EncodeOptions{Input: piped, Format: mpegtsFormat, Video: h264, Audio: codec.CopyAudio()}, false},
-		{"an encoded sound", EncodeOptions{Input: piped, Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: aacAudio}, false},
-		{"another container", EncodeOptions{Input: piped, Format: mp4Format, Video: codec.CopyVideo(), Audio: codec.CopyAudio()}, false},
-		{"a segmented delivery", EncodeOptions{Input: piped, Format: segmentedTS, Video: codec.CopyVideo(), Audio: codec.CopyAudio()}, false},
-		{"the source rather than the spool", EncodeOptions{Input: FromSource(src), Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: codec.CopyAudio()}, false},
+		{
+			"both axes copied from the spool into its own container",
+			EncodeOptions{Input: piped, Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: codec.CopyAudio()},
+			true,
+		},
+		{
+			"an encoded picture",
+			EncodeOptions{Input: piped, Format: mpegtsFormat, Video: h264, Audio: codec.CopyAudio()},
+			false,
+		},
+		{
+			"an encoded sound",
+			EncodeOptions{Input: piped, Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: aacAudio},
+			false,
+		},
+		{
+			"another container",
+			EncodeOptions{Input: piped, Format: mp4Format, Video: codec.CopyVideo(), Audio: codec.CopyAudio()},
+			false,
+		},
+		{
+			"a segmented delivery",
+			EncodeOptions{Input: piped, Format: segmentedTS, Video: codec.CopyVideo(), Audio: codec.CopyAudio()},
+			false,
+		},
+		{
+			"the source rather than the spool",
+			EncodeOptions{
+				Input:  FromSource(src),
+				Format: mpegtsFormat,
+				Video:  codec.CopyVideo(),
+				Audio:  codec.CopyAudio(),
+			},
+			false,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.opts.Verbatim(); got != tt.want {
@@ -230,7 +318,16 @@ func TestIllegalCommandsAreRefused(t *testing.T) {
 		opts EncodeOptions
 	}{
 		{"no input", EncodeOptions{Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: aacAudio}},
-		{"a copy the container refuses", EncodeOptions{Input: piped, Format: mpegtsFormat, Probe: media.ProbeInfo{VideoCodec: media.CodecH264, AudioCodec: media.CodecFLAC}, Video: codec.CopyVideo(), Audio: codec.CopyAudio()}},
+		{
+			"a copy the container refuses",
+			EncodeOptions{
+				Input:  piped,
+				Format: mpegtsFormat,
+				Probe:  media.ProbeInfo{VideoCodec: media.CodecH264, AudioCodec: media.CodecFLAC},
+				Video:  codec.CopyVideo(),
+				Audio:  codec.CopyAudio(),
+			},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if _, err := EncodeArgs(tt.opts); err == nil {
@@ -269,7 +366,11 @@ func TestPipesAreCountedFromTheArgvAndMatchTheConsumer(t *testing.T) {
 }
 
 // libx264 is the software H.264 encoder at the default preset.
-var libx264 = encoder.Encoder{Name: "libx264", Codec: media.CodecH264, Flags: []string{"-preset", "veryfast", "-pix_fmt", "yuv420p"}}
+var libx264 = encoder.Encoder{
+	Name:  "libx264",
+	Codec: media.CodecH264,
+	Flags: []string{"-preset", "veryfast", "-pix_fmt", "yuv420p"},
+}
 
 func mustURL(t *testing.T, raw string) *url.URL {
 	t.Helper()
@@ -416,11 +517,23 @@ func TestASpeakersSoundOnlyStreamIsWhatFFmpegWrites(t *testing.T) {
 		want  string
 	}{
 		{into: media.ADTS, audio: codec.CopyAudio(), want: "aac,audio"},
-		{into: media.WAV, audio: codec.Encode(codec.AudioEncode{Codec: media.CodecPCM, SampleRate: 48000, Channels: 2, Bitrate: 1_536_000}), want: "pcm_s16le,audio"},
+		{
+			into: media.WAV,
+			audio: codec.Encode(codec.AudioEncode{
+				Codec:      media.CodecPCM,
+				SampleRate: 48000,
+				Channels:   2,
+				Bitrate:    1_536_000,
+			}),
+			want: "pcm_s16le,audio",
+		},
 	} {
 		t.Run(tt.into, func(t *testing.T) {
 			cmd, err := EncodeArgs(EncodeOptions{Input: FromPipe(fetch.Pace{}), Format: testFormat(tt.into),
-				Video: codec.OmitVideo(), Audio: tt.audio, Probe: media.ProbeInfo{VideoCodec: "mpeg2video", AudioCodec: media.CodecAAC}})
+				Video: codec.OmitVideo(), Audio: tt.audio, Probe: media.ProbeInfo{
+					VideoCodec: "mpeg2video",
+					AudioCodec: media.CodecAAC,
+				}})
 			if err != nil {
 				t.Fatal(err)
 			}

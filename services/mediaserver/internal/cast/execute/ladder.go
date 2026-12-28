@@ -59,7 +59,6 @@ func (l *ladder) choose(current source.Rendition, ceiling media.Bitrate) (source
 	return best, !best.Is(current)
 }
 
-// drop leaves rung out of every later choice.
 func (l *ladder) drop(rung source.Rendition) {
 	l.rungs = slices.DeleteFunc(l.rungs, rung.Is)
 }
@@ -73,8 +72,15 @@ func (l *ladder) program(ctx context.Context, rung source.Rendition) (media.Prog
 	return resolved.Program, nil
 }
 
-// open starts reading rung from the program time at into spool, on the clock of the read it takes over from, in a scope of its own within run.
-func (l *ladder) open(ctx context.Context, run *teardown.Scope, rung source.Rendition, at time.Duration, from *pull, spool string) (*pull, error) {
+// open starts reading rung from at into spool, on the clock of the read it takes over from, in a scope within run.
+func (l *ladder) open(
+	ctx context.Context,
+	run *teardown.Scope,
+	rung source.Rendition,
+	at time.Duration,
+	from *pull,
+	spool string,
+) (*pull, error) {
 	program, err := l.program(ctx, rung)
 	if err != nil {
 		return nil, err

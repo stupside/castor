@@ -22,17 +22,14 @@ const bufferedReserve = 20 * time.Second
 // seeker moves a stream to where its device asks for it, and publishes how each move went.
 type seeker struct {
 	*assembly
-	stream output.Seekable
-	// attempt outlives every seek.
+	stream  output.Seekable
 	attempt *teardown.Scope
 	// asked hears the device ask for a position, nil for one that is not told it may.
 	asked *playback.SeekConfirmation
 	last  *latest.Value[sought]
 }
 
-// sought is how the device's last seek went.
 type sought struct {
-	// served counts the seeks the stream was moved for.
 	served int
 	// refused is why it could not be moved, told the device at at, nil once it was.
 	refused error
@@ -47,7 +44,6 @@ func newSeeker(a *assembly, stream output.Seekable, attempt *teardown.Scope, run
 	return k
 }
 
-// Seek moves the current delivery only after the new position is ready.
 func (k *seeker) Seek(ctx context.Context, at time.Duration) error {
 	k.beginSeek()
 	defer k.endSeek()
@@ -73,7 +69,6 @@ func (k *seeker) Seek(ctx context.Context, at time.Duration) error {
 	return err
 }
 
-// followedSeeks is how far a reader has followed the device's seeks.
 type followedSeeks struct {
 	last *latest.Value[sought]
 	// changed closes at the next seek, nil for a stream that takes none.
@@ -104,7 +99,6 @@ func (k *seeker) refusal() error {
 	return last.refused
 }
 
-// move tries the current output, then the buffered source, then a fresh read.
 func (k *seeker) move(ctx context.Context, at time.Duration) error {
 	if k.asked != nil {
 		if replayed, err := k.replay(ctx, at); replayed || err != nil {
@@ -151,8 +145,7 @@ func (k *seeker) replay(ctx context.Context, at time.Duration) (bool, error) {
 	return true, k.restart(ctx, current.run, read, cut)
 }
 
-// restart publishes a prepared replacement before retiring the previous producer.
-// A buffered seek replaces only the encoder. Its source keeps running.
+// restart publishes the replacement before retiring what it replaces; a seek within the buffer keeps the source running.
 func (k *seeker) restart(ctx context.Context, run *teardown.Scope, read *pull, first splice.Cut) error {
 	next := making{run: run}
 	out := read.spool
@@ -195,11 +188,19 @@ func (k *seeker) readFrom(ctx context.Context, run *teardown.Scope, at time.Dura
 			return nil, splice.Cut{}, err
 		}
 	}
-	return k.reads.at(ctx, run, program, from.rung, k.reads.attempt.Program.Start+at, from, k.file("seek", encoding.SpoolFormat.Extension), &from.probe)
+	return k.reads.at(
+		ctx, run, program, from.rung, k.reads.attempt.Program.Start+at, from,
+		k.file("seek", encoding.SpoolFormat.Extension), &from.probe,
+	)
 }
 
 // encodeFrom starts encoders over read from first at the rate asked now, making a stream of their own.
-func (k *seeker) encodeFrom(ctx context.Context, run *teardown.Scope, read *pull, first splice.Cut) (*storage.Spool, *stages, error) {
+func (k *seeker) encodeFrom(
+	ctx context.Context,
+	run *teardown.Scope,
+	read *pull,
+	first splice.Cut,
+) (*storage.Spool, *stages, error) {
 	ceiling := k.Ceiling()
 	opts, err := k.spec.plan(read, ceiling)
 	if err != nil {

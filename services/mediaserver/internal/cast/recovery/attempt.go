@@ -34,7 +34,6 @@ type Intent struct {
 	// Turns hears each attempt and revision.
 	Turns Turns
 
-	// Helm takes the viewer's commands; nil for a cast that never moves.
 	Helm *Helm
 }
 
@@ -149,7 +148,7 @@ func (a Attempt) reading(r source.Resolution, deadline time.Duration) Attempt {
 	return a
 }
 
-// SelfFetchRate is the heaviest stream a device fetching a's URL for itself could choose, as the source declared it; zero where it declared none.
+// SelfFetchRate is the heaviest stream a device fetching a's URL itself could choose; zero where none was declared.
 func (a Attempt) SelfFetchRate() media.Bitrate {
 	return selfFetched(a, func(r source.Rendition) media.Bitrate { return r.Bitrate })
 }

@@ -11,7 +11,10 @@ func TestAnUnboundedEncodePacesOnlyItsSegmentedInputs(t *testing.T) {
 	plan := Plan{"video": {Pace: paceVOD}, "audio": {Pace: paceVOD}}
 	got := plan.Encoding(mixedProgram(t), Pace{})
 	if got["video"].Pace != paceVOD || got["audio"].Pace != (Pace{}) {
-		t.Errorf("playlist paced %+v and progressive input %+v, want %+v and unpaced", got["video"].Pace, got["audio"].Pace, paceVOD)
+		t.Errorf(
+			"playlist paced %+v and progressive input %+v, want %+v and unpaced", got["video"].Pace, got["audio"].Pace,
+			paceVOD,
+		)
 	}
 	if plan["audio"].Pace != paceVOD {
 		t.Error("Encoding edited the plan it was handed")
@@ -27,7 +30,10 @@ func TestASegmentedOutputBoundsTheReadItDoesNotReplaceIt(t *testing.T) {
 		{"a VOD source is held to one window", paceVOD, Pace{Realtime: 1, Burst: 20 * time.Second}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Plan{"video": {Pace: tt.own}, "audio": {Pace: tt.own}}.Encoding(mixedProgram(t), Pace{Realtime: 1, Burst: 20 * time.Second})
+			got := Plan{
+				"video": {Pace: tt.own},
+				"audio": {Pace: tt.own},
+			}.Encoding(mixedProgram(t), Pace{Realtime: 1, Burst: 20 * time.Second})
 			for id, policy := range got {
 				if policy.Pace != tt.want {
 					t.Errorf("%s reads at %+v, want %+v", id, policy.Pace, tt.want)

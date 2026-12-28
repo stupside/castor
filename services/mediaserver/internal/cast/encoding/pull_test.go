@@ -38,7 +38,12 @@ func TestTheExtraPipesCarryWhatTheFlagsSay(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	opts := copyingPull(muxedSource(t, mustURL(t, srv.URL+"/video.mp4"), media.MP4, fetch.For(media.Fetch{}, 30*time.Second)))
+	opts := copyingPull(muxedSource(
+		t,
+		mustURL(t, srv.URL+"/video.mp4"),
+		media.MP4,
+		fetch.For(media.Fetch{}, 30*time.Second),
+	))
 	opts.PCMSampleRate = 16000
 	cmd, err := PullArgs(opts)
 	if err != nil {
@@ -105,7 +110,9 @@ func TestPCMRetainsDelayedAudioAndGapsOnNormalizedProgramClock(t *testing.T) {
 	if out, err := gen.CombinedOutput(); err != nil {
 		t.Fatalf("fixture: %v\n%s", err, out)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, fixture) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, fixture)
+	}))
 	defer srv.Close()
 	opts := copyingPull(muxedSource(t, mustURL(t, srv.URL+"/delayed.mp4"), media.MP4, fetch.Policy{}))
 	opts.PCMSampleRate = 16000

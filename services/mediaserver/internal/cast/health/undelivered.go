@@ -17,7 +17,9 @@ func (u *Undelivered) Error() string {
 	if u.Handed <= 0 {
 		return fmt.Sprintf("the device took none of the %s this cast produced", u.Produced.Round(time.Second))
 	}
-	return fmt.Sprintf("the device took %s of the %s this cast produced", u.Handed.Round(time.Second), u.Produced.Round(time.Second))
+	return fmt.Sprintf(
+		"the device took %s of the %s this cast produced", u.Handed.Round(time.Second), u.Produced.Round(time.Second),
+	)
 }
 
 // handedAtLeast is the share of what a delivery made that the device must take for it to count as delivered.

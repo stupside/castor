@@ -56,7 +56,8 @@ func TestShutdownExportsRedactedLogsToCollector(t *testing.T) {
 			defer cancel()
 			defer func() { _ = stop(ctx) }()
 			slog.New(logging.Redact(Handler())).InfoContext(castid.With(t.Context(), "cast-test"), "playback",
-				"source", "https://alice:password@example.com/video?token=private#secret", "authorization", "Bearer private")
+				"source", "https://alice:password@example.com/video?token=private#secret", "authorization",
+				"Bearer private")
 			if err := stop(ctx); err != nil {
 				t.Fatal(err)
 			}

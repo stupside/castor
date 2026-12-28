@@ -10,21 +10,13 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/emptypb"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/registry"
 	"github.com/stupside/castor/services/apiserver/internal/device"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
-
-func TestPagesWithoutScrapingFailWithoutCallingMedia(t *testing.T) {
-	s := New(&mediav1.PlaybackSettings{}, nil, nil, nil)
-	defer s.Drain(t.Context())
-	_, err := s.Resolve(t.Context(), &castorv1.ResolveRequest{Source: &castorv1.Source{Source: &castorv1.Source_Pages_{Pages: &castorv1.Source_Pages{Urls: []string{"https://site.example/watch"}}}}})
-	if connect.CodeOf(err) != connect.CodeUnavailable {
-		t.Fatalf("missing scraping resolver: %v, want unavailable (no media fallback)", err)
-	}
-}
 
 type interruptedTarget struct{ cancel context.CancelFunc }
 
@@ -60,7 +52,8 @@ func TestACastWhoseCallerGaveUpDuringDiscoveryAnswersTheCallersEnd(t *testing.T)
 	defer cancel()
 	s := New(&mediav1.PlaybackSettings{}, abandonedTarget{interruptedTarget{cancel: cancel}}, nil, nil)
 	defer s.Drain(t.Context())
-	if _, err := s.Cast(ctx, &castorv1.CastRequest{}); !errors.Is(err, context.Canceled) || connect.CodeOf(err) == connect.CodeUnavailable {
+	if _, err := s.Cast(ctx, &castorv1.CastRequest{}); !errors.Is(err, context.Canceled) ||
+		connect.CodeOf(err) == connect.CodeUnavailable {
 		t.Fatalf("Cast = %v, want the caller's end rather than a discovery failure", err)
 	}
 }
@@ -133,7 +126,11 @@ func TestListedCastsAndDefaultsDoNotExposeTheServicesSnapshots(t *testing.T) {
 	if got := s.asked(nil).GetMaxHeight(); got != 1080 {
 		t.Errorf("changing the caller's defaults changed future casts to height %d", got)
 	}
-	c := newCast("cast-1", &castorv1.Device{Name: "Bedroom"}, &castorv1.CastRequest{Source: &castorv1.Source{Source: &castorv1.Source_Stream{Stream: &castorv1.Stream{Url: "https://media.example/video"}}}}, func(error) {})
+	c := newCast("cast-1", &castorv1.Device{Name: "Bedroom"}, &castorv1.CastRequest{
+		Source: &castorv1.Source{
+			Source: &castorv1.Source_Stream{Stream: &castorv1.Stream{Url: "https://media.example/video"}},
+		},
+	}, func(error) {})
 	status := &castorv1.CastStatus{State: &castorv1.CastStatus_Casting{Casting: &castorv1.CastingStatus{Attempt: 1}}}
 	c.show(status)
 	done := make(chan struct{})
@@ -163,7 +160,10 @@ func TestAPauseBeforeTheMediaServerKnowsTheCastIsAFailedPrecondition(t *testing.
 	done := make(chan struct{})
 	close(done)
 	s.casts.Add(c.id, c, done)
-	if _, err := s.Pause(t.Context(), &castorv1.PauseRequest{CastId: c.id}); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if _, err := s.Pause(
+		t.Context(),
+		&castorv1.PauseRequest{CastId: c.id},
+	); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Errorf("Pause = %v, want a failed precondition while the cast is not playing on its device yet", err)
 	}
 }
@@ -196,7 +196,8 @@ func TestBusyReceiverReportsActionablePlaybackFailure(t *testing.T) {
 	// No cast of this server holds the device, so none is replaced.
 	s := &Service{devices: busyDevice{}, casts: registry.New[*cast](linger)}
 	ended := s.play(t.Context(), &cast{}, device.Info{}, nil)
-	if ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_PLAYBACK_FAILED || !strings.Contains(ended.GetFailed().GetMessage(), "stop its current cast") {
+	if ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_PLAYBACK_FAILED ||
+		!strings.Contains(ended.GetFailed().GetMessage(), "stop its current cast") {
 		t.Fatalf("ended=%v", ended)
 	}
 }
@@ -221,7 +222,13 @@ func TestDrainCancelsAndJoinsResolution(t *testing.T) {
 		s := New(&mediav1.PlaybackSettings{}, nil, nil, r)
 		resolved := make(chan error, 1)
 		go func() {
-			_, err := s.Resolve(t.Context(), &castorv1.ResolveRequest{Source: &castorv1.Source{Source: &castorv1.Source_Pages_{Pages: &castorv1.Source_Pages{Urls: []string{"https://example.test"}}}}})
+			_, err := s.Resolve(t.Context(), &castorv1.ResolveRequest{
+				Source: &castorv1.Source{
+					Source: &castorv1.Source_Pages_{
+						Pages: &castorv1.Source_Pages{Urls: []string{"https://example.test"}},
+					},
+				},
+			})
 			resolved <- err
 		}()
 		<-r.started
@@ -239,7 +246,10 @@ func TestDrainCancelsAndJoinsResolution(t *testing.T) {
 		if err := <-resolved; connect.CodeOf(err) != connect.CodeUnavailable {
 			t.Fatalf("resolution cut off by the shutdown = %v, want unavailable, as a cast cut off by it answers", err)
 		}
-		if _, err := s.Resolve(t.Context(), &castorv1.ResolveRequest{}); connect.CodeOf(err) != connect.CodeUnavailable {
+		if _, err := s.Resolve(
+			t.Context(),
+			&castorv1.ResolveRequest{},
+		); connect.CodeOf(err) != connect.CodeUnavailable {
 			t.Fatalf("resolution accepted after shutdown: %v", err)
 		}
 	})

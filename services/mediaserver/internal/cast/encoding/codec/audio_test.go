@@ -26,8 +26,22 @@ func TestSurroundAudioTargets(t *testing.T) {
 		{"eac3 is preferred when advertised", []media.AudioSupport{eac3, ac3}, "dts", 6, "eac3", 6},
 		{"7.1 folds to the 5.1 ceiling", []media.AudioSupport{eac3}, "dts", 8, "eac3", 6},
 		{"no surround support downmixes to stereo aac", []media.AudioSupport{aacStereo}, "dts", 6, "aac", 2},
-		{"surround codec advertised only in stereo is downmixed", []media.AudioSupport{{Codec: media.CodecEAC3, MaxChannels: 2}}, "dts", 6, "eac3", 2},
-		{"mono-only audio support is respected", []media.AudioSupport{{Codec: media.CodecAAC, MaxChannels: 1}}, "dts", 6, "aac", 1},
+		{
+			"surround codec advertised only in stereo is downmixed",
+			[]media.AudioSupport{{Codec: media.CodecEAC3, MaxChannels: 2}},
+			"dts",
+			6,
+			"eac3",
+			2,
+		},
+		{
+			"mono-only audio support is respected",
+			[]media.AudioSupport{{Codec: media.CodecAAC, MaxChannels: 1}},
+			"dts",
+			6,
+			"aac",
+			1,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var formats []media.FormatSupport
@@ -48,7 +62,11 @@ func TestSurroundAudioTargets(t *testing.T) {
 }
 
 func TestAnUnmeasuredAudioTrackIsNotAnAbsentOne(t *testing.T) {
-	caps := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}
+	caps := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}},
+		},
+	}
 	in := Inputs{Caps: caps, Into: testFormat(t, media.MP4), Measured: true}
 	if track := mustDecideAudio(t, in); track.Action() != OmitTrack {
 		t.Errorf("a probe that measured no audio decided %q, want omission", track.Name())
@@ -72,7 +90,13 @@ func TestARateCeilingBoundsThePictureAndTheSound(t *testing.T) {
 		}
 		return formats
 	}
-	surround := media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoHeight: 1080, AudioCodec: media.CodecAC3, AudioChannels: 6}
+	surround := media.ProbeInfo{
+		VideoCodec:    media.CodecH264,
+		VideoBitDepth: 8,
+		VideoHeight:   1080,
+		AudioCodec:    media.CodecAC3,
+		AudioChannels: 6,
+	}
 	tall := surround
 	tall.VideoHeight = 2160
 	mp3 := surround
@@ -84,7 +108,13 @@ func TestARateCeilingBoundsThePictureAndTheSound(t *testing.T) {
 	sd := stereo
 	sd.VideoHeight, sd.VideoLevel = 480, 30
 	soundOnly := media.ProbeInfo{AudioCodec: media.CodecAAC, AudioChannels: 2}
-	level30 := []media.FormatSupport{{Transport: media.TransportMPEGTS, Video: media.VideoSupport{Codec: media.CodecH264, MaxLevel: 30}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}
+	level30 := []media.FormatSupport{
+		{
+			Transport: media.TransportMPEGTS,
+			Video:     media.VideoSupport{Codec: media.CodecH264, MaxLevel: 30},
+			Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+		},
+	}
 
 	for _, tt := range []struct {
 		name                  string
@@ -94,33 +124,49 @@ func TestARateCeilingBoundsThePictureAndTheSound(t *testing.T) {
 		want                  string
 		reasons               []Reason
 	}{
-		{"no ceiling copies the sound beside an encoded picture", decodes(media.CodecAC3), tall, 0, 6_500_000, 0,
+		{"no ceiling copies the sound beside an encoded picture",
+			decodes(media.CodecAC3), tall, 0, 6_500_000, 0,
 			"4000k + copy", []Reason{reasonHeightLimit}},
-		{"a whole copy proven under the ceiling keeps its sound", decodes(media.CodecAC3), surround, 3_000_000, 2_500_000, 0,
+		{"a whole copy proven under the ceiling keeps its sound",
+			decodes(media.CodecAC3), surround, 3_000_000, 2_500_000, 0,
 			"copy + copy", nil},
-		{"a sound nobody weighed is encoded and the picture leaves it room", decodes(media.CodecAC3), surround, 3_000_000, 6_500_000, 0,
+		{"a sound nobody weighed is encoded and the picture leaves it room",
+			decodes(media.CodecAC3), surround, 3_000_000, 6_500_000, 0,
 			"2402k + ac3/6@448k", []Reason{reasonBitrateLimit, reasonBitrateLimit}},
-		{"a sound weighed light enough is kept and the picture takes what it leaves", decodes(media.CodecAC3), surround, 3_000_000, 6_500_000, 384_000,
+		{"a sound weighed light enough is kept and the picture takes what it leaves",
+			decodes(media.CodecAC3), surround, 3_000_000, 6_500_000, 384_000,
 			"2466k + copy", []Reason{reasonBitrateLimit}},
-		{"a sound weighed too heavy for its share is encoded under it", decodes(media.CodecAC3), surround, 1_000_000, 6_500_000, 640_000,
+		{"a sound weighed too heavy for its share is encoded under it",
+			decodes(media.CodecAC3), surround, 1_000_000, 6_500_000, 640_000,
 			"502k + ac3/6@448k", []Reason{reasonBitrateLimit, reasonBitrateLimit}},
-		{"a sound is not encoded heavier than its weighed source, even for its channels", decodes(media.CodecAC3, media.CodecAAC), aac51, 3_000_000, 6_500_000, 320_000,
+		{"a sound is not encoded heavier than its weighed source, even for its channels",
+			decodes(media.CodecAC3, media.CodecAAC), aac51, 3_000_000, 6_500_000, 320_000,
 			"2594k + aac/2@256k", []Reason{reasonBitrateLimit, reasonDeviceAudio}},
-		{"an unweighed surround sound keeps its channels where the ceiling leaves room", decodes(media.CodecAAC, media.CodecAC3), aac51, 3_000_000, 6_500_000, 0,
+		{"an unweighed surround sound keeps its channels where the ceiling leaves room",
+			decodes(media.CodecAAC, media.CodecAC3), aac51, 3_000_000, 6_500_000, 0,
 			"2402k + ac3/6@448k", []Reason{reasonBitrateLimit, reasonDeviceAudio, reasonBitrateLimit}},
-		{"of two surround sounds the lighter is taken", decodes(media.CodecAC3, media.CodecEAC3), surround, 3_000_000, 6_500_000, 0,
+		{"of two surround sounds the lighter is taken",
+			decodes(media.CodecAC3, media.CodecEAC3), surround, 3_000_000, 6_500_000, 0,
 			"2466k + eac3/6@384k", []Reason{reasonBitrateLimit, reasonDeviceAudio, reasonBitrateLimit}},
-		{"a sound too heavy for its share gives way to one that fits", decodes(media.CodecAC3, media.CodecAAC), surround, 950_000, 6_500_000, 0,
+		{"a sound too heavy for its share gives way to one that fits",
+			decodes(media.CodecAC3, media.CodecAAC), surround, 950_000, 6_500_000, 0,
 			"646k + aac/2@256k", []Reason{reasonBitrateLimit, reasonDeviceAudio, reasonBitrateLimit}},
-		{"a ceiling under the least picture and sound floors the picture and says so", decodes(media.CodecAAC), surround, 600_000, 6_500_000, 0,
-			"500k + aac/2@256k", []Reason{reasonBitrateLimit, reasonBitrateFloor, reasonDeviceAudio, reasonBitrateLimit}},
-		{"a sound castor cannot encode stays a copy, is reserved the lightest weight, and says so", decodes(media.CodecMP3), mp3, 3_000_000, 6_500_000, 0,
+		{"a ceiling under the least picture and sound floors the picture and says so",
+			decodes(media.CodecAAC), surround, 600_000, 6_500_000, 0,
+			"500k + aac/2@256k", []Reason{
+				reasonBitrateLimit, reasonBitrateFloor, reasonDeviceAudio, reasonBitrateLimit,
+			}},
+		{"a sound castor cannot encode stays a copy, is reserved the lightest weight, and says so",
+			decodes(media.CodecMP3), mp3, 3_000_000, 6_500_000, 0,
 			"2594k + copy", []Reason{reasonBitrateLimit, reasonBitrateFloor}},
-		{"a picture proven under the ceiling is encoded once a heavier sound would take it over", decodes(media.CodecAC3), stereo, 3_000_000, 2_900_000, 128_000,
+		{"a picture proven under the ceiling is encoded once a heavier sound would take it over",
+			decodes(media.CodecAC3), stereo, 3_000_000, 2_900_000, 128_000,
 			"2402k + ac3/2@448k", []Reason{reasonBitrateLimit, reasonDeviceAudio}},
-		{"a picture castor cannot encode stays a copy under the ceiling and says so", level30, sd, 3_000_000, 6_500_000, 128_000,
+		{"a picture castor cannot encode stays a copy under the ceiling and says so",
+			level30, sd, 3_000_000, 6_500_000, 128_000,
 			"copy + copy", []Reason{reasonBitrateFloor}},
-		{"a sound alone keeps no room for a picture it does not have", decodes(media.CodecAAC), soundOnly, 600_000, 0, 320_000,
+		{"a sound alone keeps no room for a picture it does not have",
+			decodes(media.CodecAAC), soundOnly, 600_000, 0, 320_000,
 			"omit + copy", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -145,11 +191,34 @@ func TestARateCeilingBoundsThePictureAndTheSound(t *testing.T) {
 
 func TestACeilingThatTakesNothingFromThePictureChangesNoPlan(t *testing.T) {
 	h264 := media.VideoSupport{Codec: media.CodecH264}
-	ac3 := media.FormatSupport{Transport: media.TransportMPEGTS, Video: h264, Audio: media.AudioSupport{Codec: media.CodecAC3}}
-	aac := media.FormatSupport{Transport: media.TransportMPEGTS, Video: h264, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}
-	tall := media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoHeight: 2160, AudioCodec: media.CodecAAC, AudioChannels: 6, AudioBitrate: 320_000}
+	ac3 := media.FormatSupport{
+		Transport: media.TransportMPEGTS,
+		Video:     h264,
+		Audio:     media.AudioSupport{Codec: media.CodecAC3},
+	}
+	aac := media.FormatSupport{
+		Transport: media.TransportMPEGTS,
+		Video:     h264,
+		Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+	}
+	tall := media.ProbeInfo{
+		VideoCodec:    media.CodecH264,
+		VideoBitDepth: 8,
+		VideoHeight:   2160,
+		AudioCodec:    media.CodecAAC,
+		AudioChannels: 6,
+		AudioBitrate:  320_000,
+	}
 	for _, formats := range [][]media.FormatSupport{{ac3, aac}, {aac, ac3}} {
-		in := Inputs{Caps: media.Capabilities{Formats: formats}, Probe: tall, Measured: true, MaxHeight: 1080, Rate: 6_500_000, Into: testFormat(t, media.MPEGTS), Encoders: hostEncoders}
+		in := Inputs{
+			Caps:      media.Capabilities{Formats: formats},
+			Probe:     tall,
+			Measured:  true,
+			MaxHeight: 1080,
+			Rate:      6_500_000,
+			Into:      testFormat(t, media.MPEGTS),
+			Encoders:  hostEncoders,
+		}
 		free, err := Served(t.Context(), in)
 		if err != nil {
 			t.Fatal(err)
@@ -160,7 +229,10 @@ func TestACeilingThatTakesNothingFromThePictureChangesNoPlan(t *testing.T) {
 			t.Fatal(err)
 		}
 		if cast(capped) != cast(free) || !slices.Equal(capped.Refusals, free.Refusals) {
-			t.Errorf("devices decoding %s then %s: under 50 Mbit/s %s %v, unbounded %s %v", formats[0].Audio.Codec, formats[1].Audio.Codec, cast(capped), capped.Refusals, cast(free), free.Refusals)
+			t.Errorf(
+				"devices decoding %s then %s: under 50 Mbit/s %s %v, unbounded %s %v", formats[0].Audio.Codec,
+				formats[1].Audio.Codec, cast(capped), capped.Refusals, cast(free), free.Refusals,
+			)
 		}
 	}
 }

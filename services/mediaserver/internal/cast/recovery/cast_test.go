@@ -49,7 +49,12 @@ type published struct {
 	err    error
 }
 
-func (p *fakeProgram) Resolve(_ context.Context, s *source.Stream, _ source.Rendition, _ media.Bitrate) (source.Resolution, error) {
+func (p *fakeProgram) Resolve(
+	_ context.Context,
+	s *source.Stream,
+	_ source.Rendition,
+	_ media.Bitrate,
+) (source.Resolution, error) {
 	answer, ok := p.answers[s.URL.String()]
 	switch {
 	case !ok:
@@ -68,7 +73,11 @@ func (p *fakeProgram) Resolve(_ context.Context, s *source.Stream, _ source.Rend
 	}
 	program, err := source.ProgramFor(&link)
 	if err == nil {
-		program.Inputs[0].Fetch = media.Fetch{Segmented: answer.origin.Segmented, Framing: answer.origin.Framing, Live: answer.origin.Live}
+		program.Inputs[0].Fetch = media.Fetch{
+			Segmented: answer.origin.Segmented,
+			Framing:   answer.origin.Framing,
+			Live:      answer.origin.Live,
+		}
 	}
 	return source.Resolution{Program: program, Origin: answer.origin, Rendition: answer.rung}, err
 }
@@ -146,8 +155,15 @@ func TestOnlyADeviceHandedWhatItFetchesItselfIsServedInstead(t *testing.T) {
 		{"already served", false, string(switchCandidate.action)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
-			refused := Outcome{Err: refusal, Evidence: Evidence{Reached: health.Opening, PlayErr: refusal, Handoff: tc.handoff}}
+			in := Intent{
+				Turns:      unheard{},
+				Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+				Deadline:   30 * time.Second,
+			}
+			refused := Outcome{
+				Err:      refusal,
+				Evidence: Evidence{Reached: health.Opening, PlayErr: refusal, Handoff: tc.handoff},
+			}
 			run := &scriptedRunner{outcomes: []Outcome{refused, delivered}}
 			if err := Cast(t.Context(), in, run, &fakeProgram{}); err != nil || len(run.seen) != 2 {
 				t.Fatalf("Cast error = %v after %d attempts, want the second attempt to deliver", err, len(run.seen))
@@ -206,7 +222,11 @@ func TestRecoveryTriesSameURLWithDifferentReplayHeaders(t *testing.T) {
 }
 
 func TestATimelineCastorCouldNotReadMovesToTheNextLink(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.mpd", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.mpd", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	unread := errors.New("HTTP 503")
 	failed := Outcome{Err: unread, Evidence: Evidence{Reached: health.Reading, TimelineErr: unread}}
 	run := &scriptedRunner{outcomes: []Outcome{failed, delivered}}
@@ -220,7 +240,11 @@ func TestATimelineCastorCouldNotReadMovesToTheNextLink(t *testing.T) {
 }
 
 func TestACastWithNoReadableLinkRunsNothing(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	prog := &fakeProgram{answers: map[string]published{"https://cdn.example/one.m3u8": {err: errors.New("HTTP 410")}}}
 	run := &scriptedRunner{}
 
@@ -230,13 +254,27 @@ func TestACastWithNoReadableLinkRunsNothing(t *testing.T) {
 }
 
 func TestCastSwitchesToTheNextLinkOnItsOwnLadder(t *testing.T) {
-	sole := source.Origin{Renditions: []source.Rendition{rung(t, "https://cdn.example/2160.m3u8", 6941000, 2160)}, Segmented: true}
-	other := ladder(rung(t, "https://other.example/1080.m3u8", 3000000, 1080), rung(t, "https://other.example/720.m3u8", 1200000, 720))
+	sole := source.Origin{
+		Renditions: []source.Rendition{rung(t, "https://cdn.example/2160.m3u8", 6941000, 2160)},
+		Segmented:  true,
+	}
+	other := ladder(
+		rung(t, "https://other.example/1080.m3u8", 3000000, 1080),
+		rung(t, "https://other.example/720.m3u8", 1200000, 720),
+	)
 	other.Framing = media.FramingInBand
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/2160.m3u8", "https://other.example/master.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/2160.m3u8", "https://other.example/master.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	prog := &fakeProgram{answers: map[string]published{
-		"https://cdn.example/2160.m3u8":     {origin: sole, rung: sole.Renditions[0]},
-		"https://other.example/master.m3u8": {url: "https://other.example/720.m3u8", origin: other, rung: other.Renditions[1]},
+		"https://cdn.example/2160.m3u8": {origin: sole, rung: sole.Renditions[0]},
+		"https://other.example/master.m3u8": {
+			url:    "https://other.example/720.m3u8",
+			origin: other,
+			rung:   other.Renditions[1],
+		},
 	}}
 	run := &scriptedRunner{outcomes: []Outcome{judged(health.Dead, health.Reading, health.Vitals{}), delivered}}
 
@@ -248,10 +286,16 @@ func TestCastSwitchesToTheNextLinkOnItsOwnLadder(t *testing.T) {
 	}
 	second := run.seen[1]
 	if second.candidate != 1 || primaryInput(t, second.Program).URL.String() != "https://other.example/720.m3u8" {
-		t.Errorf("second attempt = candidate %d reading %s, want candidate 1 on its narrowed rung", second.candidate, primaryInput(t, second.Program).URL)
+		t.Errorf(
+			"second attempt = candidate %d reading %s, want candidate 1 on its narrowed rung", second.candidate,
+			primaryInput(t, second.Program).URL,
+		)
 	}
 	if second.Rendition.Bitrate != 1200000 || len(second.Origin.Renditions) != 2 {
-		t.Errorf("second attempt carries rung %d over %d renditions, want the new link's own ladder", second.Rendition.Bitrate, len(second.Origin.Renditions))
+		t.Errorf(
+			"second attempt carries rung %d over %d renditions, want the new link's own ladder",
+			second.Rendition.Bitrate, len(second.Origin.Renditions),
+		)
 	}
 	if got := second.Fetch[second.Program.ClockInput].Deadline; got == 0 {
 		t.Errorf("second attempt reads with no deadline, want the policy of the new link's own framing")
@@ -259,7 +303,11 @@ func TestCastSwitchesToTheNextLinkOnItsOwnLadder(t *testing.T) {
 }
 
 func TestARefusalAfterARevisionStatesWhatPromptedTheRevision(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	refusal := errors.New("the chromecast did not answer within 20s")
 	stalled := judged(health.Stalled, health.Reading, health.Vitals{Landed: 33088})
 	refused := Outcome{Err: refusal, Evidence: Evidence{Reached: health.Opening, PlayErr: refusal}}
@@ -269,17 +317,27 @@ func TestARefusalAfterARevisionStatesWhatPromptedTheRevision(t *testing.T) {
 	if f := mustFault(t, err); f.kind != deviceRefused {
 		t.Fatalf("ended on %s, want the device's refusal the second attempt met", f.kind)
 	}
-	if want := "already tried: " + string(relaxRead.action) + " after the source stopped delivering"; !strings.Contains(err.Error(), want) {
+	if want := "already tried: " + string(relaxRead.action) +
+		" after the source stopped delivering"; !strings.Contains(err.Error(), want) {
 		t.Errorf("the refusal %q does not say the source stalled first: want %q", err, want)
 	}
 }
 
 func TestCastRelaxesAStalledReadBeforeAbandoningTheLink(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	stalled := judged(health.Stalled, health.Reading, health.Vitals{Landed: 33088})
 	run := &scriptedRunner{outcomes: []Outcome{stalled, stalled, delivered}}
 
-	if err := Cast(t.Context(), in, run, publishing(in.Candidates[0], source.Origin{Segmented: true}, source.Rendition{})); err != nil {
+	if err := Cast(
+		t.Context(),
+		in,
+		run,
+		publishing(in.Candidates[0], source.Origin{Segmented: true}, source.Rendition{}),
+	); err != nil {
 		t.Fatalf("cast: %v", err)
 	}
 	if len(run.seen) != 3 {
@@ -298,10 +356,19 @@ func TestCastRelaxesAStalledReadBeforeAbandoningTheLink(t *testing.T) {
 }
 
 func TestCastDecodesTheAxisWhoseCopyBrokeUpstream(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	run := &scriptedRunner{outcomes: []Outcome{broke(media.Axes{Video: true, Audio: true}), delivered}}
 
-	if err := Cast(t.Context(), in, run, publishing(in.Candidates[0], source.Origin{Segmented: true}, source.Rendition{})); err != nil {
+	if err := Cast(
+		t.Context(),
+		in,
+		run,
+		publishing(in.Candidates[0], source.Origin{Segmented: true}, source.Rendition{}),
+	); err != nil {
 		t.Fatalf("cast: %v", err)
 	}
 	if len(run.seen) != 2 {
@@ -311,18 +378,28 @@ func TestCastDecodesTheAxisWhoseCopyBrokeUpstream(t *testing.T) {
 		t.Error("the first attempt decoded before any evidence asked it to")
 	}
 	if second := run.seen[1]; !second.Decode.Video || !second.Decode.Audio || second.candidate != 0 {
-		t.Errorf("second attempt decodes %s on candidate %d, want every copied axis on the same link", second.Decode, second.candidate)
+		t.Errorf(
+			"second attempt decodes %s on candidate %d, want every copied axis on the same link", second.Decode,
+			second.candidate,
+		)
 	}
 }
 
 // starvedAt is a cast that played for the given media and then outran its read.
 func starvedAt(played time.Duration) Outcome {
 	fault := health.DeviceStarved("the playing cast", media.Progress{Bytes: 1 << 20, Position: played}, 1<<20)
-	return Outcome{Err: fault, Evidence: Evidence{Reached: health.Playing, Verdict: health.Starved, Vitals: fault.Vitals}}
+	return Outcome{
+		Err:      fault,
+		Evidence: Evidence{Reached: health.Playing, Verdict: health.Starved, Vitals: fault.Vitals},
+	}
 }
 
 func TestAPlayingCastWhoseSourceGaveOutResumesOnTheNextLinkWhereItGotTo(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	run := &scriptedRunner{outcomes: []Outcome{starvedAt(816 * time.Second), delivered}}
 
 	if err := Cast(t.Context(), in, run, &fakeProgram{}); err != nil {
@@ -374,7 +451,10 @@ func TestASeekRunsTheNextAttemptFromWhereTheViewerMovedTheCast(t *testing.T) {
 		t.Fatalf("cast: %v", err)
 	}
 	if len(seen) != 2 || seen[1].Program.Start != 40*time.Minute || seen[1].Try != 2 {
-		t.Errorf("ran %d attempts, the last from %s on try %d; want a second from 40m", len(seen), seen[len(seen)-1].Program.Start, seen[len(seen)-1].Try)
+		t.Errorf(
+			"ran %d attempts, the last from %s on try %d; want a second from 40m", len(seen),
+			seen[len(seen)-1].Program.Start, seen[len(seen)-1].Try,
+		)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -384,7 +464,11 @@ func TestASeekRunsTheNextAttemptFromWhereTheViewerMovedTheCast(t *testing.T) {
 }
 
 func TestResumesAccumulateAcrossAttempts(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	run := &scriptedRunner{outcomes: []Outcome{starvedAt(100 * time.Second), starvedAt(50 * time.Second), delivered}}
 
 	if err := Cast(t.Context(), in, run, &fakeProgram{}); err != nil {
@@ -396,7 +480,11 @@ func TestResumesAccumulateAcrossAttempts(t *testing.T) {
 }
 
 func TestALiveCastThatPlayedIsTakenUpAtItsEdge(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	live := &fakeProgram{answers: map[string]published{
 		in.Candidates[0].URL.String(): {origin: source.Origin{Segmented: true, Live: true}},
 		in.Candidates[1].URL.String(): {origin: source.Origin{Segmented: true, Live: true}},
@@ -412,7 +500,11 @@ func TestALiveCastThatPlayedIsTakenUpAtItsEdge(t *testing.T) {
 }
 
 func TestAPlayingCastIsNotRevisedForAFaultOfTheDevice(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	claimed := Outcome{
 		Err:      &health.Fault{Kind: health.Unfetched, Revise: true, Vitals: observed},
 		Evidence: Evidence{Reached: health.Playing, Verdict: health.Unfetched, Vitals: observed},
@@ -425,10 +517,17 @@ func TestAPlayingCastIsNotRevisedForAFaultOfTheDevice(t *testing.T) {
 }
 
 func TestAFailureNobodyJudgedIsAbandonedRatherThanRetried(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	readErr := errors.New("upstream pull: exit status 1")
 	// Classifies as copy-broke-upstream, whose recovery would apply, so only the gate refuses it.
-	unjudged := Outcome{Err: readErr, Evidence: Evidence{Reached: health.Reading, ReadErr: readErr, ReadExit: 1, Copied: media.Axes{Video: true}}}
+	unjudged := Outcome{
+		Err:      readErr,
+		Evidence: Evidence{Reached: health.Reading, ReadErr: readErr, ReadExit: 1, Copied: media.Axes{Video: true}},
+	}
 	run := &scriptedRunner{outcomes: []Outcome{unjudged, delivered}}
 
 	err := Cast(t.Context(), in, run, publishing(in.Candidates[0], source.Origin{Segmented: true}, source.Rendition{}))
@@ -439,17 +538,29 @@ func TestAFailureNobodyJudgedIsAbandonedRatherThanRetried(t *testing.T) {
 
 func TestADeviceThatIsGoneIsNotRetried(t *testing.T) {
 	head := link(t, "https://cdn.example/2160.m3u8")
-	in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head, link(t, "https://cdn.example/two.m3u8")}, Deadline: 30 * time.Second}
-	origin := ladder(rung(t, "https://cdn.example/2160.m3u8", 6941000, 2160), rung(t, "https://cdn.example/720.m3u8", 1000000, 720))
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: []*source.Stream{head, link(t, "https://cdn.example/two.m3u8")},
+		Deadline:   30 * time.Second,
+	}
+	origin := ladder(
+		rung(t, "https://cdn.example/2160.m3u8", 6941000, 2160), rung(t, "https://cdn.example/720.m3u8", 1000000, 720),
+	)
 	gone := &media.Gone{Device: "Living Room", Err: errors.New("connect: no route to host")}
 	// Unstarted with a play error is revisable, so only the empty playbook entry refuses it.
-	away := Outcome{Err: gone, Evidence: Evidence{Reached: health.Unstarted, PlayErr: gone, DeviceGone: gone, Vitals: observed}}
+	away := Outcome{
+		Err:      gone,
+		Evidence: Evidence{Reached: health.Unstarted, PlayErr: gone, DeviceGone: gone, Vitals: observed},
+	}
 	run := &scriptedRunner{outcomes: []Outcome{away, delivered}}
 
 	err := Cast(t.Context(), in, run, publishing(head, origin, origin.Renditions[0]))
 	f := mustFault(t, err)
 	if f.kind != deviceGone || len(run.seen) != 1 || len(f.tried) != 0 {
-		t.Fatalf("classified %s after %d attempts having tried %v, want %s after 1 with nothing tried", f.kind, len(run.seen), f.tried, deviceGone)
+		t.Fatalf(
+			"classified %s after %d attempts having tried %v, want %s after 1 with nothing tried", f.kind,
+			len(run.seen), f.tried, deviceGone,
+		)
 	}
 	if !errors.Is(err, gone.Err) {
 		t.Error("the refusal does not unwrap to the device's own failure")
@@ -457,12 +568,18 @@ func TestADeviceThatIsGoneIsNotRetried(t *testing.T) {
 }
 
 func TestTheLedgerStopsAStrategyRepeatingAnAttempt(t *testing.T) {
-	sameAgain := strategy{action: RelaxRead, apply: func(_ context.Context, c change) (Attempt, bool) { return c.attempt, true }}
+	sameAgain := strategy{action: RelaxRead, apply: func(_ context.Context, c change) (Attempt, bool) {
+		return c.attempt, true
+	}}
 	shipped := playbook
 	playbook = map[kind][]strategy{sourceStalled: {sameAgain}}
 	t.Cleanup(func() { playbook = shipped })
 
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	stalled := judged(health.Stalled, health.Reading, health.Vitals{})
 	run := &scriptedRunner{outcomes: []Outcome{stalled, stalled, stalled}}
 
@@ -474,7 +591,11 @@ func TestTheLedgerStopsAStrategyRepeatingAnAttempt(t *testing.T) {
 func TestCastEndsWithTheCancellationRatherThanAFault(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	run := &scriptedRunner{outcomes: []Outcome{{
 		Err:      context.Canceled,
 		Evidence: Evidence{Reached: health.Reading, Cancelled: true, Verdict: health.Stalled},
@@ -492,8 +613,17 @@ func TestTheRefusalNamesWhatWasTried(t *testing.T) {
 		Segmented:  true,
 		Duration:   2*time.Hour + time.Minute + 55*time.Second,
 	}
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/2160.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
-	run := &scriptedRunner{outcomes: []Outcome{judged(health.Dead, health.Reading, health.Vitals{}), judged(health.Dead, health.Reading, health.Vitals{})}}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/2160.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
+	run := &scriptedRunner{
+		outcomes: []Outcome{
+			judged(health.Dead, health.Reading, health.Vitals{}),
+			judged(health.Dead, health.Reading, health.Vitals{}),
+		},
+	}
 	prog := &fakeProgram{answers: map[string]published{
 		"https://cdn.example/2160.m3u8":  {origin: sole, rung: sole.Renditions[0]},
 		"https://other.example/two.m3u8": {origin: sole, rung: sole.Renditions[0]},
@@ -517,8 +647,15 @@ func broke(copied media.Axes) Outcome {
 	dead := errors.New("upstream pull: exit status 183")
 	measured := health.Vitals{Landed: 4 << 20, Samples: 12}
 	return Outcome{
-		Err:      &health.Fault{Kind: health.Dead, Revise: true, Vitals: measured, Err: dead},
-		Evidence: Evidence{Reached: health.Reading, Verdict: health.Dead, Vitals: measured, ReadErr: dead, ReadExit: 183, Copied: copied},
+		Err: &health.Fault{Kind: health.Dead, Revise: true, Vitals: measured, Err: dead},
+		Evidence: Evidence{
+			Reached:  health.Reading,
+			Verdict:  health.Dead,
+			Vitals:   measured,
+			ReadErr:  dead,
+			ReadExit: 183,
+			Copied:   copied,
+		},
 	}
 }
 
@@ -582,7 +719,12 @@ type cancellingResolver struct {
 	succeed bool
 }
 
-func (r *cancellingResolver) Resolve(ctx context.Context, s *source.Stream, chosen source.Rendition, ceiling media.Bitrate) (source.Resolution, error) {
+func (r *cancellingResolver) Resolve(
+	ctx context.Context,
+	s *source.Stream,
+	chosen source.Rendition,
+	ceiling media.Bitrate,
+) (source.Resolution, error) {
 	r.calls++
 	r.cancel(r.cause)
 	if r.succeed {
@@ -597,10 +739,20 @@ func TestCancellationDuringResolutionStartsNoFurtherWork(t *testing.T) {
 		cause := errors.New("cast cancelled while resolving")
 		resolver := &cancellingResolver{cancel: cancel, cause: cause, succeed: success}
 		runner := &scriptedRunner{}
-		err := Cast(ctx, Intent{Candidates: candidates(t, "https://example.test/a.mp4", "https://example.test/b.mp4"), Turns: unheard{}}, runner, resolver)
+		err := Cast(
+			ctx,
+			Intent{
+				Candidates: candidates(t, "https://example.test/a.mp4", "https://example.test/b.mp4"),
+				Turns:      unheard{},
+			},
+			runner,
+			resolver,
+		)
 		cancel(nil)
 		if !errors.Is(err, cause) || resolver.calls != 1 || len(runner.seen) != 0 {
-			t.Fatalf("late success=%v error=%v resolutions=%d attempts=%d", success, err, resolver.calls, len(runner.seen))
+			t.Fatalf(
+				"late success=%v error=%v resolutions=%d attempts=%d", success, err, resolver.calls, len(runner.seen),
+			)
 		}
 	}
 }
@@ -619,7 +771,12 @@ func TestCancellationDoesNotEraseAnAttemptsCleanupFailure(t *testing.T) {
 		cancel(cause)
 		return Outcome{Err: &Interrupted{Cause: cause, Failure: cleanup}, Evidence: Evidence{Cancelled: true}}
 	})
-	err := Cast(ctx, Intent{Candidates: candidates(t, "https://cdn.example/one.mp4"), Turns: unheard{}}, run, &fakeProgram{})
+	err := Cast(
+		ctx,
+		Intent{Candidates: candidates(t, "https://cdn.example/one.mp4"), Turns: unheard{}},
+		run,
+		&fakeProgram{},
+	)
 	if calls != 1 || !errors.Is(err, cause) || !errors.Is(err, cleanup) {
 		t.Fatalf("attempts=%d result=%v", calls, err)
 	}
@@ -633,7 +790,11 @@ func outrankedAt(played time.Duration) Outcome {
 }
 
 func TestACastOnALowerRankedLinkIsAskedToClimbOnlyThere(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	run := &scriptedRunner{outcomes: []Outcome{judged(health.Dead, health.Opening, observed), delivered}}
 
 	if err := Cast(t.Context(), in, run, &fakeProgram{}); err != nil {
@@ -648,8 +809,14 @@ func TestACastOnALowerRankedLinkIsAskedToClimbOnlyThere(t *testing.T) {
 }
 
 func TestACastThatPlayedWellMovesBackToTheBetterLink(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
-	run := &scriptedRunner{outcomes: []Outcome{judged(health.Dead, health.Opening, observed), outrankedAt(700 * time.Second), delivered}}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
+	run := &scriptedRunner{
+		outcomes: []Outcome{judged(health.Dead, health.Opening, observed), outrankedAt(700 * time.Second), delivered},
+	}
 
 	if err := Cast(t.Context(), in, run, &fakeProgram{}); err != nil {
 		t.Fatalf("cast: %v", err)
@@ -673,8 +840,19 @@ func TestACastThatPlayedWellMovesBackToTheBetterLink(t *testing.T) {
 }
 
 func TestAClimbThatFailsWalksDownToWhereTheCastWas(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
-	run := &scriptedRunner{outcomes: []Outcome{judged(health.Dead, health.Opening, observed), outrankedAt(700 * time.Second), judged(health.Dead, health.Opening, observed), delivered}}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
+	run := &scriptedRunner{
+		outcomes: []Outcome{
+			judged(health.Dead, health.Opening, observed),
+			outrankedAt(700 * time.Second),
+			judged(health.Dead, health.Opening, observed),
+			delivered,
+		},
+	}
 
 	if err := Cast(t.Context(), in, run, &fakeProgram{}); err != nil {
 		t.Fatalf("cast: %v", err)
@@ -691,7 +869,11 @@ func TestAClimbThatFailsWalksDownToWhereTheCastWas(t *testing.T) {
 }
 
 func TestAClimbWhoseBetterLinkFailsUnjudgedGoesBackToTheAttemptItLeft(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	unjudged := Outcome{Err: errors.New("the muxer exited"), Evidence: Evidence{Reached: health.Opening}}
 	run := &scriptedRunner{outcomes: []Outcome{
 		judged(health.Dead, health.Opening, observed),
@@ -706,7 +888,10 @@ func TestAClimbWhoseBetterLinkFailsUnjudgedGoesBackToTheAttemptItLeft(t *testing
 	}
 	back := run.seen[4]
 	if back.candidate != 1 || !back.Decode.Video {
-		t.Errorf("fifth attempt plays candidate %d decoding %s, want the link it climbed from on the terms it played on", back.candidate, back.Decode)
+		t.Errorf(
+			"fifth attempt plays candidate %d decoding %s, want the link it climbed from on the terms it played on",
+			back.candidate, back.Decode,
+		)
 	}
 	if back.Program.Start != 700*time.Second {
 		t.Errorf("fifth attempt starts at %s, want where the viewer got to", back.Program.Start)
@@ -717,7 +902,13 @@ func TestAClimbWhoseBetterLinkFailsUnjudgedGoesBackToTheAttemptItLeft(t *testing
 }
 
 func TestAClimbFromTheThirdLinkThatFailsGoesStraightBackToIt(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8", "https://third.example/three.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns: unheard{},
+		Candidates: candidates(
+			t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8", "https://third.example/three.m3u8",
+		),
+		Deadline: 30 * time.Second,
+	}
 	failed := judged(health.Dead, health.Opening, observed)
 	run := &scriptedRunner{outcomes: []Outcome{failed, failed, outrankedAt(700 * time.Second), failed, delivered}}
 
@@ -728,13 +919,19 @@ func TestAClimbFromTheThirdLinkThatFailsGoesStraightBackToIt(t *testing.T) {
 		t.Fatalf("the climb went to candidate %d, want the best ranked link", got)
 	}
 	if got := run.seen[4]; got.candidate != 2 || got.Program.Start != 700*time.Second {
-		t.Errorf("fifth attempt plays candidate %d from %s, want candidate 2 from where the viewer got to", got.candidate, got.Program.Start)
+		t.Errorf(
+			"fifth attempt plays candidate %d from %s, want candidate 2 from where the viewer got to", got.candidate,
+			got.Program.Start,
+		)
 	}
 }
 
 func TestStartingAndResumingSkipLinksWithoutTheRequestedPosition(t *testing.T) {
 	const at = 20 * time.Minute
-	links := candidates(t, "https://cdn.example/first", "https://cdn.example/short", "https://cdn.example/live", "https://cdn.example/film")
+	links := candidates(
+		t, "https://cdn.example/first", "https://cdn.example/short", "https://cdn.example/live",
+		"https://cdn.example/film",
+	)
 	resolver := &fakeProgram{answers: map[string]published{
 		links[1].URL.String(): {origin: source.Origin{Duration: at}},
 		links[2].URL.String(): {origin: source.Origin{Live: true}},
@@ -749,7 +946,12 @@ func TestStartingAndResumingSkipLinksWithoutTheRequestedPosition(t *testing.T) {
 	}{
 		{"initial position", at, links[1:], []Outcome{delivered}},
 		{"resuming", 0, links, []Outcome{starvedAt(at), unavailable, delivered}},
-		{"climbing", 0, []*source.Stream{links[1], links[3], links[0]}, []Outcome{unavailable, unavailable, outrankedAt(at), delivered}},
+		{
+			"climbing",
+			0,
+			[]*source.Stream{links[1], links[3], links[0]},
+			[]Outcome{unavailable, unavailable, outrankedAt(at), delivered},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			in := Intent{Turns: unheard{}, Candidates: tt.links, Start: tt.start, Deadline: 30 * time.Second}
@@ -765,19 +967,33 @@ func TestStartingAndResumingSkipLinksWithoutTheRequestedPosition(t *testing.T) {
 }
 
 func TestAResumeThatFailsBeforePlayingStillResumesOnTheNextLink(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
-	run := &scriptedRunner{outcomes: []Outcome{starvedAt(100 * time.Second), judged(health.Dead, health.Opening, observed), delivered}}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
+	run := &scriptedRunner{
+		outcomes: []Outcome{starvedAt(100 * time.Second), judged(health.Dead, health.Opening, observed), delivered},
+	}
 
 	if err := Cast(t.Context(), in, run, &fakeProgram{}); err != nil {
 		t.Fatalf("cast: %v", err)
 	}
 	if got := run.seen[2]; got.candidate != 1 || got.Program.Start != 100*time.Second {
-		t.Errorf("third attempt plays candidate %d from %s, want the next link from where the viewer got to", got.candidate, got.Program.Start)
+		t.Errorf(
+			"third attempt plays candidate %d from %s, want the next link from where the viewer got to", got.candidate,
+			got.Program.Start,
+		)
 	}
 }
 
 func TestACastAskedToBeginLaterResumesFromThere(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second, Start: time.Minute}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+		Start:      time.Minute,
+	}
 	run := &scriptedRunner{outcomes: []Outcome{starvedAt(100 * time.Second), delivered}}
 
 	if err := Cast(t.Context(), in, run, &fakeProgram{}); err != nil {
@@ -792,7 +1008,11 @@ func TestACastAskedToBeginLaterResumesFromThere(t *testing.T) {
 }
 
 func TestALiveCastIsNotAskedToClimb(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	live := &fakeProgram{answers: map[string]published{
 		in.Candidates[0].URL.String(): {origin: source.Origin{Segmented: true, Live: true}},
 		in.Candidates[1].URL.String(): {origin: source.Origin{Segmented: true, Live: true}},
@@ -808,7 +1028,11 @@ func TestALiveCastIsNotAskedToClimb(t *testing.T) {
 }
 
 func TestACastWhoseBetterLinkCannotBeReadPlaysOn(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	broken := &fakeProgram{answers: map[string]published{in.Candidates[0].URL.String(): {err: errors.New("gone")}}}
 	run := &scriptedRunner{outcomes: []Outcome{outrankedAt(700 * time.Second), delivered}}
 
@@ -834,7 +1058,11 @@ func neverFetched() Outcome {
 }
 
 func TestAPlayingDeviceThatNeverFetchesTheSourceItselfEndsTheCast(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+	}
 	run := &scriptedRunner{outcomes: []Outcome{neverFetched(), delivered}}
 	if err := Cast(t.Context(), in, run, &fakeProgram{}); err == nil || len(run.seen) != 1 {
 		t.Fatalf("Cast error = %v after %d attempts, want the cast to end with the first", err, len(run.seen))
@@ -842,7 +1070,12 @@ func TestAPlayingDeviceThatNeverFetchesTheSourceItselfEndsTheCast(t *testing.T) 
 }
 
 func TestACastResumesFromWhereItsPlaybackReallyBegan(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second, Start: time.Minute}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+		Start:      time.Minute,
+	}
 	segmented := starvedAt(100 * time.Second)
 	// A device handed whole segments began at the 56s one holding the minute asked for.
 	segmented.Evidence.Began = 56 * time.Second
@@ -901,13 +1134,21 @@ func TestARunOfSeeksMovesTheCastOnceToTheLast(t *testing.T) {
 func TestACommandWaitsForTheOneBeforeItAndIsIdleOnlyWithNoAttempt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		helm := NewHelm(leftDevice{left: func() { time.Sleep(time.Second) }})
-		run := runnerFunc(func(ctx context.Context, _ Attempt) Outcome { <-ctx.Done(); return Outcome{Err: context.Cause(ctx)} })
+		run := runnerFunc(func(ctx context.Context, _ Attempt) Outcome {
+			<-ctx.Done()
+			return Outcome{Err: context.Cause(ctx)}
+		})
 		if err := helm.Ask(t.Context(), SeekTo{}); !errors.Is(err, ErrIdle) {
 			t.Errorf("a command before any attempt: %v, want %v", err, ErrIdle)
 		}
 		done := make(chan *Attempt, 1)
 		go func() {
-			_, next, _ := steer(t.Context(), run, Attempt{Origin: source.Origin{Duration: time.Hour}}, Intent{Turns: unheard{}, Helm: helm})
+			_, next, _ := steer(
+				t.Context(),
+				run,
+				Attempt{Origin: source.Origin{Duration: time.Hour}},
+				Intent{Turns: unheard{}, Helm: helm},
+			)
 			done <- next
 		}()
 		synctest.Wait()
@@ -951,14 +1192,21 @@ func TestAParkedCastStartsNoAttemptUntilItIsResumed(t *testing.T) {
 			t.Fatalf("parked despite failed stop: %v", err)
 		}
 		device.refusal = nil
-		for _, step := range []Command{Park{At: 10 * time.Minute}, Park{At: 11 * time.Minute}, SeekTo{At: 12 * time.Minute}} {
+		for _, step := range []Command{
+			Park{At: 10 * time.Minute},
+			Park{At: 11 * time.Minute},
+			SeekTo{At: 12 * time.Minute},
+		} {
 			if err := asked(t, helm, step); err != nil {
 				t.Fatalf("%#v: %v", step, err)
 			}
 			time.Sleep(time.Minute)
 		}
 		if len(seen) != 1 || device.parked != 1 {
-			t.Fatalf("ran %d attempts and stopped the device %d times while the cast was parked, want the one attempt and one stop", len(seen), device.parked)
+			t.Fatalf(
+				"ran %d attempts and stopped the device %d times while the cast was parked, want the one attempt and one stop",
+				len(seen), device.parked,
+			)
 		}
 		if err := asked(t, helm, Resume{}); err != nil {
 			t.Fatal(err)
@@ -967,7 +1215,10 @@ func TestAParkedCastStartsNoAttemptUntilItIsResumed(t *testing.T) {
 			t.Fatalf("cast: %v", err)
 		}
 		if len(seen) != 2 || seen[1].Program.Start != 12*time.Minute || seen[1].Try != 2 {
-			t.Errorf("ran %d attempts, the last from %s; want a second from where the held cast was moved, 12m", len(seen), seen[len(seen)-1].Program.Start)
+			t.Errorf(
+				"ran %d attempts, the last from %s; want a second from where the held cast was moved, 12m", len(seen),
+				seen[len(seen)-1].Program.Start,
+			)
 		}
 	})
 }
@@ -985,7 +1236,12 @@ func TestSeekSettlementJoinsTheAttemptAndHonorsCancellation(t *testing.T) {
 		helm := NewHelm(leftDevice{})
 		done := make(chan *Attempt, 1)
 		go func() {
-			_, next, _ := steer(ctx, run, Attempt{Origin: source.Origin{Duration: time.Hour}}, Intent{Turns: unheard{}, Helm: helm})
+			_, next, _ := steer(
+				ctx,
+				run,
+				Attempt{Origin: source.Origin{Duration: time.Hour}},
+				Intent{Turns: unheard{}, Helm: helm},
+			)
 			done <- next
 		}()
 		for _, step := range []struct {
@@ -1037,7 +1293,12 @@ func TestSeekPreservesIndependentCleanupFailures(t *testing.T) {
 				defer cancel(nil)
 				head := link(t, "https://cdn.example/one.m3u8")
 				helm := NewHelm(leftDevice{})
-				in := Intent{Turns: unheard{}, Candidates: []*source.Stream{head}, Deadline: 30 * time.Second, Helm: helm}
+				in := Intent{
+					Turns:      unheard{},
+					Candidates: []*source.Stream{head},
+					Deadline:   30 * time.Second,
+					Helm:       helm,
+				}
 				calls := 0
 				run := runnerFunc(func(ctx context.Context, _ Attempt) Outcome {
 					calls++
@@ -1048,7 +1309,10 @@ func TestSeekPreservesIndependentCleanupFailures(t *testing.T) {
 					if tc.stop {
 						cancel(stopped)
 					}
-					return Outcome{Err: &Interrupted{Cause: context.Cause(ctx), Failure: tc.failure}, Evidence: Evidence{Cancelled: true}}
+					return Outcome{
+						Err:      &Interrupted{Cause: context.Cause(ctx), Failure: tc.failure},
+						Evidence: Evidence{Cancelled: true},
+					}
 				})
 				done := make(chan error, 1)
 				go func() { done <- Cast(ctx, in, run, publishing(head, ladder(), source.Rendition{})) }()
@@ -1056,7 +1320,8 @@ func TestSeekPreservesIndependentCleanupFailures(t *testing.T) {
 					t.Fatal(err)
 				}
 				err := <-done
-				if calls != tc.attempts || errors.Is(err, stopped) != tc.stop || errors.Is(err, cleanup) != (tc.failure != nil) {
+				if calls != tc.attempts || errors.Is(err, stopped) != tc.stop ||
+					errors.Is(err, cleanup) != (tc.failure != nil) {
 					t.Fatalf("got %d attempts, error %v", calls, err)
 				}
 				if tc.failure != nil {

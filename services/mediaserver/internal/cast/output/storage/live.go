@@ -8,8 +8,9 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage/diskbudget"
 	"golang.org/x/sync/semaphore"
+
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage/diskbudget"
 )
 
 // liveWindow holds resources that exist only for rolling storage. A finite

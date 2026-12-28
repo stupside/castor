@@ -21,7 +21,8 @@ func GroupPieces(pieces []Piece) []Word {
 		if text == "" {
 			continue
 		}
-		if last := len(words) - 1; last >= 0 && len(text) == len(p.Text) && !startsUnspacedChar(text, words[last].Text) {
+		if last := len(words) - 1; last >= 0 && len(text) == len(p.Text) &&
+			!startsUnspacedChar(text, words[last].Text) {
 			words[last].Text += text
 			words[last].End = max(words[last].End, p.End)
 			continue
@@ -39,7 +40,9 @@ func startsUnspacedChar(text, previous string) bool {
 
 // unspaced reports whether r belongs to a script whose words are not separated by spaces.
 func unspaced(r rune) bool {
-	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar)
+	return unicode.In(
+		r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar,
+	)
 }
 
 // spaceBetween reports whether two neighbouring words are written with a space between them,

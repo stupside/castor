@@ -103,7 +103,10 @@ func TestASeekWhileTheDevicePlaysOutBringsTheCastBackToPlaying(t *testing.T) {
 			}
 		}
 		if waited := time.Since(began); waited != played {
-			t.Errorf("the cast ended after %v, want the device's own end at %v, not the drain the seek called off", waited, played)
+			t.Errorf(
+				"the cast ended after %v, want the device's own end at %v, not the drain the seek called off", waited,
+				played,
+			)
 		}
 	})
 }
@@ -141,7 +144,9 @@ func TestADeviceResumedAfterAPauseIsLetGoOnlyOnceItPlayedWhatItHeld(t *testing.T
 			t.Fatal(err)
 		}
 		if time.Now().Before(resumed.Add(held)) {
-			t.Errorf("the cast ended %v after the resume, want it to play the %v it held first", time.Since(resumed), held)
+			t.Errorf(
+				"the cast ended %v after the resume, want it to play the %v it held first", time.Since(resumed), held,
+			)
 		}
 	})
 }
@@ -170,7 +175,10 @@ func TestADeviceCastorHeldPlaysOutOnceTheWholeStreamWasTaken(t *testing.T) {
 		defer cancel()
 		err := superviseFixture(ctx, dev, d, feed{buffered: p.buf})
 		if !dev.resumed.Load() || err != nil {
-			t.Errorf("the cast ended on %v with the device resumed %v, want castor's hold lifted and the drain to elapse", err, dev.resumed.Load())
+			t.Errorf(
+				"the cast ended on %v with the device resumed %v, want castor's hold lifted and the drain to elapse",
+				err, dev.resumed.Load(),
+			)
 		}
 	})
 }

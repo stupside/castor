@@ -18,7 +18,7 @@ type ledger struct {
 	dropped int64
 	// retain is the longest window the origin has published.
 	retain int
-	// published is the segments appended lately, so one a lagging edge lists again is never republished; it outlives the entries by a window.
+	// published is the segments appended lately, kept past their entries so one a lagging edge relists is not republished.
 	published map[identity]bool
 	appended  []identity
 	periods   map[string]bool
@@ -55,7 +55,7 @@ func (a identity) sameButDirectory(b identity) bool {
 	return a == b
 }
 
-// nameBeside is uri's path less the directories it shares with the manifest: a redirect may move both to another edge or put a token in both paths, and a CDN re-signs the query.
+// nameBeside is uri's path less what it shares with the manifest's, as a CDN may move or re-sign both together.
 func nameBeside(manifest *url.URL, uri string) string {
 	u, err := url.Parse(uri)
 	if err != nil {

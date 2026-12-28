@@ -11,7 +11,11 @@ import (
 )
 
 // Watch follows a cast; following never drives it.
-func (s *Service) Watch(ctx context.Context, req *castorv1.WatchRequest, out *connect.ServerStream[castorv1.WatchResponse]) error {
+func (s *Service) Watch(
+	ctx context.Context,
+	req *castorv1.WatchRequest,
+	out *connect.ServerStream[castorv1.WatchResponse],
+) error {
 	if !s.watchers.TryAcquire(1) {
 		return connect.NewError(connect.CodeResourceExhausted, errors.New("concurrent watchers capacity exhausted"))
 	}
@@ -29,7 +33,9 @@ func (c *cast) watch(ctx context.Context, send func(*castorv1.WatchResponse) err
 	for {
 		now, changed := c.now.Load()
 		if !proto.Equal(now.status, sent) {
-			if err := send(&castorv1.WatchResponse{Update: &castorv1.WatchResponse_Status{Status: now.status}}); err != nil {
+			if err := send(&castorv1.WatchResponse{
+				Update: &castorv1.WatchResponse_Status{Status: now.status},
+			}); err != nil {
 				return err
 			}
 			sent = now.status

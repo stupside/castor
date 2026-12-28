@@ -42,7 +42,9 @@ func TestConcurrentDownloadsPublishOneCompleteModel(t *testing.T) {
 func digest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
 
 func TestDownloadRefusesWhatDoesNotMatchItsChecksum(t *testing.T) {
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("tampered")) }))
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("tampered"))
+	}))
 	t.Cleanup(origin.Close)
 	dest := filepath.Join(t.TempDir(), "model.bin")
 	if err := downloadFile(t.Context(), origin.URL, dest, digest([]byte("genuine"))); err == nil {

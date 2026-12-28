@@ -6,13 +6,14 @@ import (
 	"log/slog"
 	"time"
 
+	"google.golang.org/protobuf/types/known/durationpb"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const (
-	// seekWait is how long a device has to answer a seek, the last one it still loads from included, and askWait to ask for the stream from there once it did.
+	// seekWait covers a device still loading from its last seek; askWait is for it to ask for the stream once it answered.
 	seekWait = 8 * time.Second
 	askWait  = time.Second
 	// parkWait bounds the stop of a park: a renderer slower than that is taken to have stopped, though it may still be being told to.
@@ -38,7 +39,10 @@ func (d *Device) Seek(ctx context.Context, at time.Duration) bool {
 	// The contract seeks to a whole second, so that is the position the device asks for.
 	within = within.Truncate(time.Second)
 	if err := d.seekWithin(ctx, stream.seeks, within); err != nil {
-		slog.InfoContext(ctx, "the device did not seek within its stream, so castor prepares one from there", "at", at, "error", err)
+		slog.InfoContext(
+			ctx, "the device did not seek within its stream, so castor prepares one from there",
+			"at", at, "error", err,
+		)
 		return false
 	}
 	d.mu.Lock()
@@ -52,7 +56,6 @@ func (d *Device) Seek(ctx context.Context, at time.Duration) bool {
 	return true
 }
 
-// current is the stream the device plays, false where it plays none.
 func (d *Device) current() (handed, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -64,7 +67,11 @@ func (d *Device) seekWithin(ctx context.Context, seeks *playback.SeekConfirmatio
 	defer forget()
 	answering, cancel := context.WithTimeout(ctx, seekWait)
 	defer cancel()
-	if err := d.done(answering, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Seek{Seek: &mediav1.DeviceCommand_Seek{Position: durationpb.New(within)}}}); err != nil {
+	if err := d.done(answering, &mediav1.DeviceCommand_Call{
+		Operation: &mediav1.DeviceCommand_Call_Seek{
+			Seek: &mediav1.DeviceCommand_Seek{Position: durationpb.New(within)},
+		},
+	}); err != nil {
 		select {
 		// A renderer can play from there before it answers.
 		case <-asked:
@@ -100,7 +107,6 @@ func (d *Device) Park(ctx context.Context) error {
 	return nil
 }
 
-// Leave drops the stream the device plays, if any, for another.
 func (d *Device) Leave(ctx context.Context) {
 	if d.turn.Acquire(ctx, 1) == nil {
 		defer d.turn.Release(1)
@@ -117,7 +123,9 @@ func (d *Device) Leave(ctx context.Context) {
 func (d *Device) stop(ctx context.Context, wait time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	return d.done(ctx, &mediav1.DeviceCommand_Call{Operation: &mediav1.DeviceCommand_Call_Stop{Stop: &mediav1.DeviceCommand_Stop{}}})
+	return d.done(ctx, &mediav1.DeviceCommand_Call{
+		Operation: &mediav1.DeviceCommand_Call_Stop{Stop: &mediav1.DeviceCommand_Stop{}},
+	})
 }
 
 // Where estimates the position between receiver readings, and from when it was handed its stream for one that never says.

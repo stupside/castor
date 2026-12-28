@@ -211,7 +211,9 @@ func (s *session) player(ctx context.Context) (mediaPlayer, error) {
 		return mediaPlayer{State: stateClose}, nil
 	}
 	if player.Error {
-		return player, &device.PlaybackError{Err: fmt.Errorf("roku playback failed (code %s): %s", player.ErrorCode, player.ErrorMessage)}
+		return player, &device.PlaybackError{
+			Err: fmt.Errorf("roku playback failed (code %s): %s", player.ErrorCode, player.ErrorMessage),
+		}
 	}
 	return player, nil
 }
@@ -263,17 +265,39 @@ func (p playerPoll) Read(ctx context.Context) (device.Reading, error) {
 func (playerPoll) Patience() device.Patience { return device.Within(startupTimeout) }
 
 func (playerPoll) Refusal(last device.Reading) error {
-	return &device.PlaybackError{Err: fmt.Errorf("roku did not start playback within %s (state %q)", startupTimeout, last.Observed)}
+	return &device.PlaybackError{
+		Err: fmt.Errorf("roku did not start playback within %s (state %q)", startupTimeout, last.Observed),
+	}
 }
 
 // Capabilities describes what Castor's channel plays.
 func (s *session) Capabilities() *mediav1.Capabilities {
-	caps := &mediav1.Capabilities{Provenance: "Castor Roku channel defaults; model/firmware limits unverified", SelfFetch: true}
-	for _, audio := range []mediav1.AudioCodec{mediav1.AudioCodec_AUDIO_CODEC_AAC, mediav1.AudioCodec_AUDIO_CODEC_AC3, mediav1.AudioCodec_AUDIO_CODEC_EAC3} {
-		tracks := &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: device.H264Support(), Audio: &mediav1.AudioSupport{Codec: audio, MaxChannels: 6}}}
-		caps.Formats = append(caps.Formats, &mediav1.FormatSupport{Transport: &mediav1.FormatSupport_Hls{Hls: &mediav1.HLSSupport{}}, Tracks: tracks})
-		for _, container := range []mediav1.ProgressiveSupport_Container{mediav1.ProgressiveSupport_CONTAINER_MP4, mediav1.ProgressiveSupport_CONTAINER_MKV} {
-			caps.Formats = append(caps.Formats, &mediav1.FormatSupport{Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: container}}, Tracks: tracks})
+	caps := &mediav1.Capabilities{SelfFetch: true}
+	for _, audio := range []mediav1.AudioCodec{
+		mediav1.AudioCodec_AUDIO_CODEC_AAC,
+		mediav1.AudioCodec_AUDIO_CODEC_AC3,
+		mediav1.AudioCodec_AUDIO_CODEC_EAC3,
+	} {
+		tracks := &mediav1.FormatSupport_Av{
+			Av: &mediav1.AVSupport{
+				Video: device.H264Support(),
+				Audio: &mediav1.AudioSupport{Codec: audio, MaxChannels: 6},
+			},
+		}
+		caps.Formats = append(caps.Formats, &mediav1.FormatSupport{
+			Transport: &mediav1.FormatSupport_Hls{Hls: &mediav1.HLSSupport{}},
+			Tracks:    tracks,
+		})
+		for _, container := range []mediav1.ProgressiveSupport_Container{
+			mediav1.ProgressiveSupport_CONTAINER_MP4,
+			mediav1.ProgressiveSupport_CONTAINER_MKV,
+		} {
+			caps.Formats = append(caps.Formats, &mediav1.FormatSupport{
+				Transport: &mediav1.FormatSupport_Progressive{
+					Progressive: &mediav1.ProgressiveSupport{Container: container},
+				},
+				Tracks: tracks,
+			})
 		}
 	}
 	return caps

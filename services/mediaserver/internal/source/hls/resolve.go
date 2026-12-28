@@ -30,7 +30,12 @@ func (f Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (
 		Headers:              env.Client.Replay(read, source.HeadersFor(stream.URL, read, stream.Headers)),
 		ContentType:          stream.ContentType,
 		RequiresRelaxedInput: primaryRelaxed,
-		Fetch:                media.Fetch{Segmented: origin.Segmented, Framing: origin.Framing, Live: origin.Live, Spliced: origin.Spliced},
+		Fetch: media.Fetch{
+			Segmented: origin.Segmented,
+			Framing:   origin.Framing,
+			Live:      origin.Live,
+			Spliced:   origin.Spliced,
+		},
 	}}
 	tracks := []media.TrackRef{
 		{Input: media.PrimaryInputID, Kind: media.TrackVideo, Optional: true},
@@ -59,15 +64,29 @@ func (f Format) Resolve(ctx context.Context, env source.Env, s source.Subject) (
 			"video", read.String(), "audio", audioURL.String())
 	}
 
-	program, err := source.Narrowed(media.Program{Inputs: inputs, Tracks: tracks, ClockInput: media.PrimaryInputID, EndPolicy: end}, chosen, &stream)
+	program, err := source.Narrowed(
+		media.Program{Inputs: inputs, Tracks: tracks, ClockInput: media.PrimaryInputID, EndPolicy: end},
+		chosen,
+		&stream,
+	)
 	if err != nil {
-		return source.Resolution{Origin: origin, Rendition: chosen}, fmt.Errorf("narrowing the HLS program to the chosen rendition: %w", err)
+		return source.Resolution{
+			Origin:    origin,
+			Rendition: chosen,
+		}, fmt.Errorf("narrowing the HLS program to the chosen rendition: %w", err)
 	}
 	return source.Resolution{Program: program, Origin: origin, Rendition: chosen}, nil
 }
 
-// inspect narrows a source to the single rendition to read and returns what the source published; relaxed is also true whenever that stays unknown, which licenses no self-fetch.
-func inspect(ctx context.Context, env source.Env, stream source.Stream, origin source.Origin, subject source.Subject, probeRendition func(context.Context, *url.URL, http.Header) (media.ProbeInfo, error)) (_ source.Origin, _ source.Rendition, relaxed bool, _ error) {
+// inspect narrows a source to the one rendition to read; relaxed also covers unknown, which licenses no self-fetch.
+func inspect(
+	ctx context.Context,
+	env source.Env,
+	stream source.Stream,
+	origin source.Origin,
+	subject source.Subject,
+	probeRendition func(context.Context, *url.URL, http.Header) (media.ProbeInfo, error),
+) (_ source.Origin, _ source.Rendition, relaxed bool, _ error) {
 	doc, status, err := readPlaylist(ctx, env.Client, stream.URL, stream.Headers)
 	if err != nil {
 		slog.WarnContext(ctx, "HLS playlist resolution failed, using original", "error", err, "status", status)
@@ -87,7 +106,9 @@ func inspect(ctx context.Context, env source.Env, stream source.Stream, origin s
 			if rung.Height != 0 || rung.URL == nil {
 				continue
 			}
-			info, err := probeRendition(ctx, rung.URL, env.Client.Replay(rung.URL, source.HeadersFor(stream.URL, rung.URL, stream.Headers)))
+			info, err := probeRendition(
+				ctx, rung.URL, env.Client.Replay(rung.URL, source.HeadersFor(stream.URL, rung.URL, stream.Headers)),
+			)
 			if err != nil || info.VideoHeight <= 0 {
 				slog.WarnContext(ctx, "rendition height unavailable", "url", rung.URL, "error", err)
 				continue
@@ -103,7 +124,9 @@ func inspect(ctx context.Context, env source.Env, stream source.Stream, origin s
 	// Segment facts are stated by the document that LISTS the segments (chosen variant's own playlist).
 	segments := doc
 	if doc.multivariant {
-		segments, status, err = readPlaylist(ctx, env.Client, chosen.URL, source.HeadersFor(stream.URL, chosen.URL, stream.Headers))
+		segments, status, err = readPlaylist(
+			ctx, env.Client, chosen.URL, source.HeadersFor(stream.URL, chosen.URL, stream.Headers),
+		)
 		if err != nil {
 			slog.WarnContext(ctx, "the chosen rendition's playlist could not be read; the source's own facts stay unknown",
 				"error", err, "status", status, "url", chosen.URL.String())
@@ -129,7 +152,12 @@ func inspect(ctx context.Context, env source.Env, stream source.Stream, origin s
 }
 
 // inspectCompanion reads the audio rendition's media playlist.
-func inspectCompanion(ctx context.Context, client source.Client, audioURL *url.URL, headers http.Header) (media.Fetch, bool, error) {
+func inspectCompanion(
+	ctx context.Context,
+	client source.Client,
+	audioURL *url.URL,
+	headers http.Header,
+) (media.Fetch, bool, error) {
 	unknown := media.Fetch{Segmented: true}
 	doc, status, err := readPlaylist(ctx, client, audioURL, headers)
 	if err != nil {
@@ -143,7 +171,9 @@ func inspectCompanion(ctx context.Context, client source.Client, audioURL *url.U
 		return unknown, true, nil
 	}
 	if doc.protection != "" {
-		return unknown, false, fmt.Errorf("the companion audio is protected by DRM (%s), which castor cannot decrypt", doc.protection)
+		return unknown, false, fmt.Errorf(
+			"the companion audio is protected by DRM (%s), which castor cannot decrypt", doc.protection,
+		)
 	}
 	return media.Fetch{
 		Segmented: true,

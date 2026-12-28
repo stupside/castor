@@ -138,7 +138,6 @@ func (s *Stream) respond(w http.ResponseWriter, sv served) error {
 	return http.NewResponseController(w).Flush()
 }
 
-// send credits the audience only for the current fetch.
 func (s *Stream) send(
 	ctx context.Context,
 	w http.ResponseWriter,

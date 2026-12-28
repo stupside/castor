@@ -26,15 +26,46 @@ func TestAnOutputTheReceiverRefusesIsTheEncodesOnlyWhereItEncodedWhatWasRefused(
 		failed   bool
 		onDevice bool
 	}{
-		{"a picture made on hardware", refused(media.Axes{Video: true}), encoding.EncodeOptions{Video: hardware, Audio: codec.CopyAudio()}, true, true},
-		{"a picture copied as it was", refused(media.Axes{Video: true}), encoding.EncodeOptions{Video: codec.CopyVideo(), Audio: sound}, false, false},
-		{"a sound encoded beside a hardware picture", refused(media.Axes{Audio: true}), encoding.EncodeOptions{Video: hardware, Audio: sound}, true, false},
-		{"both halves", refused(media.Axes{Video: true, Audio: true}), encoding.EncodeOptions{Video: hardware, Audio: sound}, false, false},
-		{"a validation that ran out of time", fmt.Errorf("validating encoded output: %w", context.DeadlineExceeded), encoding.EncodeOptions{Video: hardware, Audio: sound}, false, false},
+		{
+			"a picture made on hardware",
+			refused(media.Axes{Video: true}),
+			encoding.EncodeOptions{Video: hardware, Audio: codec.CopyAudio()},
+			true,
+			true,
+		},
+		{
+			"a picture copied as it was",
+			refused(media.Axes{Video: true}),
+			encoding.EncodeOptions{Video: codec.CopyVideo(), Audio: sound},
+			false,
+			false,
+		},
+		{
+			"a sound encoded beside a hardware picture",
+			refused(media.Axes{Audio: true}),
+			encoding.EncodeOptions{Video: hardware, Audio: sound},
+			true,
+			false,
+		},
+		{
+			"both halves",
+			refused(media.Axes{Video: true, Audio: true}),
+			encoding.EncodeOptions{Video: hardware, Audio: sound},
+			false,
+			false,
+		},
+		{
+			"a validation that ran out of time",
+			fmt.Errorf("validating encoded output: %w", context.DeadlineExceeded),
+			encoding.EncodeOptions{Video: hardware, Audio: sound},
+			false,
+			false,
+		},
 	} {
 		failed, ok := errors.AsType[*Failure](Validation(tt.err, tt.opts))
 		if ok != tt.failed || ok && (failed.Hardware != "") != tt.onDevice {
-			t.Errorf("%s: encode failed %t (hardware %t), want %t (hardware %t)", tt.name, ok, ok && failed.Hardware != "", tt.failed, tt.onDevice)
+			t.Errorf("%s: encode failed %t (hardware %t), want %t (hardware %t)", tt.name, ok, ok &&
+				failed.Hardware != "", tt.failed, tt.onDevice)
 		}
 	}
 }
@@ -57,7 +88,12 @@ func TestAnExitOverTheSourceIsTheEncodesOnlyBySignalOrOnHardware(t *testing.T) {
 		{name: "a signal of its own over the source", script: "kill -SEGV $$", own: true, crashed: true},
 		{name: "external termination", script: "kill -TERM $$", hardware: true, own: true},
 	} {
-		proc, err := ffmpeg.Start(t.Context(), "/bin/sh", ffmpeg.Command{Args: []string{"-c", tt.script}}, ffmpeg.Options{})
+		proc, err := ffmpeg.Start(
+			t.Context(),
+			"/bin/sh",
+			ffmpeg.Command{Args: []string{"-c", tt.script}},
+			ffmpeg.Options{},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -35,7 +35,10 @@ func TestSubsegmentsCountFromTheEndOfTheIndexBoxWhereverItSits(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := int64(500 + len(styp) + len(index))
-	want := []Reference{{Offset: after, Length: 1000, Duration: 1000}, {Offset: after + 1000, Length: 2000, Duration: 1000}}
+	want := []Reference{
+		{Offset: after, Length: 1000, Duration: 1000},
+		{Offset: after + 1000, Length: 2000, Duration: 1000},
+	}
 	if timescale != 1000 || len(refs) != 2 || refs[0] != want[0] || refs[1] != want[1] {
 		t.Errorf("Sidx = %+v at %d, want %+v at 1000", refs, timescale, want)
 	}

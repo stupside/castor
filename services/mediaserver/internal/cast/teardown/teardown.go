@@ -26,7 +26,8 @@ func Failures(ctx context.Context, err error) error {
 		}
 		return err
 	}
-	if errors.Is(err, ctx.Err()) || errors.Is(err, context.Cause(ctx)) || errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe) {
+	if errors.Is(err, ctx.Err()) || errors.Is(err, context.Cause(ctx)) || errors.Is(err, os.ErrClosed) ||
+		errors.Is(err, io.ErrClosedPipe) {
 		return nil
 	}
 	return err

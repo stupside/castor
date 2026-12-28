@@ -32,17 +32,6 @@ func (p Plan) Cautious() (Plan, bool) {
 	return plan, changed
 }
 
-// Pace returns tightest positive pace imposed on any input (zero if none).
-func (p Plan) Pace() float64 {
-	var pace float64
-	for _, policy := range p {
-		if policy.Pace.Realtime > 0 && (pace == 0 || policy.Pace.Realtime < pace) {
-			pace = policy.Pace.Realtime
-		}
-	}
-	return pace
-}
-
 // Encoding is the plan an encode reads a source with: every input under the ceiling, or with none, only segmented inputs paced.
 func (p Plan) Encoding(program media.Program, ceiling Pace) Plan {
 	plan := maps.Clone(p)

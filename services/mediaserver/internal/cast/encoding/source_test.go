@@ -22,8 +22,18 @@ var formats = source.Formats{hls.Format{}, dash.Format{}}
 
 func TestEachInputIsOpenedOnItsOwnTerms(t *testing.T) {
 	program := mustProgram(t, media.Program{Inputs: []media.Input{
-		{ID: "picture", URL: mustURL(t, "https://video.test/master.m3u8"), Headers: http.Header{"X-Video-Token": {"v"}}, ContentType: media.HLS},
-		{ID: "sound", URL: mustURL(t, "https://audio.test/track.m4a"), Headers: http.Header{"X-Audio-Token": {"a"}}, ContentType: media.MP4},
+		{
+			ID:          "picture",
+			URL:         mustURL(t, "https://video.test/master.m3u8"),
+			Headers:     http.Header{"X-Video-Token": {"v"}},
+			ContentType: media.HLS,
+		},
+		{
+			ID:          "sound",
+			URL:         mustURL(t, "https://audio.test/track.m4a"),
+			Headers:     http.Header{"X-Audio-Token": {"a"}},
+			ContentType: media.MP4,
+		},
 	}, Tracks: []media.TrackRef{
 		{Input: "picture", Kind: media.TrackVideo},
 		{Input: "sound", Kind: media.TrackAudio, Index: 2},
@@ -43,14 +53,17 @@ func TestEachInputIsOpenedOnItsOwnTerms(t *testing.T) {
 			"-readrate", "2.0", "-readrate_initial_burst", "90",
 		}, ffmpeg.ProtocolArgs(), []string{
 			"-rw_timeout", "1000000",
-			"-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "60", "-reconnect_on_http_error", "429,500,502,503,504",
+			"-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "60", "-reconnect_on_http_error",
+			"429,500,502,503,504",
 			"-headers", "X-Video-Token: v\r\n",
-			"-f", "hls", "-http_seekable", "0", "-http_persistent", "0", "-prefer_x_start", "1", "-allowed_extensions", "ALL", "-allowed_segment_extensions", "ALL",
+			"-f", "hls", "-http_seekable", "0", "-http_persistent", "0", "-prefer_x_start", "1", "-allowed_extensions",
+			"ALL", "-allowed_segment_extensions", "ALL",
 			"-extension_picky", "0", "-seg_format_options", "extension_picky=0",
 			"-seg_max_retry", "4", "-i", "https://video.test/master.m3u8",
 		}),
 		slices.Concat(demuxFlags, ffmpeg.ProtocolArgs(), []string{"-rw_timeout", "2000000",
-			"-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "60", "-reconnect_on_http_error", "429,500,502,503,504",
+			"-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "60", "-reconnect_on_http_error",
+			"429,500,502,503,504",
 			"-headers", "X-Audio-Token: a\r\n", "-i", "https://audio.test/track.m4a"}),
 		{"-map", "0:V:0", "-map", "1:a:2"},
 	} {
@@ -62,7 +75,9 @@ func TestEachInputIsOpenedOnItsOwnTerms(t *testing.T) {
 
 func TestOnlySelectedTracksAreMapped(t *testing.T) {
 	program := mustProgram(t, media.Program{
-		Inputs:     []media.Input{{ID: "silent", URL: mustURL(t, "https://media.test/silent.mp4"), ContentType: media.MP4}},
+		Inputs: []media.Input{
+			{ID: "silent", URL: mustURL(t, "https://media.test/silent.mp4"), ContentType: media.MP4},
+		},
 		Tracks:     []media.TrackRef{{Input: "silent", Kind: media.TrackVideo, Optional: true}},
 		ClockInput: "silent",
 		EndPolicy:  media.EndAtLongest,
@@ -104,7 +119,10 @@ func TestOnlySeparateLiveInputsBoundTheShortestBuffer(t *testing.T) {
 			video, sound := tt.inputs[0].ID, tt.inputs[len(tt.inputs)-1].ID
 			program := mustProgram(t, media.Program{
 				Inputs: tt.inputs, EndPolicy: tt.end, ClockInput: video,
-				Tracks: []media.TrackRef{{Input: video, Kind: media.TrackVideo}, {Input: sound, Kind: media.TrackAudio}},
+				Tracks: []media.TrackRef{
+					{Input: video, Kind: media.TrackVideo},
+					{Input: sound, Kind: media.TrackAudio},
+				},
 			})
 			plan := fetch.ForProgram(program, time.Second)
 			if tt.unpaced != "" {
@@ -113,8 +131,13 @@ func TestOnlySeparateLiveInputsBoundTheShortestBuffer(t *testing.T) {
 
 			source := mustProgramSource(t, program, plan)
 			for name, args := range map[string][]string{
-				"pull":   mustPullArgs(t, copyingPull(source)),
-				"encode": mustEncodeArgs(t, EncodeOptions{Input: FromSource(source), Format: mpegtsFormat, Video: codec.CopyVideo(), Audio: aacAudio}),
+				"pull": mustPullArgs(t, copyingPull(source)),
+				"encode": mustEncodeArgs(t, EncodeOptions{
+					Input:  FromSource(source),
+					Format: mpegtsFormat,
+					Video:  codec.CopyVideo(),
+					Audio:  aacAudio,
+				}),
 			} {
 				if slices.Contains(args, "-shortest") != (tt.end == media.EndAtShortest) {
 					t.Errorf("%s: wrong end policy in %q", name, args)
@@ -131,13 +154,21 @@ func TestOffsetsAndEndPolicyAreRendered(t *testing.T) {
 	program := mustProgram(t, media.Program{Inputs: []media.Input{
 		{ID: "video", URL: mustURL(t, "https://media.test/video.mp4"), ContentType: media.MP4},
 		{ID: "audio", URL: mustURL(t, "https://media.test/audio.m4a"), ContentType: media.MP4},
-	}, Tracks: []media.TrackRef{{Input: "video", Kind: media.TrackVideo}, {Input: "audio", Kind: media.TrackAudio}}, ClockInput: "video",
+	}, Tracks: []media.TrackRef{
+		{Input: "video", Kind: media.TrackVideo},
+		{Input: "audio", Kind: media.TrackAudio},
+	}, ClockInput: "video",
 		Offsets:   map[media.InputID]time.Duration{"audio": 1250 * time.Millisecond},
 		EndPolicy: media.EndAtShortest})
 	source := mustProgramSource(t, program, nil)
 	for name, args := range map[string][]string{
-		"pull":   mustPullArgs(t, copyingPull(source)),
-		"encode": mustEncodeArgs(t, EncodeOptions{Input: FromSource(source), Format: mp4Format, Video: codec.CopyVideo(), Audio: aacAudio}),
+		"pull": mustPullArgs(t, copyingPull(source)),
+		"encode": mustEncodeArgs(t, EncodeOptions{
+			Input:  FromSource(source),
+			Format: mp4Format,
+			Video:  codec.CopyVideo(),
+			Audio:  aacAudio,
+		}),
 	} {
 		if !containsSequence(args, []string{"-itsoffset", "1.25", "-i", "https://media.test/audio.m4a"}) {
 			t.Errorf("%s: audio offset is not attached to its input: %q", name, args)
@@ -151,8 +182,18 @@ func TestOffsetsAndEndPolicyAreRendered(t *testing.T) {
 // A probe opens each input on the terms its read will, so what it measures is what the read gets.
 func TestAProbeOpensEachInputAsItsReadWill(t *testing.T) {
 	program := mustProgram(t, media.Program{Inputs: []media.Input{
-		{ID: "picture", URL: mustURL(t, "https://video.test/live.m3u8"), Headers: http.Header{"X-Video": {"v"}}, ContentType: media.HLS},
-		{ID: "sound", URL: mustURL(t, "https://audio.test/sound.m4a"), Headers: http.Header{"X-Audio": {"a"}}, ContentType: media.MP4},
+		{
+			ID:          "picture",
+			URL:         mustURL(t, "https://video.test/live.m3u8"),
+			Headers:     http.Header{"X-Video": {"v"}},
+			ContentType: media.HLS,
+		},
+		{
+			ID:          "sound",
+			URL:         mustURL(t, "https://audio.test/sound.m4a"),
+			Headers:     http.Header{"X-Audio": {"a"}},
+			ContentType: media.MP4,
+		},
 	}, Tracks: []media.TrackRef{
 		{Input: "picture", Kind: media.TrackVideo},
 		{Input: "sound", Kind: media.TrackAudio, Index: 1},
@@ -172,7 +213,8 @@ func TestAProbeOpensEachInputAsItsReadWill(t *testing.T) {
 			}
 		}
 	}
-	if len(inputs) != 2 || inputs[0].URL != "https://video.test/live.m3u8" || inputs[1].URL != "https://audio.test/sound.m4a" {
+	if len(inputs) != 2 || inputs[0].URL != "https://video.test/live.m3u8" ||
+		inputs[1].URL != "https://audio.test/sound.m4a" {
 		t.Errorf("probe inputs = %+v, want each input in program order", inputs)
 	}
 }
@@ -228,8 +270,18 @@ func TestAProgramWithASeamDeclaresItsDiscontinuityThresholdOnce(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			program := mustProgram(t, media.Program{Inputs: []media.Input{
-				{ID: "picture", URL: mustURL(t, "https://video.test/master.m3u8"), ContentType: media.HLS, Fetch: tt.fetch[0]},
-				{ID: "sound", URL: mustURL(t, "https://audio.test/sound.m3u8"), ContentType: media.HLS, Fetch: tt.fetch[1]},
+				{
+					ID:          "picture",
+					URL:         mustURL(t, "https://video.test/master.m3u8"),
+					ContentType: media.HLS,
+					Fetch:       tt.fetch[0],
+				},
+				{
+					ID:          "sound",
+					URL:         mustURL(t, "https://audio.test/sound.m3u8"),
+					ContentType: media.HLS,
+					Fetch:       tt.fetch[1],
+				},
 			}, Tracks: []media.TrackRef{
 				{Input: "picture", Kind: media.TrackVideo},
 				{Input: "sound", Kind: media.TrackAudio},
@@ -250,7 +302,10 @@ func TestAResumedProgramSeeksEveryInputBeforeOpeningIt(t *testing.T) {
 	program := mustProgram(t, media.Program{Inputs: []media.Input{
 		{ID: "video", URL: mustURL(t, "https://media.test/video.mp4"), ContentType: media.MP4},
 		{ID: "audio", URL: mustURL(t, "https://media.test/audio.m4a"), ContentType: media.MP4},
-	}, Tracks: []media.TrackRef{{Input: "video", Kind: media.TrackVideo}, {Input: "audio", Kind: media.TrackAudio}}, ClockInput: "video",
+	}, Tracks: []media.TrackRef{
+		{Input: "video", Kind: media.TrackVideo},
+		{Input: "audio", Kind: media.TrackAudio},
+	}, ClockInput: "video",
 		EndPolicy: media.EndAtShortest, Start: 816500 * time.Millisecond})
 	args := mustPullArgs(t, copyingPull(mustProgramSource(t, program, nil)))
 	for _, input := range []string{"video.mp4", "audio.m4a"} {
@@ -264,8 +319,13 @@ func TestAKeptTimelineOpensEveryInputAtTheStartWithoutRealigningIt(t *testing.T)
 	program := mustProgram(t, media.Program{Inputs: []media.Input{
 		{ID: "video", URL: mustURL(t, "https://media.test/video.mp4"), ContentType: media.MP4},
 		{ID: "audio", URL: mustURL(t, "https://media.test/audio.m4a"), ContentType: media.MP4},
-	}, Tracks: []media.TrackRef{{Input: "video", Kind: media.TrackVideo}, {Input: "audio", Kind: media.TrackAudio}}, ClockInput: "video",
-		Offsets: map[media.InputID]time.Duration{"audio": 1250 * time.Millisecond}, EndPolicy: media.EndAtShortest, Start: 10 * time.Second})
+	}, Tracks: []media.TrackRef{
+		{Input: "video", Kind: media.TrackVideo},
+		{Input: "audio", Kind: media.TrackAudio},
+	}, ClockInput: "video",
+		Offsets: map[media.InputID]time.Duration{
+			"audio": 1250 * time.Millisecond,
+		}, EndPolicy: media.EndAtShortest, Start: 10 * time.Second})
 	opts := copyingPull(mustProgramSource(t, program, nil))
 	opts.KeepTimeline = true
 	args := mustPullArgs(t, opts)

@@ -13,7 +13,7 @@ import (
 // stopTimeout bounds the stop a closing cast sends its device.
 const stopTimeout = 3 * time.Second
 
-// HolderTimeout bounds asking a device whose stream it holds, short enough that a Stop asked for after it still goes out within stopTimeout.
+// HolderTimeout leaves a Stop asked for after it the time to go out within stopTimeout.
 const HolderTimeout = time.Second
 
 // reconnecting is the device a cast lends, so later attempts still reach it after its connection is gone.
@@ -44,11 +44,9 @@ func (r *reconnecting) Play(ctx context.Context, playback Playback) error {
 	if cerr != nil {
 		return fmt.Errorf("%w; connecting again: %w", err, cerr)
 	}
-	if r.owner != nil {
-		if err := r.owner.claimResolved(ctx, at); err != nil {
-			_ = fresh.Close()
-			return err
-		}
+	if err := r.owner.claimResolved(ctx, at); err != nil {
+		_ = fresh.Close()
+		return err
 	}
 	stale := r.cur.Swap(&link{device: fresh, target: at})
 	_ = stale.device.Close()

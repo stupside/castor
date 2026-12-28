@@ -52,7 +52,10 @@ func TestAServerWithATokenAnswersOnlyThoseCarryingItButHealthChecksAndDevices(t 
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound || strings.Contains(string(body), "token") {
-		t.Errorf("a device fetching the media route was answered %d %q, want not found rather than asked for a token it never has", resp.StatusCode, body)
+		t.Errorf(
+			"a device fetching the media route was answered %d %q, want not found rather than asked for a token it never has",
+			resp.StatusCode, body,
+		)
 	}
 }
 
@@ -68,7 +71,8 @@ func TestFailedAddressDiscoveryReleasesTheListenPort(t *testing.T) {
 	t.Setenv("CASTOR_SERVERS__MEDIA__NETWORK__INTERFACE", "castor-interface-that-does-not-exist")
 	cmd := Command()
 	cmd.Flags = []cli.Flag{&cli.StringFlag{Name: "config", Value: filepath.Join(t.TempDir(), "absent.yaml")}}
-	if err := cmd.Run(t.Context(), []string{"media-server"}); err == nil || !strings.Contains(err.Error(), "resolving where devices reach this server") {
+	if err := cmd.Run(t.Context(), []string{"media-server"}); err == nil ||
+		!strings.Contains(err.Error(), "resolving where devices reach this server") {
 		t.Fatalf("starting on an absent interface: %v", err)
 	}
 	reopened, err := net.Listen("tcp", addr)

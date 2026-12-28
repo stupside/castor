@@ -104,7 +104,8 @@ func TestDialKeepsTCPFailuresSeparateFromRejectedHandshakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = dial(t.Context(), address, nil)
-	if _, handshake := errors.AsType[*handshakeError](err); err == nil || handshake || strings.Contains(err.Error(), "profile classic") {
+	if _, handshake := errors.AsType[*handshakeError](err); err == nil || handshake ||
+		strings.Contains(err.Error(), "profile classic") {
 		t.Fatalf("dial error = %v, want only a TCP failure", err)
 	}
 

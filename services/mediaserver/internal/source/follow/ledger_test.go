@@ -38,7 +38,9 @@ func TestAnEncoderThatNumbersFromZeroAgainKeepsTheTimelineMovingForward(t *testi
 	if got := count(lines, "#EXT-X-DISCONTINUITY"); got != 1 {
 		t.Errorf("marked %d seams, want the one restart:\n%s", got, l.Render(asListed))
 	}
-	if !strings.Contains(string(l.Render(asListed)), "#EXT-X-DISCONTINUITY\n#EXTINF:1.000000,\nhttps://origin.example/b000.ts") {
+	if !strings.Contains(
+		string(l.Render(asListed)), "#EXT-X-DISCONTINUITY\n#EXTINF:1.000000,\nhttps://origin.example/b000.ts",
+	) {
 		t.Errorf("the seam is not in front of the restarted encoder's first segment:\n%s", l.Render(asListed))
 	}
 }
@@ -116,7 +118,10 @@ func TestASeamKeepsItsDiscontinuityNumberOnceItsTagScrollsOff(t *testing.T) {
 	// b000 now opens the playlist, so the tag in front of it is gone and the sequence must count it.
 	lines := playlist(&l)
 	if slices.Contains(lines, "#EXT-X-DISCONTINUITY") || count(lines, "#EXT-X-DISCONTINUITY-SEQUENCE:1") != 1 {
-		t.Errorf("the seam whose tag scrolled off is not counted, so its segments' discontinuity number went back:\n%s", l.Render(asListed))
+		t.Errorf(
+			"the seam whose tag scrolled off is not counted, so its segments' discontinuity number went back:\n%s",
+			l.Render(asListed),
+		)
 	}
 }
 
@@ -127,7 +132,10 @@ func TestAStartMeasuredFromTheOriginsFirstSegmentIsMovedOntoTheLedgers(t *testin
 	w.Start = &timeline.Start{Offset: 2 * time.Second, Precise: true}
 	l.Merge(w)
 	if !strings.Contains(string(l.Render(asListed)), "#EXT-X-START:TIME-OFFSET=5.000000,PRECISE=YES\n") {
-		t.Errorf("the start was not rebased by the three segments the ledger holds before the origin's first:\n%s", l.Render(asListed))
+		t.Errorf(
+			"the start was not rebased by the three segments the ledger holds before the origin's first:\n%s",
+			l.Render(asListed),
+		)
 	}
 	w.Start = &timeline.Start{Offset: 0}
 	l.Merge(w)
@@ -155,9 +163,16 @@ func TestKeysAndInitSectionsAreWrittenWhereTheyChange(t *testing.T) {
 	var l ledger
 	w := listed("a", 0, 3)
 	for i := range w.Segments {
-		w.Segments[i].Map = &timeline.Map{URI: "https://origin.example/init.mp4", Range: timeline.Range{Offset: 0, Length: 720}}
+		w.Segments[i].Map = &timeline.Map{
+			URI:   "https://origin.example/init.mp4",
+			Range: timeline.Range{Offset: 0, Length: 720},
+		}
 		w.Segments[i].Range = timeline.Range{Offset: int64(720 + i*1000), Length: 1000}
-		w.Segments[i].Key = timeline.Key{Method: "AES-128", URI: "https://origin.example/k", IV: fmt.Sprintf("0x%032x", i)}
+		w.Segments[i].Key = timeline.Key{
+			Method: "AES-128",
+			URI:    "https://origin.example/k",
+			IV:     fmt.Sprintf("0x%032x", i),
+		}
 	}
 	w.Segments[3].Key = timeline.Key{}
 	l.Merge(w)
@@ -317,7 +332,9 @@ func TestAnEncoderRestartedInAnotherDirectoryIsNotTheOneBefore(t *testing.T) {
 	var l ledger
 	l.Merge(run("run1", 3))
 	if broke := l.Merge(run("run2", 1)); broke.Restarts != 1 || l.next != 6 {
-		t.Errorf("restart = %+v with %d segments published, want one restart and 6:\n%s", broke, l.next, l.Render(asListed))
+		t.Errorf(
+			"restart = %+v with %d segments published, want one restart and 6:\n%s", broke, l.next, l.Render(asListed),
+		)
 	}
 }
 

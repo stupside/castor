@@ -118,7 +118,12 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 			uri:        target + "-old",
 			wantError:  "different URI",
 		},
-		{name: "701 while no media is present", playFaults: []int{701}, state: "NO_MEDIA_PRESENT", wantError: "NO_MEDIA_PRESENT"},
+		{
+			name:       "701 while no media is present",
+			playFaults: []int{701},
+			state:      "NO_MEDIA_PRESENT",
+			wantError:  "NO_MEDIA_PRESENT",
+		},
 		{
 			name:       "701 with renderer error",
 			playFaults: []int{701},
@@ -162,27 +167,122 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 			state:         "TRANSITIONING",
 			wantError:     "deadline exceeded",
 		},
-		{name: "URI unanswered after 705", playFaults: []int{705}, state: "STOPPED", query: "GetMediaInfo", wantDuration: playTransitionTimeout, wantError: "deadline exceeded"},
-		{name: "705 on another stream", playFaults: []int{705}, state: "STOPPED", uri: target + "-old", wantError: "different URI"},
+		{
+			name:         "URI unanswered after 705",
+			playFaults:   []int{705},
+			state:        "STOPPED",
+			query:        "GetMediaInfo",
+			wantDuration: playTransitionTimeout,
+			wantError:    "deadline exceeded",
+		},
+		{
+			name:       "705 on another stream",
+			playFaults: []int{705},
+			state:      "STOPPED",
+			uri:        target + "-old",
+			wantError:  "different URI",
+		},
 		{name: "705 when already playing", playFaults: []int{705}, state: "PLAYING", uri: target, want: true},
-		{name: "701 then 705", playFaults: []int{701, 705}, state: "PAUSED_PLAYBACK", uri: target, wantRetry: 2, want: true},
-		{name: "mixed attempt limit", playFaults: []int{705, 701, 705, 701, 705}, state: "STOPPED", uri: target, wantRetry: 4, wantDuration: 4 * playTransitionPoll, wantError: "attempt limit"},
-		{name: "705 budget includes first Play", playFaults: []int{705}, firstPlayTime: 7900 * time.Millisecond, state: "STOPPED", uri: target, wantDuration: playTransitionTimeout, wantError: "deadline exceeded"},
-		{name: "cancel during backoff", noProbe: true, playFaults: []int{705}, state: "STOPPED", uri: target, cancelAt: "backoff", wantDuration: 150 * time.Millisecond},
-		{name: "unacknowledged second Play", playFaults: []int{701}, state: "PLAYING", states: []string{"STOPPED"}, uri: target, play: "timeout", wantRetry: 1, want: true, wantDuration: playTransitionTimeout},
-		{name: "second Play timed out while stopped", playFaults: []int{705}, state: "STOPPED", uri: target, play: "timeout", wantRetry: 1, wantError: "deadline exceeded", wantDuration: playTransitionTimeout},
-		{name: "error despite playing after timeout", play: "timeout", state: "PLAYING", status: "ERROR_OCCURRED", uri: target},
-		{name: "playing despite timeout", play: "timeout", wantDuration: actionTimeout, state: "PLAYING", uri: target, want: true},
-		{name: "playing despite timeout, naming the stream its own way", play: "timeout", wantDuration: actionTimeout, state: "PLAYING", uri: " " + strings.ToUpper(target) + " ", want: true},
+		{
+			name:       "701 then 705",
+			playFaults: []int{701, 705},
+			state:      "PAUSED_PLAYBACK",
+			uri:        target,
+			wantRetry:  2,
+			want:       true,
+		},
+		{
+			name:         "mixed attempt limit",
+			playFaults:   []int{705, 701, 705, 701, 705},
+			state:        "STOPPED",
+			uri:          target,
+			wantRetry:    4,
+			wantDuration: 4 * playTransitionPoll,
+			wantError:    "attempt limit",
+		},
+		{
+			name:          "705 budget includes first Play",
+			playFaults:    []int{705},
+			firstPlayTime: 7900 * time.Millisecond,
+			state:         "STOPPED",
+			uri:           target,
+			wantDuration:  playTransitionTimeout,
+			wantError:     "deadline exceeded",
+		},
+		{
+			name:         "cancel during backoff",
+			noProbe:      true,
+			playFaults:   []int{705},
+			state:        "STOPPED",
+			uri:          target,
+			cancelAt:     "backoff",
+			wantDuration: 150 * time.Millisecond,
+		},
+		{
+			name:         "unacknowledged second Play",
+			playFaults:   []int{701},
+			state:        "PLAYING",
+			states:       []string{"STOPPED"},
+			uri:          target,
+			play:         "timeout",
+			wantRetry:    1,
+			want:         true,
+			wantDuration: playTransitionTimeout,
+		},
+		{
+			name:         "second Play timed out while stopped",
+			playFaults:   []int{705},
+			state:        "STOPPED",
+			uri:          target,
+			play:         "timeout",
+			wantRetry:    1,
+			wantError:    "deadline exceeded",
+			wantDuration: playTransitionTimeout,
+		},
+		{
+			name:   "error despite playing after timeout",
+			play:   "timeout",
+			state:  "PLAYING",
+			status: "ERROR_OCCURRED",
+			uri:    target,
+		},
+		{
+			name:         "playing despite timeout",
+			play:         "timeout",
+			wantDuration: actionTimeout,
+			state:        "PLAYING",
+			uri:          target,
+			want:         true,
+		},
+		{
+			name:         "playing despite timeout, naming the stream its own way",
+			play:         "timeout",
+			wantDuration: actionTimeout,
+			state:        "PLAYING",
+			uri:          " " + strings.ToUpper(target) + " ",
+			want:         true,
+		},
 		{name: "still stopped", play: "timeout", state: "STOPPED", uri: target},
 		{name: "still buffering", play: "timeout", state: "TRANSITIONING", uri: target},
 		{name: "playing another stream", play: "timeout", state: "PLAYING", uri: target + "-old"},
 		{name: "state unanswered", play: "timeout", query: "GetTransportInfo"},
-		{name: "URI unanswered", play: "timeout", wantDuration: heldPlayPatience + actionTimeout, state: "PLAYING", query: "GetMediaInfo"},
+		{
+			name:         "URI unanswered",
+			play:         "timeout",
+			wantDuration: heldPlayPatience + actionTimeout,
+			state:        "PLAYING",
+			query:        "GetMediaInfo",
+		},
 		{name: "explicit refusal", noProbe: true, play: "refused", state: "PLAYING", uri: target},
 		{name: "SOAP refusal", noProbe: true, playFaults: []int{501}, state: "PLAYING", uri: target},
 		{name: "cancelled", noProbe: true, play: "timeout", state: "PLAYING", uri: target, cancelAt: "Play"},
-		{name: "cancelled during confirmation", play: "timeout", state: "PLAYING", query: "GetMediaInfo", cancelAt: "GetMediaInfo"},
+		{
+			name:     "cancelled during confirmation",
+			play:     "timeout",
+			state:    "PLAYING",
+			query:    "GetMediaInfo",
+			cancelAt: "GetMediaInfo",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -235,7 +335,10 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 						fault, locks = transportLocked, locks[1:]
 					}
 					if fault != 0 {
-						body := fmt.Sprintf(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>%d</errorCode><errorDescription>Transition not available</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`, fault)
+						body := fmt.Sprintf(
+							`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>%d</errorCode><errorDescription>Transition not available</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`,
+							fault,
+						)
 						return &http.Response{
 							StatusCode:    http.StatusInternalServerError,
 							Body:          io.NopCloser(strings.NewReader(body)),
@@ -250,12 +353,14 @@ func TestAPlayTimeoutNeedsConfirmationOfTheRequestedStream(t *testing.T) {
 							state = tt.states[polls]
 						}
 						polls++
-						body = "<CurrentTransportState>" + state + "</CurrentTransportState><CurrentTransportStatus>" + tt.status + "</CurrentTransportStatus>"
+						body = "<CurrentTransportState>" + state + "</CurrentTransportState><CurrentTransportStatus>" +
+							tt.status + "</CurrentTransportStatus>"
 					case "GetMediaInfo":
 						body = "<CurrentURI>" + tt.uri + "</CurrentURI>"
 					}
 					body = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:` + action +
-						`Response xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">` + body + `</u:` + action + `Response></s:Body></s:Envelope>`
+						`Response xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">` + body + `</u:` + action +
+						`Response></s:Body></s:Envelope>`
 					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 				})
 				_, sinks := parseSinkProtocolInfo("http-get:*:video/mp2t:*")
@@ -360,7 +465,11 @@ func (r *playingDevice) RoundTrip(*http.Request) (*http.Response, error) {
 		`<u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">` +
 		`<CurrentTransportState>PLAYING</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>` +
 		`</u:GetTransportInfoResponse></s:Body></s:Envelope>`
-	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
+	return &http.Response{
+		StatusCode:    http.StatusOK,
+		Body:          io.NopCloser(strings.NewReader(body)),
+		ContentLength: int64(len(body)),
+	}, nil
 }
 
 func TestDLNAAnswersWhenTheCastEnds(t *testing.T) {
@@ -420,11 +529,21 @@ func renderer(answer func(action string) string) *session {
 				_, action, _ = strings.Cut(strings.Trim(values[0], `"`), "#")
 			}
 		}
-		body := `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:` + action + `Response xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">` +
+		body := `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:` +
+			action + `Response xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">` +
 			answer(action) + `</u:` + action + `Response></s:Body></s:Envelope>`
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
+		return &http.Response{
+			StatusCode:    http.StatusOK,
+			Body:          io.NopCloser(strings.NewReader(body)),
+			ContentLength: int64(len(body)),
+		}, nil
 	})
-	return &session{transport: goupnp.ServiceClient{SOAPClient: client, Service: &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"}}}
+	return &session{
+		transport: goupnp.ServiceClient{
+			SOAPClient: client,
+			Service:    &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"},
+		},
+	}
 }
 
 func TestADeviceThatStopsWithAnErrorFailsTheCast(t *testing.T) {
@@ -435,7 +554,11 @@ func TestADeviceThatStopsWithAnErrorFailsTheCast(t *testing.T) {
 	}{
 		{"stopped after playing", []string{"PLAYING OK", "STOPPED OK"}, false},
 		{"stopped with an error after playing", []string{"PLAYING OK", "STOPPED ERROR_OCCURRED"}, true},
-		{"an error left from an earlier playback", []string{"STOPPED ERROR_OCCURRED", "PLAYING OK", "STOPPED OK"}, false},
+		{
+			"an error left from an earlier playback",
+			[]string{"STOPPED ERROR_OCCURRED", "PLAYING OK", "STOPPED OK"},
+			false,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -443,7 +566,8 @@ func TestADeviceThatStopsWithAnErrorFailsTheCast(t *testing.T) {
 				dev := renderer(func(string) string {
 					state, status, _ := strings.Cut(tt.script[min(polls, len(tt.script)-1)], " ")
 					polls++
-					return "<CurrentTransportState>" + state + "</CurrentTransportState><CurrentTransportStatus>" + status + "</CurrentTransportStatus>"
+					return "<CurrentTransportState>" + state + "</CurrentTransportState><CurrentTransportStatus>" +
+						status + "</CurrentTransportStatus>"
 				})
 				err := dev.AwaitEnd(t.Context())
 				if _, failed := errors.AsType[*device.PlaybackError](err); failed != tt.fails || !failed && err != nil {
@@ -463,7 +587,8 @@ func TestADevicePositionSaysWhetherItsViewerHoldsIt(t *testing.T) {
 			if action == "GetPositionInfo" {
 				return "<RelTime>0:01:30</RelTime>"
 			}
-			return "<CurrentTransportState>" + state + "</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus>"
+			return "<CurrentTransportState>" + state +
+				"</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus>"
 		})
 		want := device.Playhead{At: 90 * time.Second, Paused: paused}
 		if got, err := dev.Position(t.Context()); err != nil || got != want {
@@ -488,15 +613,30 @@ func TestARendererThatTakesANewStreamOnlyOnceStoppedIsStoppedFirst(t *testing.T)
 		if action == "SetAVTransportURI" && !stopped {
 			// LG's answer to a new stream while it holds a paused one.
 			body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>701</errorCode><errorDescription>Transition not available</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`
-			return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
+			return &http.Response{
+				StatusCode:    http.StatusInternalServerError,
+				Body:          io.NopCloser(strings.NewReader(body)),
+				ContentLength: int64(len(body)),
+			}, nil
 		}
-		body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:` + action + `Response xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:` + action + `Response></s:Body></s:Envelope>`
+		body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:` + action +
+			`Response xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"></u:` + action +
+			`Response></s:Body></s:Envelope>`
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	_, sinks := parseSinkProtocolInfo("http-get:*:video/mp2t:*")
-	s := &session{transport: goupnp.ServiceClient{SOAPClient: client, Service: &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"}}, sinks: sinks}
+	s := &session{
+		transport: goupnp.ServiceClient{
+			SOAPClient: client,
+			Service:    &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"},
+		},
+		sinks: sinks,
+	}
 	u, _ := url.Parse("http://192.0.2.1:8080/media/stream")
-	if err := s.Play(t.Context(), device.Playback{URL: u, Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS)}); err != nil {
+	if err := s.Play(t.Context(), device.Playback{
+		URL:  u,
+		Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS),
+	}); err != nil {
 		t.Fatalf("Play() = %v; actions %v", err, actions)
 	}
 	if want := []string{"SetAVTransportURI", "Stop", "SetAVTransportURI", "Play"}; !slices.Equal(actions, want) {
@@ -521,16 +661,27 @@ func TestAStopRefusedWithNothingLoadedHasNothingToStop(t *testing.T) {
 		client.HTTPClient.Transport = actionTransport(func(r *http.Request) (*http.Response, error) {
 			stop := false
 			for name, values := range r.Header {
-				stop = stop || strings.EqualFold(name, "SOAPAction") && len(values) > 0 && strings.HasSuffix(strings.Trim(values[0], `"`), "#Stop")
+				stop = stop ||
+					strings.EqualFold(name, "SOAPAction") && len(values) > 0 &&
+						strings.HasSuffix(strings.Trim(values[0], `"`), "#Stop")
 			}
 			if stop {
 				body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>` + strconv.Itoa(tt.code) + `</errorCode><errorDescription>Refused</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`
-				return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
+				return &http.Response{
+					StatusCode:    http.StatusInternalServerError,
+					Body:          io.NopCloser(strings.NewReader(body)),
+					ContentLength: int64(len(body)),
+				}, nil
 			}
 			body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>` + tt.state + `</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus></u:GetTransportInfoResponse></s:Body></s:Envelope>`
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})
-		s := &session{transport: goupnp.ServiceClient{SOAPClient: client, Service: &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"}}}
+		s := &session{
+			transport: goupnp.ServiceClient{
+				SOAPClient: client,
+				Service:    &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"},
+			},
+		}
 		if err := s.stop(t.Context()); (err != nil) != tt.refused || tt.refused && !upnpError(err, tt.code) {
 			t.Errorf("Stop answered %d while %s = %v, want a refusal %v", tt.code, tt.state, err, tt.refused)
 		}
@@ -552,7 +703,7 @@ func TestACancelWhileTheTransportStaysLockedCarriesItsCause(t *testing.T) {
 
 const hangs = -1
 
-// misbehaving is a renderer that may hang on an action or refuse it: before says so of each, with hangs, a UPnP error code, or 0 to let it be answered.
+// misbehaving is a renderer whose before says of each action: hangs, a UPnP error code, or 0 to let it be answered.
 func misbehaving(answer func(action string) string, before func(action string) int) *session {
 	s := renderer(answer)
 	client := &s.transport.SOAPClient.HTTPClient
@@ -575,8 +726,15 @@ func misbehaving(answer func(action string) string, before func(action string) i
 			<-r.Context().Done()
 			return nil, r.Context().Err()
 		default:
-			body := fmt.Sprintf(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>%d</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>`, code)
-			return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
+			body := fmt.Sprintf(
+				`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>%d</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>`,
+				code,
+			)
+			return &http.Response{
+				StatusCode:    http.StatusInternalServerError,
+				Body:          io.NopCloser(strings.NewReader(body)),
+				ContentLength: int64(len(body)),
+			}, nil
 		}
 	})
 	_, s.sinks = parseSinkProtocolInfo("http-get:*:video/mp2t:*")
@@ -623,9 +781,30 @@ func TestAStreamTheRendererWasHandedWithoutAnsweringIsStopped(t *testing.T) {
 		stops         int
 	}{
 		{name: "the first stream unanswered", failing: []string{first}, holds: first, fault: hangs, stops: 1},
-		{name: "a later stream unanswered but taken", played: first, failing: []string{second}, holds: second, fault: hangs, stops: 1},
-		{name: "a later stream unanswered and not taken", played: first, failing: []string{second}, holds: first, fault: hangs, stops: 1},
-		{name: "two later streams unanswered and neither taken", played: first, failing: []string{second, third}, holds: first, fault: hangs, stops: 1},
+		{
+			name:    "a later stream unanswered but taken",
+			played:  first,
+			failing: []string{second},
+			holds:   second,
+			fault:   hangs,
+			stops:   1,
+		},
+		{
+			name:    "a later stream unanswered and not taken",
+			played:  first,
+			failing: []string{second},
+			holds:   first,
+			fault:   hangs,
+			stops:   1,
+		},
+		{
+			name:    "two later streams unanswered and neither taken",
+			played:  first,
+			failing: []string{second, third},
+			holds:   first,
+			fault:   hangs,
+			stops:   1,
+		},
 		{name: "the first stream refused", failing: []string{first}, fault: 716},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -751,7 +930,8 @@ func TestACastEndsOnceAnotherSenderTakesTheRenderer(t *testing.T) {
 func TestAStreamAnotherSenderHandedTheRendererIsNotStopped(t *testing.T) {
 	const ours = "http://192.0.2.1:8080/media/stream"
 	for current, stops := range map[string]bool{
-		ours: true, "": true, "NOT_IMPLEMENTED": true, " " + ours + " ": true, "HTTP://192.0.2.1:8080/MEDIA/stream": true,
+		ours: true, "": true, "NOT_IMPLEMENTED": true, " " + ours +
+			" ": true, "HTTP://192.0.2.1:8080/MEDIA/stream": true,
 		"http://192.0.2.99/other.mp4": false,
 	} {
 		var stopped atomic.Bool
@@ -766,7 +946,10 @@ func TestAStreamAnotherSenderHandedTheRendererIsNotStopped(t *testing.T) {
 		})
 		_, s.sinks = parseSinkProtocolInfo("http-get:*:video/mp2t:*")
 		u, _ := url.Parse(ours)
-		if err := s.Play(t.Context(), device.Playback{URL: u, Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS)}); err != nil {
+		if err := s.Play(t.Context(), device.Playback{
+			URL:  u,
+			Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS),
+		}); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Stop(t.Context()); err != nil || stopped.Load() != stops {
@@ -800,14 +983,20 @@ func TestAPlayheadAskedOfTheStreamBeforeAPlayDoesNotTickTheNewOne(t *testing.T) 
 		go func() { _, _ = s.Position(t.Context()); close(asked) }()
 		synctest.Wait()
 		u, _ = url.Parse("http://192.0.2.1:8080/media/second")
-		if err := s.Play(t.Context(), device.Playback{URL: u, Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS)}); err != nil {
+		if err := s.Play(t.Context(), device.Playback{
+			URL:  u,
+			Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS),
+		}); err != nil {
 			t.Fatal(err)
 		}
 		close(held)
 		<-asked
 		rel = "0:00:00"
 		if head, err := s.Position(t.Context()); !errors.Is(err, device.ErrNoPosition) {
-			t.Errorf("a 0:00:00 of the second stream = %v, %v; want no position: the tick seen belonged to the first", head, err)
+			t.Errorf(
+				"a 0:00:00 of the second stream = %v, %v; want no position: the tick seen belonged to the first", head,
+				err,
+			)
 		}
 	})
 }
@@ -827,7 +1016,10 @@ func TestAPlayheadOfTheStreamPlayedUntilPlayLandsDoesNotTickTheNewOne(t *testing
 		_, s.sinks = parseSinkProtocolInfo("http-get:*:video/mp2t:*")
 		for _, stream := range []string{track, "http://192.0.2.1:8080/media/second"} {
 			u, _ := url.Parse(stream)
-			if err := s.Play(t.Context(), device.Playback{URL: u, Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS)}); err != nil {
+			if err := s.Play(t.Context(), device.Playback{
+				URL:  u,
+				Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS),
+			}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -837,7 +1029,9 @@ func TestAPlayheadOfTheStreamPlayedUntilPlayLandsDoesNotTickTheNewOne(t *testing
 		}
 		track, rel = u.String(), "0:00:00"
 		if head, err := s.Position(t.Context()); !errors.Is(err, device.ErrNoPosition) {
-			t.Errorf("a 0:00:00 of the second stream = %v, %v; want no position: only the first was seen moving", head, err)
+			t.Errorf(
+				"a 0:00:00 of the second stream = %v, %v; want no position: only the first was seen moving", head, err,
+			)
 		}
 		rel = "0:00:03"
 		if head, err := s.Position(t.Context()); err != nil || head.At != 3*time.Second {
@@ -879,13 +1073,18 @@ func TestALateAnswerAboutAReplacedStreamKeepsTheNewStreamsTick(t *testing.T) {
 		<-late
 		rel = "0:00:00"
 		if head, err := s.Position(t.Context()); err != nil {
-			t.Errorf("the second stream back at 0:00:00 after it moved = %v, %v; the first's late answer erased its tick", head, err)
+			t.Errorf(
+				"the second stream back at 0:00:00 after it moved = %v, %v; the first's late answer erased its tick",
+				head, err,
+			)
 		}
 	})
 }
 
 func TestARendererNamingItsTrackOtherwiseStillReportsWhereItPlays(t *testing.T) {
-	for _, track := range []string{"", "NOT_IMPLEMENTED", " http://192.0.2.1:8080/media/second ", "HTTP://192.0.2.1:8080/MEDIA/second"} {
+	for _, track := range []string{
+		"", "NOT_IMPLEMENTED", " http://192.0.2.1:8080/media/second ", "HTTP://192.0.2.1:8080/MEDIA/second",
+	} {
 		synctest.Test(t, func(t *testing.T) {
 			s := renderer(func(action string) string {
 				switch action {
@@ -898,9 +1097,15 @@ func TestARendererNamingItsTrackOtherwiseStillReportsWhereItPlays(t *testing.T) 
 			})
 			_, s.sinks = parseSinkProtocolInfo("http-get:*:video/mp2t:*")
 			// The one it plays may be one it was handed before.
-			for _, stream := range []string{"http://192.0.2.1:8080/media/second", "http://192.0.2.1:8080/media/first", "http://192.0.2.1:8080/media/second"} {
+			for _, stream := range []string{
+				"http://192.0.2.1:8080/media/second", "http://192.0.2.1:8080/media/first",
+				"http://192.0.2.1:8080/media/second",
+			} {
 				u, _ := url.Parse(stream)
-				if err := s.Play(t.Context(), device.Playback{URL: u, Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS)}); err != nil {
+				if err := s.Play(t.Context(), device.Playback{
+					URL:  u,
+					Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS),
+				}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -930,9 +1135,18 @@ func TestAPauseTheRendererDoesNotHaveIsRefusedAsUnsupported(t *testing.T) {
 		client.HTTPClient.Transport = actionTransport(func(*http.Request) (*http.Response, error) {
 			// Gigaset's speakers answer Pause with 401 Invalid Action, every time.
 			body := `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>` + code + `</errorCode><errorDescription>Refused</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`
-			return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
+			return &http.Response{
+				StatusCode:    http.StatusInternalServerError,
+				Body:          io.NopCloser(strings.NewReader(body)),
+				ContentLength: int64(len(body)),
+			}, nil
 		})
-		s := &session{transport: goupnp.ServiceClient{SOAPClient: client, Service: &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"}}}
+		s := &session{
+			transport: goupnp.ServiceClient{
+				SOAPClient: client,
+				Service:    &goupnp.Service{ServiceType: "urn:schemas-upnp-org:service:AVTransport:1"},
+			},
+		}
 		err := s.Pause(t.Context())
 		if err == nil || errors.Is(err, device.ErrUnsupported) != unsupported {
 			t.Errorf("Pause answered %s = %v, want unsupported %v", code, err, unsupported)

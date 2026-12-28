@@ -112,7 +112,21 @@ func (*connection) AwaitEnd(ctx context.Context) error {
 }
 
 func (*connection) Capabilities() *mediav1.Capabilities {
-	return &mediav1.Capabilities{Formats: []*mediav1.FormatSupport{{Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_MP4}}, Tracks: &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: device.H264Support(), Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_AAC}}}}}}
+	return &mediav1.Capabilities{
+		Formats: []*mediav1.FormatSupport{
+			{
+				Transport: &mediav1.FormatSupport_Progressive{
+					Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_MP4},
+				},
+				Tracks: &mediav1.FormatSupport_Av{
+					Av: &mediav1.AVSupport{
+						Video: device.H264Support(),
+						Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_AAC},
+					},
+				},
+			},
+		},
+	}
 }
 
 func (c *connection) Close() error {
@@ -141,7 +155,11 @@ type media struct {
 
 func newMedia(held bool) *media {
 	stopped := make(chan struct{})
-	return &media{held: held, asked: make(chan *mediav1.PlaybackSettings, 8), sources: make(chan *mediav1.Source, 8), stopped: stopped, stop: sync.OnceFunc(func() { close(stopped) }), sought: make(chan *castorv1.SeekRequest, 4), controlled: make(chan string, 4), casts: map[string]*mediaCast{}}
+	return &media{held: held, asked: make(
+		chan *mediav1.PlaybackSettings, 8,
+	), sources: make(chan *mediav1.Source, 8), stopped: stopped, stop: sync.OnceFunc(func() {
+		close(stopped)
+	}), sought: make(chan *castorv1.SeekRequest, 4), controlled: make(chan string, 4), casts: map[string]*mediaCast{}}
 }
 
 const runtime = 2 * time.Hour
@@ -167,7 +185,9 @@ func (m *media) Seek(_ context.Context, req *castorv1.SeekRequest) (*castorv1.Se
 		return nil, err
 	}
 	if req.GetPosition().AsDuration() >= runtime {
-		return nil, connect.NewError(connect.CodeOutOfRange, fmt.Errorf("the media has no position %s", req.GetPosition().AsDuration()))
+		return nil, connect.NewError(
+			connect.CodeOutOfRange, fmt.Errorf("the media has no position %s", req.GetPosition().AsDuration()),
+		)
 	}
 	m.sought <- req
 	return &castorv1.SeekResponse{}, nil
@@ -195,7 +215,12 @@ func (m *media) Rank(_ context.Context, req *mediav1.RankRequest) (*mediav1.Rank
 func (m *media) Start(_ context.Context, req *mediav1.StartRequest) (*mediav1.StartResponse, error) {
 	m.asked <- req.GetSettings()
 	m.sources <- proto.CloneOf(req.GetSource())
-	c := &mediaCast{source: req.GetSource(), answers: make(chan *mediav1.AnswerRequest, 1), more: make(chan struct{}), done: make(chan struct{})}
+	c := &mediaCast{
+		source:  req.GetSource(),
+		answers: make(chan *mediav1.AnswerRequest, 1),
+		more:    make(chan struct{}),
+		done:    make(chan struct{}),
+	}
 	c.status(&castorv1.CastStatus{State: &castorv1.CastStatus_Measuring{Measuring: &castorv1.MeasuringStatus{}}})
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -224,7 +249,11 @@ func (m *media) Stop(_ context.Context, req *castorv1.StopRequest) (*castorv1.St
 	return &castorv1.StopResponse{}, nil
 }
 
-func (m *media) Watch(ctx context.Context, req *castorv1.WatchRequest, out *connect.ServerStream[castorv1.WatchResponse]) error {
+func (m *media) Watch(
+	ctx context.Context,
+	req *castorv1.WatchRequest,
+	out *connect.ServerStream[castorv1.WatchResponse],
+) error {
 	c, err := m.find(req.GetCastId())
 	if err != nil {
 		return err
@@ -252,15 +281,28 @@ func (m *media) Watch(ctx context.Context, req *castorv1.WatchRequest, out *conn
 }
 
 // Drive plays the cast's best stream on the lent device and leads it until the cast ends.
-func (m *media) Drive(ctx context.Context, req *mediav1.DriveRequest, out *connect.ServerStream[mediav1.DriveResponse]) error {
+func (m *media) Drive(
+	ctx context.Context,
+	req *mediav1.DriveRequest,
+	out *connect.ServerStream[mediav1.DriveResponse],
+) error {
 	c, err := m.find(req.GetCastId())
 	if err != nil {
 		return err
 	}
-	play := &mediav1.DeviceCommand_Play{Url: ranked(c.source)[0].GetUrl(), Stream: &mediav1.DeviceCommand_Play_Source_{Source: &mediav1.DeviceCommand_Play_Source{Container: mediav1.Container_CONTAINER_HLS}}}
+	play := &mediav1.DeviceCommand_Play{
+		Url: ranked(c.source)[0].GetUrl(),
+		Stream: &mediav1.DeviceCommand_Play_Source_{
+			Source: &mediav1.DeviceCommand_Play_Source{Container: mediav1.Container_CONTAINER_HLS},
+		},
+	}
 	cmd := m.driveCommand
 	if cmd == nil {
-		cmd = &mediav1.DeviceCommand{Command: &mediav1.DeviceCommand_Call_{Call: &mediav1.DeviceCommand_Call{Id: "play", Operation: &mediav1.DeviceCommand_Call_Play{Play: play}}}}
+		cmd = &mediav1.DeviceCommand{
+			Command: &mediav1.DeviceCommand_Call_{
+				Call: &mediav1.DeviceCommand_Call{Id: "play", Operation: &mediav1.DeviceCommand_Call_Play{Play: play}},
+			},
+		}
 	}
 	if err := out.Send(&mediav1.DriveResponse{Command: cmd}); err != nil {
 		return err
@@ -268,10 +310,19 @@ func (m *media) Drive(ctx context.Context, req *mediav1.DriveRequest, out *conne
 	select {
 	case a := <-c.answers:
 		if e := a.GetError(); e != nil {
-			c.end(&castorv1.Ended{Result: &castorv1.Ended_Failed{Failed: &castorv1.Failure{Code: castorv1.FailureCode_FAILURE_CODE_PLAYBACK_FAILED, Message: e.GetMessage()}}})
+			c.end(&castorv1.Ended{
+				Result: &castorv1.Ended_Failed{
+					Failed: &castorv1.Failure{
+						Code:    castorv1.FailureCode_FAILURE_CODE_PLAYBACK_FAILED,
+						Message: e.GetMessage(),
+					},
+				},
+			})
 			break
 		}
-		c.status(&castorv1.CastStatus{State: &castorv1.CastStatus_Casting{Casting: &castorv1.CastingStatus{Attempt: 1}}})
+		c.status(&castorv1.CastStatus{
+			State: &castorv1.CastStatus_Casting{Casting: &castorv1.CastingStatus{Attempt: 1, Paused: true}},
+		})
 		if !m.held {
 			c.end(&castorv1.Ended{Result: &castorv1.Ended_Completed{Completed: &emptypb.Empty{}}})
 		}
@@ -296,7 +347,9 @@ func (m *media) Answer(_ context.Context, req *mediav1.AnswerRequest) (*mediav1.
 	case c.answers <- req:
 		return &mediav1.AnswerResponse{}, nil
 	default:
-		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no device command %q awaits an answer", req.GetCommandId()))
+		return nil, connect.NewError(
+			connect.CodeNotFound, fmt.Errorf("no device command %q awaits an answer", req.GetCommandId()),
+		)
 	}
 }
 
@@ -362,7 +415,9 @@ type setup struct {
 var shipped = apiserver.CastConfig{Delivery: apiserver.Delivery(castorv1.Delivery_DELIVERY_AUTO), MaxHeight: 1080}
 
 func preferred(languages ...string) *castorv1.SubtitleSelection {
-	return &castorv1.SubtitleSelection{Mode: &castorv1.SubtitleSelection_Preferences{Preferences: &castorv1.SubtitlePreferences{Languages: languages}}}
+	return &castorv1.SubtitleSelection{
+		Mode: &castorv1.SubtitleSelection_Preferences{Preferences: &castorv1.SubtitlePreferences{Languages: languages}},
+	}
 }
 
 func preferredWithFallback(languages ...string) *castorv1.SubtitleSelection {
@@ -392,7 +447,15 @@ func serve(t *testing.T, s setup) api {
 	if s.resolver == nil {
 		s.resolver = resolveFunc(func(_ context.Context, pages []string) ([]*castorv1.StreamCandidate, error) {
 			return []*castorv1.StreamCandidate{
-				{Stream: &castorv1.Stream{Url: "https://cdn.example/a.m3u8", Headers: map[string]string{"Cookie": "viewer=secret", "Referer": pages[0]}, ContentType: "application/x-mpegURL"}, SourcePage: pages[0], Ladder: castorv1.Ladder_LADDER_MULTIVARIANT},
+				{
+					Stream: &castorv1.Stream{
+						Url:         "https://cdn.example/a.m3u8",
+						Headers:     map[string]string{"Cookie": "viewer=secret", "Referer": pages[0]},
+						ContentType: "application/x-mpegURL",
+					},
+					SourcePage: pages[0],
+					Ladder:     castorv1.Ladder_LADDER_MULTIVARIANT,
+				},
 				{Stream: &castorv1.Stream{Url: "https://cdn.example/b.m3u8"}, SourcePage: pages[0]},
 			}, nil
 		})
@@ -524,7 +587,8 @@ func TestADeviceListedIsCastOnAndTheCastEndsShowingItsLastAttempt(t *testing.T) 
 		t.Fatal(err)
 	}
 	devices := listed.GetDevices()
-	if len(devices) != 1 || devices[0].GetId() != "dlna:uuid-1" || devices[0].GetName() != "Bedroom" || devices[0].GetType() != castorv1.DeviceType_DEVICE_TYPE_DLNA {
+	if len(devices) != 1 || devices[0].GetId() != "dlna:uuid-1" || devices[0].GetName() != "Bedroom" ||
+		devices[0].GetType() != castorv1.DeviceType_DEVICE_TYPE_DLNA {
 		t.Fatalf("listed %v, want the bedroom device under its family and identity", devices)
 	}
 	w := watch(t, c, cast(t, c, streamOf("https://cdn.example/direct")))
@@ -537,8 +601,9 @@ func TestADeviceListedIsCastOnAndTheCastEndsShowingItsLastAttempt(t *testing.T) 
 			t.Errorf("a cast of a stream showed %v", s)
 		}
 	}
-	if last := w.shown[len(w.shown)-1]; last.GetCasting() == nil || last.GetCasting().GetAttempt() != 1 {
-		t.Errorf("the watcher was last shown %v, want the first attempt casting", last)
+	if last := w.shown[len(w.shown)-1]; last.GetCasting() == nil || last.GetCasting().GetAttempt() != 1 ||
+		!last.GetCasting().GetPaused() {
+		t.Errorf("the watcher was last shown %v, want the first attempt casting, paused as the media server said", last)
 	}
 	if got := <-f.played; got != "https://cdn.example/direct" {
 		t.Errorf("the device played %q, want the stream as is", got)
@@ -550,7 +615,9 @@ func TestPagesAreSearchedThenTheirBestStreamIsCast(t *testing.T) {
 	m := newMedia(false)
 	c := serve(t, setup{media: m, family: f})
 
-	resolved, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{Source: pagesOf("https://site.example/watch")})
+	resolved, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{
+		Source: pagesOf("https://site.example/watch"),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -564,7 +631,11 @@ func TestPagesAreSearchedThenTheirBestStreamIsCast(t *testing.T) {
 	}
 
 	started, err := c.casts.Cast(t.Context(), &castorv1.CastRequest{
-		Target: &castorv1.Target{Target: &castorv1.Target_Pinned_{Pinned: &castorv1.Target_Pinned{Type: castorv1.DeviceType_DEVICE_TYPE_DLNA, Address: "10.0.0.9"}}},
+		Target: &castorv1.Target{
+			Target: &castorv1.Target_Pinned_{
+				Pinned: &castorv1.Target_Pinned{Type: castorv1.DeviceType_DEVICE_TYPE_DLNA, Address: "10.0.0.9"},
+			},
+		},
 		Source: pagesOf("https://site.example/watch"),
 	})
 	if err != nil {
@@ -584,7 +655,11 @@ func TestPagesAreSearchedThenTheirBestStreamIsCast(t *testing.T) {
 			t.Fatalf("media did not receive candidates: %v", handed)
 		}
 		first := handed[0]
-		if first.GetSourcePage() != "https://site.example/watch" || first.GetStream().GetHeaders()["Cookie"] != "viewer=secret" || first.GetStream().GetHeaders()["Referer"] != first.GetSourcePage() || first.GetStream().GetContentType() != "application/x-mpegURL" || first.GetLadder() != castorv1.Ladder_LADDER_MULTIVARIANT {
+		if first.GetSourcePage() != "https://site.example/watch" ||
+			first.GetStream().GetHeaders()["Cookie"] != "viewer=secret" ||
+			first.GetStream().GetHeaders()["Referer"] != first.GetSourcePage() ||
+			first.GetStream().GetContentType() != "application/x-mpegURL" ||
+			first.GetLadder() != castorv1.Ladder_LADDER_MULTIVARIANT {
 			t.Errorf("API lost capture metadata before media: %v", first)
 		}
 	}
@@ -593,11 +668,28 @@ func TestPagesAreSearchedThenTheirBestStreamIsCast(t *testing.T) {
 func TestDirectAndResolvedSourcesBypassExtraction(t *testing.T) {
 	var extractions atomic.Int32
 	m := newMedia(false)
-	c := serve(t, setup{media: m, family: newFamily(), resolver: resolveFunc(func(context.Context, []string) ([]*castorv1.StreamCandidate, error) {
-		extractions.Add(1)
-		return nil, errors.New("should not extract")
-	})})
-	ready := &castorv1.Source{Source: &castorv1.Source_Streams{Streams: &castorv1.Source_ResolvedStreams{Streams: []*castorv1.StreamCandidate{{Stream: &castorv1.Stream{Url: "https://cdn.example/ready.m3u8", Headers: map[string]string{"Cookie": "secret"}}}}}}}
+	c := serve(t, setup{
+		media:  m,
+		family: newFamily(),
+		resolver: resolveFunc(func(context.Context, []string) ([]*castorv1.StreamCandidate, error) {
+			extractions.Add(1)
+			return nil, errors.New("should not extract")
+		}),
+	})
+	ready := &castorv1.Source{
+		Source: &castorv1.Source_Streams{
+			Streams: &castorv1.Source_ResolvedStreams{
+				Streams: []*castorv1.StreamCandidate{
+					{
+						Stream: &castorv1.Stream{
+							Url:     "https://cdn.example/ready.m3u8",
+							Headers: map[string]string{"Cookie": "secret"},
+						},
+					},
+				},
+			},
+		},
+	}
 	for _, source := range []*castorv1.Source{streamOf("https://cdn.example/direct.mp4"), ready} {
 		if _, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{Source: source}); err != nil {
 			t.Fatal(err)
@@ -614,15 +706,23 @@ func TestDirectAndResolvedSourcesBypassExtraction(t *testing.T) {
 func TestFailedExtractionNeverReachesMedia(t *testing.T) {
 	m := newMedia(false)
 	f := newFamily()
-	c := serve(t, setup{media: m, family: f, resolver: resolveFunc(func(context.Context, []string) ([]*castorv1.StreamCandidate, error) {
-		return nil, errors.New("no playable stream")
-	})})
+	c := serve(t, setup{
+		media:  m,
+		family: f,
+		resolver: resolveFunc(func(context.Context, []string) ([]*castorv1.StreamCandidate, error) {
+			return nil, errors.New("no playable stream")
+		}),
+	})
 	pages := pagesOf("https://site.example/empty")
-	if _, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{Source: pages}); connect.CodeOf(err) != connect.CodeNotFound {
+	if _, err := c.casts.Resolve(
+		t.Context(),
+		&castorv1.ResolveRequest{Source: pages},
+	); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("resolve: %v, want not found", err)
 	}
 	w := watch(t, c, cast(t, c, pages))
-	if w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_EXTRACTION_FAILED || !strings.Contains(w.ended.GetFailed().GetMessage(), "no playable stream") {
+	if w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_EXTRACTION_FAILED ||
+		!strings.Contains(w.ended.GetFailed().GetMessage(), "no playable stream") {
 		t.Fatalf("extraction failed without an explanation: %v", w.ended)
 	}
 	select {
@@ -641,7 +741,20 @@ func TestListingResolvedCandidatesRedactsCredentialsWithoutChangingPlayback(t *t
 	m := newMedia(true)
 	f := newFamily()
 	c := serve(t, setup{media: m, family: f})
-	source := &castorv1.Source{Source: &castorv1.Source_Streams{Streams: &castorv1.Source_ResolvedStreams{Streams: []*castorv1.StreamCandidate{{Stream: &castorv1.Stream{Url: "https://cdn.example/master.m3u8", Headers: map[string]string{"Cookie": "secret", "Authorization": "Bearer private"}}}}}}}
+	source := &castorv1.Source{
+		Source: &castorv1.Source_Streams{
+			Streams: &castorv1.Source_ResolvedStreams{
+				Streams: []*castorv1.StreamCandidate{
+					{
+						Stream: &castorv1.Stream{
+							Url:     "https://cdn.example/master.m3u8",
+							Headers: map[string]string{"Cookie": "secret", "Authorization": "Bearer private"},
+						},
+					},
+				},
+			},
+		},
+	}
 	id := cast(t, c, source)
 	<-f.played
 	for range 2 {
@@ -653,7 +766,8 @@ func TestListingResolvedCandidatesRedactsCredentialsWithoutChangingPlayback(t *t
 			t.Fatalf("listing leaked candidate credentials: %v", headers)
 		}
 	}
-	if headers := (<-m.sources).GetStreams().Streams[0].GetStream().GetHeaders(); headers["Cookie"] != "secret" || headers["Authorization"] != "Bearer private" {
+	if headers := (<-m.sources).GetStreams().Streams[0].GetStream().GetHeaders(); headers["Cookie"] != "secret" ||
+		headers["Authorization"] != "Bearer private" {
 		t.Fatalf("listing stripped playback credentials: %v", headers)
 	}
 	if _, err := c.casts.Stop(t.Context(), &castorv1.StopRequest{CastId: id}); err != nil {
@@ -670,25 +784,58 @@ func TestRequestPreferencesOverrideTheDefaultsFieldByField(t *testing.T) {
 		asked *castorv1.Preferences
 		want  *mediav1.PlaybackSettings
 	}{
-		{nil, &mediav1.PlaybackSettings{Delivery: castorv1.Delivery_DELIVERY_AUTO, MaxHeight: 1080, Subtitles: &castorv1.SubtitleSelection{Mode: &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}}}}},
-		{&castorv1.Preferences{MaxHeight: new(uint32(720))}, &mediav1.PlaybackSettings{Delivery: castorv1.Delivery_DELIVERY_AUTO, MaxHeight: 720, Subtitles: &castorv1.SubtitleSelection{Mode: &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}}}}},
+		{
+			nil,
+			&mediav1.PlaybackSettings{
+				Delivery:  castorv1.Delivery_DELIVERY_AUTO,
+				MaxHeight: 1080,
+				Subtitles: &castorv1.SubtitleSelection{
+					Mode: &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}},
+				},
+			},
+		},
+		{
+			&castorv1.Preferences{MaxHeight: new(uint32(720))},
+			&mediav1.PlaybackSettings{
+				Delivery:  castorv1.Delivery_DELIVERY_AUTO,
+				MaxHeight: 720,
+				Subtitles: &castorv1.SubtitleSelection{
+					Mode: &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}},
+				},
+			},
+		},
 		{
 			&castorv1.Preferences{Delivery: castorv1.Delivery_DELIVERY_SERVE.Enum(), Subtitles: preferred("fr")},
-			&mediav1.PlaybackSettings{Delivery: castorv1.Delivery_DELIVERY_SERVE, MaxHeight: 1080, Subtitles: preferred("fr")},
+			&mediav1.PlaybackSettings{
+				Delivery:  castorv1.Delivery_DELIVERY_SERVE,
+				MaxHeight: 1080,
+				Subtitles: preferred("fr"),
+			},
 		},
 		{
 			&castorv1.Preferences{Subtitles: preferredWithFallback("en")},
-			&mediav1.PlaybackSettings{Delivery: castorv1.Delivery_DELIVERY_AUTO, MaxHeight: 1080, Subtitles: preferredWithFallback("en")},
+			&mediav1.PlaybackSettings{
+				Delivery:  castorv1.Delivery_DELIVERY_AUTO,
+				MaxHeight: 1080,
+				Subtitles: preferredWithFallback("en"),
+			},
 		},
 	} {
-		if _, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{Source: streamOf("https://cdn.example/direct"), Preferences: tc.asked}); err != nil {
+		if _, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{
+			Source:      streamOf("https://cdn.example/direct"),
+			Preferences: tc.asked,
+		}); err != nil {
 			t.Fatal(err)
 		}
 		if got := <-m.asked; !proto.Equal(got, tc.want) {
 			t.Errorf("asking %v resolved as %v, want %v", tc.asked, got, tc.want)
 		}
 		<-m.sources
-		started, err := c.casts.Cast(t.Context(), &castorv1.CastRequest{Target: onBedroom, Source: streamOf("https://cdn.example/direct"), Preferences: tc.asked})
+		started, err := c.casts.Cast(t.Context(), &castorv1.CastRequest{
+			Target:      onBedroom,
+			Source:      streamOf("https://cdn.example/direct"),
+			Preferences: tc.asked,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -709,7 +856,10 @@ func TestPreferredAudioAndSubtitleLanguagesReachMedia(t *testing.T) {
 		Audio:     &castorv1.AudioSelection{Languages: []string{"fr", "en"}},
 		Subtitles: preferred("fr", "en"),
 	}
-	if _, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{Source: streamOf("https://cdn.example/direct"), Preferences: preferences}); err != nil {
+	if _, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{
+		Source:      streamOf("https://cdn.example/direct"),
+		Preferences: preferences,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	got := <-m.asked
@@ -725,21 +875,47 @@ func TestSubtitleModesOverrideOrInheritTheConfiguredLanguage(t *testing.T) {
 	}{
 		"omitted preferences": {nil, preferred("fr")},
 		"omitted subtitles":   {&castorv1.Preferences{MaxHeight: proto.Uint32(720)}, preferred("fr")},
-		"disabled":            {&castorv1.Preferences{Subtitles: &castorv1.SubtitleSelection{Mode: &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}}}}, &castorv1.SubtitleSelection{Mode: &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}}}},
-		"language":            {&castorv1.Preferences{Subtitles: preferred("en")}, preferred("en")},
+		"disabled": {
+			&castorv1.Preferences{
+				Subtitles: &castorv1.SubtitleSelection{
+					Mode: &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}},
+				},
+			},
+			&castorv1.SubtitleSelection{Mode: &castorv1.SubtitleSelection_Disabled{Disabled: &emptypb.Empty{}}},
+		},
+		"language": {&castorv1.Preferences{Subtitles: preferred("en")}, preferred("en")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newMedia(false)
-			c := serve(t, setup{media: m, family: newFamily(), cast: apiserver.CastConfig{Delivery: apiserver.Delivery(castorv1.Delivery_DELIVERY_SERVE), MaxHeight: 720, Subtitles: apiserver.SubtitleConfig{Languages: []string{"fr"}}}})
-			want := &mediav1.PlaybackSettings{Delivery: castorv1.Delivery_DELIVERY_SERVE, MaxHeight: 720, Subtitles: tc.want}
+			c := serve(t, setup{
+				media:  m,
+				family: newFamily(),
+				cast: apiserver.CastConfig{
+					Delivery:  apiserver.Delivery(castorv1.Delivery_DELIVERY_SERVE),
+					MaxHeight: 720,
+					Subtitles: apiserver.SubtitleConfig{Languages: []string{"fr"}},
+				},
+			})
+			want := &mediav1.PlaybackSettings{
+				Delivery:  castorv1.Delivery_DELIVERY_SERVE,
+				MaxHeight: 720,
+				Subtitles: tc.want,
+			}
 			source := streamOf("https://cdn.example/direct")
-			if _, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{Source: source, Preferences: tc.preferences}); err != nil {
+			if _, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{
+				Source:      source,
+				Preferences: tc.preferences,
+			}); err != nil {
 				t.Fatal(err)
 			}
 			if got := <-m.asked; !proto.Equal(got, want) {
 				t.Errorf("Resolve asked media for %v, want %v", got, want)
 			}
-			started, err := c.casts.Cast(t.Context(), &castorv1.CastRequest{Target: onBedroom, Source: source, Preferences: tc.preferences})
+			started, err := c.casts.Cast(t.Context(), &castorv1.CastRequest{
+				Target:      onBedroom,
+				Source:      source,
+				Preferences: tc.preferences,
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -786,7 +962,8 @@ func TestBrokenMediaWatchStopsTheCast(t *testing.T) {
 	f := newFamily()
 	c := serve(t, setup{media: m, family: f, uncheckedMedia: true})
 	w := watch(t, c, cast(t, c, streamOf("https://cdn.example/direct")))
-	if w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_INTERNAL || w.ended.GetFailed().GetMessage() == "" {
+	if w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_INTERNAL ||
+		w.ended.GetFailed().GetMessage() == "" {
 		t.Fatalf("broken media watch ended the public cast as %v, want an internal failure", w.ended)
 	}
 	select {
@@ -806,7 +983,14 @@ func TestBrokenMediaWatchStopsTheCast(t *testing.T) {
 
 func TestMalformedDeviceCommandsFailTheCastBeforeTouchingTheDevice(t *testing.T) {
 	m, f := newMedia(true), newFamily()
-	m.driveCommand = &mediav1.DeviceCommand{Command: &mediav1.DeviceCommand_Call_{Call: &mediav1.DeviceCommand_Call{Id: "play", Operation: &mediav1.DeviceCommand_Call_Play{Play: &mediav1.DeviceCommand_Play{Url: "/stream"}}}}}
+	m.driveCommand = &mediav1.DeviceCommand{
+		Command: &mediav1.DeviceCommand_Call_{
+			Call: &mediav1.DeviceCommand_Call{
+				Id:        "play",
+				Operation: &mediav1.DeviceCommand_Call_Play{Play: &mediav1.DeviceCommand_Play{Url: "/stream"}},
+			},
+		},
+	}
 	c := serve(t, setup{media: m, family: f, uncheckedMedia: true})
 	w := watch(t, c, cast(t, c, streamOf("https://cdn.example/direct")))
 	if w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_INTERNAL {
@@ -835,15 +1019,22 @@ func TestALateWatcherLearnsWhereTheCastStoodAndHowItEnded(t *testing.T) {
 	id := cast(t, c, streamOf("https://cdn.example/direct"))
 	first := watch(t, c, id)
 	late := watch(t, c, id)
-	if len(late.shown) != 1 || !proto.Equal(late.shown[0], first.shown[len(first.shown)-1]) || !proto.Equal(late.ended, first.ended) {
-		t.Errorf("a watcher after the end was sent %v then %v, want the last status %v then %v", late.shown, late.ended, first.shown[len(first.shown)-1], first.ended)
+	if len(late.shown) != 1 || !proto.Equal(late.shown[0], first.shown[len(first.shown)-1]) ||
+		!proto.Equal(late.ended, first.ended) {
+		t.Errorf(
+			"a watcher after the end was sent %v then %v, want the last status %v then %v", late.shown, late.ended,
+			first.shown[len(first.shown)-1], first.ended,
+		)
 	}
 }
 
 func TestACastNoOneStartedIsNotFound(t *testing.T) {
 	c := serve(t, setup{media: newMedia(false), family: newFamily()})
 
-	if _, err := c.casts.Stop(t.Context(), &castorv1.StopRequest{CastId: "none"}); connect.CodeOf(err) != connect.CodeNotFound {
+	if _, err := c.casts.Stop(
+		t.Context(),
+		&castorv1.StopRequest{CastId: "none"},
+	); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("stopping an unknown cast was met with %v, want not found", err)
 	}
 	stream, err := c.casts.Watch(t.Context(), &castorv1.WatchRequest{CastId: "none"})
@@ -854,7 +1045,10 @@ func TestACastNoOneStartedIsNotFound(t *testing.T) {
 	if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeNotFound {
 		t.Errorf("watching an unknown cast was met with %v, want not found", stream.Err())
 	}
-	if _, err := c.casts.Cast(t.Context(), &castorv1.CastRequest{Target: &castorv1.Target{Target: &castorv1.Target_DeviceId{DeviceId: "dlna:nowhere"}}, Source: pagesOf("https://site.example/watch")}); connect.CodeOf(err) != connect.CodeNotFound {
+	if _, err := c.casts.Cast(t.Context(), &castorv1.CastRequest{
+		Target: &castorv1.Target{Target: &castorv1.Target_DeviceId{DeviceId: "dlna:nowhere"}},
+		Source: pagesOf("https://site.example/watch"),
+	}); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("a device not on the network was met with %v, want not found", err)
 	}
 }
@@ -924,7 +1118,9 @@ func TestPauseAndResumeReachTheMediaServersCast(t *testing.T) {
 		if _, err := c.casts.Resume(t.Context(), &castorv1.ResumeRequest{CastId: id}); err != nil {
 			t.Fatal(err)
 		}
-		if got := []string{<-m.controlled, <-m.controlled}; !slices.Equal(got, []string{"pause " + id, "resume " + id}) {
+		if got := []string{
+			<-m.controlled, <-m.controlled,
+		}; !slices.Equal(got, []string{"pause " + id, "resume " + id}) {
 			t.Errorf("the media server was asked %v, want the cast paused then resumed", got)
 		}
 	})
@@ -938,7 +1134,10 @@ func TestSeekMovesTheCastWithinItsMedia(t *testing.T) {
 		id := cast(t, c, streamOf("https://cdn.example/direct"))
 		<-f.played
 		synctest.Wait()
-		if _, err := c.casts.Seek(t.Context(), &castorv1.SeekRequest{CastId: id, Position: durationpb.New(90 * time.Minute)}); err != nil {
+		if _, err := c.casts.Seek(t.Context(), &castorv1.SeekRequest{
+			CastId:   id,
+			Position: durationpb.New(90 * time.Minute),
+		}); err != nil {
 			t.Fatal(err)
 		}
 		if got := <-m.sought; got.GetCastId() != id || got.GetPosition().AsDuration() != 90*time.Minute {
@@ -1007,12 +1206,16 @@ func TestWatchingDevicesSendsTheListAgainOnceADeviceStopsAnswering(t *testing.T)
 			t.Fatal(err)
 		}
 		defer stream.Close()
-		if !stream.Receive() || len(stream.Msg().GetDevices()) != 1 || stream.Msg().GetDevices()[0].GetId() != "dlna:uuid-1" {
+		if !stream.Receive() || len(stream.Msg().GetDevices()) != 1 ||
+			stream.Msg().GetDevices()[0].GetId() != "dlna:uuid-1" {
 			t.Fatalf("first sent %v (%v), want the bedroom", stream.Msg().GetDevices(), stream.Err())
 		}
 		f.silent.Store(true)
 		if !stream.Receive() || len(stream.Msg().GetDevices()) != 0 {
-			t.Errorf("then sent %v (%v), want no device once the bedroom stopped answering", stream.Msg().GetDevices(), stream.Err())
+			t.Errorf(
+				"then sent %v (%v), want no device once the bedroom stopped answering", stream.Msg().GetDevices(),
+				stream.Err(),
+			)
 		}
 	})
 }
@@ -1045,7 +1248,8 @@ func TestCastsAreListedOldestFirstWithoutTheHeadersTheirStreamsWereFoundWith(t *
 		t.Fatal(err)
 	}
 	got := listed.GetCasts()
-	if len(got) != 2 || got[0].GetId() != ids[0] || got[1].GetId() != ids[1] || got[0].GetDevice().GetName() != "Bedroom" || got[1].GetDevice().GetName() != "Living room" {
+	if len(got) != 2 || got[0].GetId() != ids[0] || got[1].GetId() != ids[1] ||
+		got[0].GetDevice().GetName() != "Bedroom" || got[1].GetDevice().GetName() != "Living room" {
 		t.Fatalf("listed %v, want both receivers' casts, oldest first", got)
 	}
 	for _, listed := range got {
@@ -1060,7 +1264,10 @@ func TestACastStoppedWhileItsPagesAreSearchedEndsStoppedWithoutPlaying(t *testin
 		f := newFamily()
 		m := newMedia(false)
 		looking, canceled := make(chan struct{}), make(chan struct{})
-		c := serve(t, setup{media: m, family: f, resolver: resolveFunc(func(ctx context.Context, _ []string) ([]*castorv1.StreamCandidate, error) {
+		c := serve(t, setup{media: m, family: f, resolver: resolveFunc(func(
+			ctx context.Context,
+			_ []string,
+		) ([]*castorv1.StreamCandidate, error) {
 			close(looking)
 			<-ctx.Done()
 			close(canceled)
@@ -1113,10 +1320,14 @@ func TestAServerShuttingDownFailsItsCastsReleasingTheirDevicesAndTakesNoMore(t *
 	default:
 		t.Error("the server shut down before letting go of the device it cast on")
 	}
-	if w := watch(t, c, id); w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_SERVER_SHUTDOWN || w.ended.GetFailed().GetMessage() != "server shutting down" {
+	if w := watch(t, c, id); w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_SERVER_SHUTDOWN ||
+		w.ended.GetFailed().GetMessage() != "server shutting down" {
 		t.Errorf("the cast ended %v, want it failed as the server shut down", w.ended)
 	}
-	if _, err := c.casts.Cast(t.Context(), &castorv1.CastRequest{Target: onBedroom, Source: streamOf("https://cdn.example/direct")}); connect.CodeOf(err) != connect.CodeUnavailable {
+	if _, err := c.casts.Cast(t.Context(), &castorv1.CastRequest{
+		Target: onBedroom,
+		Source: streamOf("https://cdn.example/direct"),
+	}); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Errorf("a cast asked of a server shutting down was met with %v, want unavailable", err)
 	}
 }
@@ -1128,7 +1339,8 @@ func TestACastOnADeviceThatCannotBeReachedFailsSayingSoAndStartsNothing(t *testi
 	c := serve(t, setup{media: m, family: f})
 
 	w := watch(t, c, cast(t, c, streamOf("https://cdn.example/direct")))
-	if w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_DEVICE_UNREACHABLE || !strings.Contains(w.ended.GetFailed().GetMessage(), "no answer from the device") {
+	if w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_DEVICE_UNREACHABLE ||
+		!strings.Contains(w.ended.GetFailed().GetMessage(), "no answer from the device") {
 		t.Errorf("the cast ended %v, want it failed for the device that never answered", w.ended)
 	}
 	select {
@@ -1150,7 +1362,9 @@ func TestADeviceWhoseConnectionIsGoneIsConnectedAgainToPlay(t *testing.T) {
 	select {
 	case got := <-f.played:
 		if got != "https://cdn.example/direct" || f.connections() != 2 {
-			t.Errorf("the device played %q over %d connections, want the stream over a second one", got, f.connections())
+			t.Errorf(
+				"the device played %q over %d connections, want the stream over a second one", got, f.connections(),
+			)
 		}
 	default:
 		t.Fatal("the device never played: its gone connection was not replaced")
@@ -1164,7 +1378,9 @@ func TestADeviceWhoseConnectionIsGoneIsConnectedAgainToPlay(t *testing.T) {
 func refusing(http.Handler) http.Handler {
 	refusal := connect.NewErrorWriter()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = refusal.Write(w, r, connect.NewError(connect.CodeUnauthenticated, errors.New("this server asks for its bearer token")))
+		_ = refusal.Write(
+			w, r, connect.NewError(connect.CodeUnauthenticated, errors.New("this server asks for its bearer token")),
+		)
 	})
 }
 
@@ -1173,9 +1389,15 @@ func TestAMediaServerRefusingThisServerIsThisServersFaultWithAHint(t *testing.T)
 
 	_, err := c.casts.Resolve(t.Context(), &castorv1.ResolveRequest{Source: streamOf("https://cdn.example/direct")})
 	if connect.CodeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "servers.media.token") {
-		t.Errorf("a resolve the media server refused was met with %v, want an internal error naming servers.media.token", err)
+		t.Errorf(
+			"a resolve the media server refused was met with %v, want an internal error naming servers.media.token",
+			err,
+		)
 	}
-	if w := watch(t, c, cast(t, c, streamOf("https://cdn.example/direct"))); w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_INTERNAL || !strings.Contains(w.ended.GetFailed().GetMessage(), "servers.media.token") {
+	if w := watch(
+		t, c, cast(t, c, streamOf("https://cdn.example/direct")),
+	); w.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_INTERNAL ||
+		!strings.Contains(w.ended.GetFailed().GetMessage(), "servers.media.token") {
 		t.Errorf("a cast the media server refused ended %v, want its reason naming servers.media.token", w.ended)
 	}
 }
@@ -1186,7 +1408,9 @@ func TestALostMediaAnswerDoesNotBlameADeviceThatPlayed(t *testing.T) {
 		refusal := connect.NewErrorWriter()
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == mediav1connect.DeviceServiceAnswerProcedure {
-				_ = refusal.Write(w, r, connect.NewError(connect.CodeUnavailable, errors.New("media answer unavailable")))
+				_ = refusal.Write(
+					w, r, connect.NewError(connect.CodeUnavailable, errors.New("media answer unavailable")),
+				)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -1194,7 +1418,8 @@ func TestALostMediaAnswerDoesNotBlameADeviceThatPlayed(t *testing.T) {
 	}
 	c := serve(t, setup{media: newMedia(true), family: f, guard: guard})
 	w := watch(t, c, cast(t, c, streamOf("https://cdn.example/direct")))
-	if failure := w.ended.GetFailed(); failure.GetCode() != castorv1.FailureCode_FAILURE_CODE_INTERNAL || !strings.Contains(failure.GetMessage(), "answering device command") {
+	if failure := w.ended.GetFailed(); failure.GetCode() != castorv1.FailureCode_FAILURE_CODE_INTERNAL ||
+		!strings.Contains(failure.GetMessage(), "answering device command") {
 		t.Fatalf("lost media answer ended %v, want an internal failure", w.ended)
 	}
 	select {

@@ -69,7 +69,7 @@ func (k kind) String() string {
 	}
 }
 
-// blamesAProcess is a kind one of castor's own processes failed or fell short in, so what it printed is worth quoting; the rest are a device's doing, the user's or the host's.
+// blamesAProcess is a kind one of castor's own processes caused, so what it printed is worth quoting.
 func (k kind) blamesAProcess() bool {
 	switch k {
 	case cancelled, resourceExhausted, deviceGone, deviceRefused, outranked:
@@ -112,7 +112,8 @@ var classes = []classRule{{
 	// Media landed then died is deliberately not unreachable; that would send a working cast to recovery.
 	why: "the link delivered nothing",
 	when: func(e Evidence) bool {
-		return (e.Verdict == health.Dead || e.Verdict == health.Undeliverable) && e.Reached <= health.Reading && e.Vitals.Landed == 0 && e.Vitals.Samples == 0
+		return (e.Verdict == health.Dead || e.Verdict == health.Undeliverable) && e.Reached <= health.Reading &&
+			e.Vitals.Landed == 0 && e.Vitals.Samples == 0
 	},
 	kind: unreachable,
 }, {

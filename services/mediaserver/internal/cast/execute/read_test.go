@@ -130,7 +130,11 @@ func TestReleasingAReadStopsItWhileItsSourceStillAnswers(t *testing.T) {
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
 	stream := &source.Stream{URL: quietOrigin(t, programHead(t, ffmpegPath)), ContentType: media.MPEGTS}
 	program := programFromStream(t, stream)
-	s := readingAttempt(t, realCast(&fakeDevice{}, ffmpegPath, ffprobePath), recovery.Attempt{Program: program, Fetch: sourceFetchPlan(t, program, time.Hour)})
+	s := readingAttempt(t, realCast(
+		&fakeDevice{},
+		ffmpegPath,
+		ffprobePath,
+	), recovery.Attempt{Program: program, Fetch: sourceFetchPlan(t, program, time.Hour)})
 
 	buf, err := s.read(t.TempDir(), program)
 	if err != nil {
@@ -256,7 +260,11 @@ func TestTheGeneratedCaptionsAreInTheLanguageTheTranscriptIsIn(t *testing.T) {
 	}{
 		{"a read with no transcription", &buffered{}, nil},
 		{"a transcription with no clock to time it against", &buffered{transcript: transcript}, nil},
-		{"a transcription timed against the video", &buffered{transcript: transcript, captionVideoOffset: &offset}, &output.Captions{Cues: transcript.Cues(), VideoOffset: offset, Language: "fr"}},
+		{
+			"a transcription timed against the video",
+			&buffered{transcript: transcript, captionVideoOffset: &offset},
+			&output.Captions{Cues: transcript.Cues(), VideoOffset: offset, Language: "fr"},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.b.captions(); !reflect.DeepEqual(got, tt.want) {

@@ -22,7 +22,15 @@ func (c *Client) Drive(parent context.Context, id string, lent device.Device, in
 	// Leaving ends the stream and every call on the device; the cast plays on without it.
 	ctx, leave := context.WithCancelCause(parent)
 	defer leave(nil)
-	d := &driver{ctx: ctx, leave: leave, c: c, castID: id, device: lent, mediaInfo: info, running: map[string]context.CancelFunc{}}
+	d := &driver{
+		ctx:       ctx,
+		leave:     leave,
+		c:         c,
+		castID:    id,
+		device:    lent,
+		mediaInfo: info,
+		running:   map[string]context.CancelFunc{},
+	}
 	defer d.release()
 	stream, err := c.devices.Drive(ctx, &mediav1.DriveRequest{CastId: id, Capabilities: lent.Capabilities()})
 	if err != nil {
@@ -139,7 +147,11 @@ func (d *driver) position(ctx context.Context) *mediav1.AnswerRequest {
 	case err != nil:
 		return failure(err)
 	}
-	return &mediav1.AnswerRequest{Answer: &mediav1.AnswerRequest_Position_{Position: &mediav1.AnswerRequest_Position{At: durationpb.New(head.At), Paused: head.Paused}}}
+	return &mediav1.AnswerRequest{
+		Answer: &mediav1.AnswerRequest_Position_{
+			Position: &mediav1.AnswerRequest_Position{At: durationpb.New(head.At), Paused: head.Paused},
+		},
+	}
 }
 
 // release abandons every call still running: nothing drives the device past this drive.
@@ -169,10 +181,14 @@ func deviceError(err error) *mediav1.DeviceError {
 		return &mediav1.DeviceError{Error: &mediav1.DeviceError_Gone_{Gone: g}}
 	}
 	if errors.Is(err, device.ErrUnsupported) {
-		return &mediav1.DeviceError{Error: &mediav1.DeviceError_Unsupported_{Unsupported: &mediav1.DeviceError_Unsupported{Cause: err.Error()}}}
+		return &mediav1.DeviceError{
+			Error: &mediav1.DeviceError_Unsupported_{Unsupported: &mediav1.DeviceError_Unsupported{Cause: err.Error()}},
+		}
 	}
 	// The contract refuses an empty message, which would end the drive rather than report the failure.
-	return &mediav1.DeviceError{Error: &mediav1.DeviceError_Message{Message: cmp.Or(err.Error(), fmt.Sprintf("%T", err))}}
+	return &mediav1.DeviceError{
+		Error: &mediav1.DeviceError_Message{Message: cmp.Or(err.Error(), fmt.Sprintf("%T", err))},
+	}
 }
 
 // answerTimeout bounds an answer, which runs past the call's own cancellation.

@@ -55,7 +55,7 @@ func (f *stage) close() {
 	_ = f.proc.Wait()
 }
 
-// stageSpec is how a delivery makes its stages: what each is to do over a read for a ceiling on the rate, and how it is started on an input.
+// stageSpec is how a delivery plans its stages for a ceiling on the rate, and starts each on an input.
 type stageSpec struct {
 	plan    func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error)
 	measure func(src *pull) inspection.Facts
@@ -66,7 +66,7 @@ type stageSpec struct {
 	warm   *production.Warmup
 }
 
-// stages is a chain of encoders over one buffer, each cut in where the last stopped, served as one stream no more than lead ahead of the device.
+// stages is a chain of encoders over one buffer, each cut in where the last stopped, at most lead ahead of the device.
 type stages struct {
 	ctx  context.Context
 	read *programRead
@@ -92,7 +92,7 @@ type stages struct {
 	withheld atomic.Bool
 }
 
-// startStages starts the chain at first, carrying the stream on after a byte of it, and writes what it makes through write; run releases it.
+// startStages starts the chain at first, after a byte of it, and writes what it makes through write; run releases it.
 func startStages(
 	parent context.Context,
 	run *teardown.Scope,
@@ -217,7 +217,7 @@ func (f *stages) advance() bool {
 	return true
 }
 
-// cutIn has next take over from cur at byte at, refusing where cur moved on or cannot stop there; a cut still waiting for the device is replaced.
+// cutIn has next take over from cur at byte at, false where cur cannot stop there; it replaces a cut still waiting.
 func (f *stages) cutIn(cur *stage, at int64, next *stage) bool {
 	f.mu.Lock()
 	if f.cur != cur || !cur.in.Stop(at) {

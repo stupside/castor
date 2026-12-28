@@ -175,7 +175,18 @@ func (a asked) String() string {
 
 // watch has o decide the simulation's rate until ctx ends; a device asked to pause refuses.
 func (s *simulation) watch(ctx context.Context, rate media.Bitrate) (*Observer, []asked) {
-	o := Observe(Monitor{Subject: "the playing cast", Phase: Playing, Producer: s, Telemetry: s, Served: s.delivery(), Audience: s, Player: s, Holdable: true, Switchable: true, Asked: rate})
+	o := Observe(Monitor{
+		Subject:    "the playing cast",
+		Phase:      Playing,
+		Producer:   s,
+		Telemetry:  s,
+		Served:     s.delivery(),
+		Audience:   s,
+		Player:     s,
+		Holdable:   true,
+		Switchable: true,
+		Asked:      rate,
+	})
 	unasked := rate
 	if unasked == 0 {
 		unasked = weight * 8
@@ -191,7 +202,11 @@ func (s *simulation) watch(ctx context.Context, rate media.Bitrate) (*Observer, 
 			continue
 		}
 		at := time.Since(s.start)
-		changes = append(changes, asked{rated{o.pending.move, o.Target(), at}, s.taken - s.played, o.Latest().limitedBy()})
+		changes = append(changes, asked{
+			rated{o.pending.move, o.Target(), at},
+			s.taken - s.played,
+			o.Latest().limitedBy(),
+		})
 		if o.pending.move == rateLifted {
 			s.lifted = at.Seconds()
 		}
@@ -224,10 +239,16 @@ func TestACastKeepsItsRateWhereTheLinkCarriesIt(t *testing.T) {
 		}},
 	}
 	for _, length := range []float64{1.5, 4, 6} {
-		causes = append(causes, cause{fmt.Sprintf("the device alone is cut off for %vs", length), func(s *simulation) { s.networkDown(60, length, false) }})
+		causes = append(causes, cause{fmt.Sprintf("the device alone is cut off for %vs", length), func(s *simulation) {
+			s.networkDown(60, length, false)
+		}})
 	}
 	for _, buffer := range []struct{ full, refill float64 }{{20, 5}, {30, 10}, {40, 12}} {
-		causes = append(causes, cause{fmt.Sprintf("a device fills to %vs and asks again at %vs", buffer.full, buffer.refill), func(s *simulation) { s.full, s.refill = buffer.full, buffer.refill }})
+		causes = append(causes, cause{fmt.Sprintf(
+			"a device fills to %vs and asks again at %vs", buffer.full, buffer.refill,
+		), func(s *simulation) {
+			s.full, s.refill = buffer.full, buffer.refill
+		}})
 	}
 	for _, from := range []float64{60, 68, 76} {
 		causes = append(causes, cause{fmt.Sprintf("the viewer pauses at %vs", from), func(s *simulation) {
@@ -237,7 +258,9 @@ func TestACastKeepsItsRateWhereTheLinkCarriesIt(t *testing.T) {
 	}
 	for _, length := range []float64{1.5, 2, 3, 5, 6, 7, 7.5, 9, 30} {
 		for _, saysPosition := range []bool{false, true} {
-			causes = append(causes, cause{fmt.Sprintf("the network stops for %vs, position said %t", length, saysPosition), func(s *simulation) {
+			causes = append(causes, cause{fmt.Sprintf(
+				"the network stops for %vs, position said %t", length, saysPosition,
+			), func(s *simulation) {
 				s.full, s.refill, s.saysPosition = 3, 2.9, saysPosition
 				s.networkDown(60, length, true)
 			}})
@@ -262,7 +285,9 @@ func TestACastIsLightenedForALinkThatTurnsSlow(t *testing.T) {
 	for _, share := range []float64{0.4, 0.6, 0.85} {
 		for _, saysPosition := range []bool{false, true} {
 			for _, chained := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%v of the cast, position said %t, encoded %t", share, saysPosition, chained), func(t *testing.T) {
+				t.Run(fmt.Sprintf(
+					"%v of the cast, position said %t, encoded %t", share, saysPosition, chained,
+				), func(t *testing.T) {
 					synctest.Test(t, func(t *testing.T) {
 						s := newSimulation()
 						s.saysPosition, s.chained = saysPosition, chained
@@ -284,7 +309,9 @@ func TestACastIsLightenedForALinkThatTurnsSlow(t *testing.T) {
 							t.Errorf("lightened at %v, want it by %v", changes[0].after, by)
 						}
 						if !saysPosition && changes[0].inHand < 1 {
-							t.Errorf("lightened with %.1fs in hand, want it before the device runs dry", changes[0].inHand)
+							t.Errorf(
+								"lightened with %.1fs in hand, want it before the device runs dry", changes[0].inHand,
+							)
 						}
 						if last := changes[len(changes)-1]; float64(last.target) > share*weight*8 {
 							t.Errorf("left at %s, more than the link carries: %v", last.target, changes)
@@ -310,7 +337,8 @@ func TestASlowLinkIsSeenBeforeTheDeviceRunsDryAfterTheReadFinished(t *testing.T)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 130*time.Second)
 		defer cancel()
-		if _, changes := s.watch(ctx, 0); len(changes) == 0 || changes[0].move != rateLightened || changes[0].inHand < 2 {
+		if _, changes := s.watch(ctx, 0); len(changes) == 0 || changes[0].move != rateLightened ||
+			changes[0].inHand < 2 {
 			t.Errorf("changes = %v, want the cast lightened while the device still holds media", changes)
 		}
 	})
@@ -337,7 +365,8 @@ func TestASlowEncoderIsNotPutDownToTheLink(t *testing.T) {
 		s.encoder = 0.7
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
-		if _, changes := s.watch(ctx, 0); len(changes) != 1 || changes[0].move != rateLightened || changes[0].limit != theProduction {
+		if _, changes := s.watch(ctx, 0); len(changes) != 1 || changes[0].move != rateLightened ||
+			changes[0].limit != theProduction {
 			t.Errorf("changes = %v, want one lighter cast put down to %s", changes, theProduction)
 		}
 	})
@@ -372,9 +401,13 @@ func TestATrialIsDecidedByTheLinkAlone(t *testing.T) {
 				return 50 + 0.6*min(at-35, 20) + 2*max(0, at-55)
 			}
 		}, rateHeld},
-		{"the device alone is cut off for a second and a half", func(s *simulation) { s.networkDown(45, 1.5, false) }, rateHeld},
+		{"the device alone is cut off for a second and a half", func(s *simulation) {
+			s.networkDown(45, 1.5, false)
+		}, rateHeld},
 		{"the device alone is cut off for 4s", func(s *simulation) { s.networkDown(45, 4, false) }, rateHeld},
-		{"a device that fills to 40s and asks again at 12s", func(s *simulation) { s.full, s.refill = 40, 12 }, rateHeld},
+		{"a device that fills to 40s and asks again at 12s", func(s *simulation) {
+			s.full, s.refill = 40, 12
+		}, rateHeld},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -388,7 +421,8 @@ func TestATrialIsDecidedByTheLinkAlone(t *testing.T) {
 					t.Fatalf("changes = %v, want a heavier rate tried first", changes)
 				}
 				givenBack := slices.ContainsFunc(changes, func(a asked) bool { return a.move == rateGivenBack })
-				if wantBack := tt.want == rateGivenBack; givenBack != wantBack || !wantBack && !o.asked.machine.Is(rateProven) {
+				if wantBack := tt.want == rateGivenBack; givenBack != wantBack ||
+					!wantBack && !o.asked.machine.Is(rateProven) {
 					t.Errorf("the heavier rate is %s after %v, want it %s", o.asked.machine.State(), changes, tt.want)
 				}
 			})
@@ -401,7 +435,9 @@ func TestAReadCatchingUpWithTheLastOneIsNotCutOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		read := &frozenProducer{done: make(chan struct{}), position: time.Minute}
 		var landed int64
-		o := Observe(Monitor{Phase: Playing, Producer: read, Telemetry: read, Landed: func() (int64, error) { return landed, nil }})
+		o := Observe(Monitor{Phase: Playing, Producer: read, Telemetry: read, Landed: func() (int64, error) {
+			return landed, nil
+		}})
 		sample := func(landing int64) Vitals {
 			t.Helper()
 			time.Sleep(pollInterval)

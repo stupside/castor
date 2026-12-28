@@ -36,7 +36,10 @@ func sensitive(key string) bool {
 	if key == "auth" {
 		return true
 	}
-	for _, suffix := range []string{"authorization", "cookie", "password", "token", "secret", "apikey", "credentials", "credential", "privatekey", "accesskey"} {
+	for _, suffix := range []string{
+		"authorization", "cookie", "password", "token", "secret", "apikey", "credentials", "credential", "privatekey",
+		"accesskey",
+	} {
 		if strings.HasSuffix(key, suffix) {
 			return true
 		}

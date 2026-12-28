@@ -15,14 +15,21 @@ import (
 func renditionCodecs(movie *mp4.MoovBox) (string, error) {
 	var codecs []string
 	for _, track := range movie.Traks {
-		if track.Mdia == nil || track.Mdia.Minf == nil || track.Mdia.Minf.Stbl == nil || track.Mdia.Minf.Stbl.Stsd == nil {
+		if track.Mdia == nil || track.Mdia.Minf == nil || track.Mdia.Minf.Stbl == nil ||
+			track.Mdia.Minf.Stbl.Stsd == nil {
 			return "", fmt.Errorf("missing sample description")
 		}
 		stsd := track.Mdia.Minf.Stbl.Stsd
 		switch {
 		case stsd.AvcX != nil && stsd.AvcX.AvcC != nil:
 			entry := stsd.AvcX
-			codecs = append(codecs, fmt.Sprintf("%s.%02x%02x%02x", entry.Type(), entry.AvcC.AVCProfileIndication, entry.AvcC.ProfileCompatibility, entry.AvcC.AVCLevelIndication))
+			codecs = append(
+				codecs,
+				fmt.Sprintf(
+					"%s.%02x%02x%02x", entry.Type(), entry.AvcC.AVCProfileIndication, entry.AvcC.ProfileCompatibility,
+					entry.AvcC.AVCLevelIndication,
+				),
+			)
 		case stsd.HvcX != nil && stsd.HvcX.HvcC != nil:
 			entry := stsd.HvcX
 			nalus := entry.HvcC.GetNalusForType(hevc.NALU_SPS)
@@ -38,7 +45,12 @@ func renditionCodecs(movie *mp4.MoovBox) (string, error) {
 			codecs = append(codecs, stsd.Av01.Av1C.CodecString("av01"))
 		case stsd.VpXX != nil && stsd.VpXX.VppC != nil:
 			entry := stsd.VpXX
-			codecs = append(codecs, fmt.Sprintf("%s.%02d.%02d.%02d", entry.Type(), entry.VppC.Profile, entry.VppC.Level, entry.VppC.BitDepth))
+			codecs = append(
+				codecs,
+				fmt.Sprintf(
+					"%s.%02d.%02d.%02d", entry.Type(), entry.VppC.Profile, entry.VppC.Level, entry.VppC.BitDepth,
+				),
+			)
 		case stsd.Mp4a != nil && stsd.Mp4a.Esds != nil && stsd.Mp4a.Esds.DecConfigDescriptor != nil:
 			config := stsd.Mp4a.Esds.DecConfigDescriptor
 			codec := fmt.Sprintf("mp4a.%02x", config.ObjectType)

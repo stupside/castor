@@ -206,7 +206,10 @@ func (p *prefetcher) hedged(ctx context.Context, s timeline.Segment) ([]byte, er
 			running--
 			if a.err == nil {
 				if asked > 1 {
-					slog.DebugContext(ctx, "a hedged segment read answered", "input", p.input, "uri", s.URI, "asked", asked)
+					slog.DebugContext(
+						ctx, "a hedged segment read answered",
+						"input", p.input, "uri", s.URI, "asked", asked,
+					)
 				}
 				return a.body, nil
 			}
@@ -227,7 +230,10 @@ func (p *prefetcher) hedged(ctx context.Context, s timeline.Segment) ([]byte, er
 			}
 		case <-hedge.C:
 			if asked < attempts {
-				slog.DebugContext(ctx, "a segment read is running slow; asking again on a fresh connection", "input", p.input, "uri", s.URI, "asked", asked)
+				slog.DebugContext(
+					ctx, "a segment read is running slow; asking again on a fresh connection",
+					"input", p.input, "uri", s.URI, "asked", asked,
+				)
 				ask()
 				hedge.Reset(p.hedgeAfter())
 			}

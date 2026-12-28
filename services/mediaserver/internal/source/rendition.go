@@ -50,7 +50,8 @@ func (r Rendition) Is(o Rendition) bool {
 
 // declaresSame reports that two listings state the same rung; a height of 0 was not measured this time.
 func (r Rendition) declaresSame(o Rendition) bool {
-	return r.Bitrate == o.Bitrate && r.AudioLanguage == o.AudioLanguage && (r.Height == o.Height || r.Height == 0 || o.Height == 0)
+	return r.Bitrate == o.Bitrate && r.AudioLanguage == o.AudioLanguage &&
+		(r.Height == o.Height || r.Height == 0 || o.Height == 0)
 }
 
 // Caption is one text rendition a source published: a WebVTT playlist, in a language.

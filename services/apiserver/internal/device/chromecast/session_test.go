@@ -37,12 +37,18 @@ func receiverAnswering(t *testing.T, loadAnswers func(requestID int, load mediaI
 // running is the receiver status of a device with the Default Media Receiver up.
 func running(requestID int) any {
 	status := castmedia.ReceiverStatusResponse{Type: "RECEIVER_STATUS", RequestId: requestID}
-	status.Status.Applications = []castmedia.Application{{AppId: defaultMediaReceiver, SessionId: "session-1", TransportId: "transport-1"}}
+	status.Status.Applications = []castmedia.Application{
+		{AppId: defaultMediaReceiver, SessionId: "session-1", TransportId: "transport-1"},
+	}
 	return status
 }
 
 // receiverSaying is receiverAnswering answering GET_STATUS with status.
-func receiverSaying(t *testing.T, status func(requestID int) any, loadAnswers func(requestID int, load mediaItem) []any) *session {
+func receiverSaying(
+	t *testing.T,
+	status func(requestID int) any,
+	loadAnswers func(requestID int, load mediaItem) []any,
+) *session {
 	t.Helper()
 	near, far := net.Pipe()
 	dev := &session{}
@@ -81,7 +87,14 @@ func mediaStatus(requestID int, content, playerState, idleReason string) castmed
 	return castmedia.MediaStatusResponse{
 		Type:      "MEDIA_STATUS",
 		RequestId: requestID,
-		Status:    []castmedia.Media{{MediaSessionId: 1, PlayerState: playerState, IdleReason: idleReason, Media: castmedia.MediaItem{ContentId: content}}},
+		Status: []castmedia.Media{
+			{
+				MediaSessionId: 1,
+				PlayerState:    playerState,
+				IdleReason:     idleReason,
+				Media:          castmedia.MediaItem{ContentId: content},
+			},
+		},
 	}
 }
 
@@ -89,15 +102,24 @@ func mediaStatus(requestID int, content, playerState, idleReason string) castmed
 func TestADevicesAnswersAreReadAsItSendsThem(t *testing.T) {
 	stream := &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.mp4", RawQuery: "a=1&b=2"}
 	dev := receiverSaying(t, func(id int) any {
-		return jsontext.Value(fmt.Sprintf(`{"requestId":%d,"status":{"applications":[{"appId":"CC1AD845","appType":"WEB","displayName":"Default Media Receiver","iconUrl":"","isIdleScreen":false,"launchedFromCloud":false,"namespaces":[{"name":"urn:x-cast:com.google.cast.media"}],"sessionId":"7E2FF513","statusText":"Default Media Receiver","transportId":"7E2FF513","universalAppId":"CC1AD845"}],"userEq":{},"volume":{"controlType":"attenuation","level":1.0,"muted":false,"stepInterval":0.05000000074505806}},"type":"RECEIVER_STATUS"}`, id))
+		return jsontext.Value(fmt.Sprintf(
+			`{"requestId":%d,"status":{"applications":[{"appId":"CC1AD845","appType":"WEB","displayName":"Default Media Receiver","iconUrl":"","isIdleScreen":false,"launchedFromCloud":false,"namespaces":[{"name":"urn:x-cast:com.google.cast.media"}],"sessionId":"7E2FF513","statusText":"Default Media Receiver","transportId":"7E2FF513","universalAppId":"CC1AD845"}],"userEq":{},"volume":{"controlType":"attenuation","level":1.0,"muted":false,"stepInterval":0.05000000074505806}},"type":"RECEIVER_STATUS"}`,
+			id,
+		))
 	}, func(id int, load mediaItem) []any {
 		return []any{
-			jsontext.Value(fmt.Sprintf(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playbackRate":1,"playerState":"BUFFERING","currentTime":0,"supportedMediaCommands":12303,"volume":{"level":1,"muted":false},"activeTrackIds":[],"media":{"contentId":%q,"streamType":"BUFFERED","contentType":"video/mp4","mediaCategory":"VIDEO","duration":596.474195,"tracks":[{"trackId":1,"type":"VIDEO"}]},"currentItemId":1,"repeatMode":"REPEAT_OFF"}],"requestId":%d}`, load.ContentId, id)),
+			jsontext.Value(fmt.Sprintf(
+				`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playbackRate":1,"playerState":"BUFFERING","currentTime":0,"supportedMediaCommands":12303,"volume":{"level":1,"muted":false},"activeTrackIds":[],"media":{"contentId":%q,"streamType":"BUFFERED","contentType":"video/mp4","mediaCategory":"VIDEO","duration":596.474195,"tracks":[{"trackId":1,"type":"VIDEO"}]},"currentItemId":1,"repeatMode":"REPEAT_OFF"}],"requestId":%d}`,
+				load.ContentId, id,
+			)),
 			jsontext.Value(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playbackRate":1,"playerState":"PLAYING","currentTime":1.5,"supportedMediaCommands":12303,"volume":{"level":1,"muted":false},"currentItemId":1,"repeatMode":"REPEAT_OFF"}],"requestId":0}`),
 			jsontext.Value(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playbackRate":1,"playerState":"IDLE","currentTime":596.4,"supportedMediaCommands":12303,"volume":{"level":1,"muted":false},"currentItemId":1,"idleReason":"FINISHED","extendedStatus":null}],"requestId":0}`),
 		}
 	})
-	if err := dev.Play(t.Context(), device.Playback{URL: stream, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)}); err != nil {
+	if err := dev.Play(t.Context(), device.Playback{
+		URL:  stream,
+		Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := dev.AwaitEnd(t.Context()); err != nil {
@@ -112,9 +134,24 @@ func TestChromecastPositionIsTheCurrentTimeOfTheMediaItLoaded(t *testing.T) {
 		want         device.Playhead
 		err          error
 	}{
-		{"its own session among others", `[{"mediaSessionId":2,"currentTime":99},{"mediaSessionId":1,"playerState":"PLAYING","currentTime":12.5}]`, device.Playhead{At: 12500 * time.Millisecond}, nil},
-		{"paused by its viewer", `[{"mediaSessionId":1,"playerState":"PAUSED","currentTime":30}]`, device.Playhead{At: 30 * time.Second, Paused: true}, nil},
-		{"a status without a current time", `[{"mediaSessionId":1,"playerState":"PLAYING"}]`, device.Playhead{}, device.ErrNoPosition},
+		{
+			"its own session among others",
+			`[{"mediaSessionId":2,"currentTime":99},{"mediaSessionId":1,"playerState":"PLAYING","currentTime":12.5}]`,
+			device.Playhead{At: 12500 * time.Millisecond},
+			nil,
+		},
+		{
+			"paused by its viewer",
+			`[{"mediaSessionId":1,"playerState":"PAUSED","currentTime":30}]`,
+			device.Playhead{At: 30 * time.Second, Paused: true},
+			nil,
+		},
+		{
+			"a status without a current time",
+			`[{"mediaSessionId":1,"playerState":"PLAYING"}]`,
+			device.Playhead{},
+			device.ErrNoPosition,
+		},
 		{"only another session", `[{"mediaSessionId":2,"currentTime":99}]`, device.Playhead{}, device.ErrNoPosition},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -122,7 +159,9 @@ func TestChromecastPositionIsTheCurrentTimeOfTheMediaItLoaded(t *testing.T) {
 			dev := receiverSaying(t, func(id int) any {
 				// Play asks the receiver once; every later GET_STATUS is Position's.
 				if asked {
-					return jsontext.Value(fmt.Sprintf(`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, id, tt.status))
+					return jsontext.Value(fmt.Sprintf(
+						`{"type":"MEDIA_STATUS","requestId":%d,"status":%s}`, id, tt.status,
+					))
 				}
 				asked = true
 				return running(id)
@@ -132,7 +171,10 @@ func TestChromecastPositionIsTheCurrentTimeOfTheMediaItLoaded(t *testing.T) {
 			if _, err := dev.Position(t.Context()); !errors.Is(err, device.ErrNoPosition) {
 				t.Fatalf("Position before any Play = %v, want ErrNoPosition", err)
 			}
-			if err := dev.Play(t.Context(), device.Playback{URL: stream, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)}); err != nil {
+			if err := dev.Play(t.Context(), device.Playback{
+				URL:  stream,
+				Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+			}); err != nil {
 				t.Fatal(err)
 			}
 			if got, err := dev.Position(t.Context()); got != tt.want || !errors.Is(err, tt.err) {
@@ -143,18 +185,28 @@ func TestChromecastPositionIsTheCurrentTimeOfTheMediaItLoaded(t *testing.T) {
 }
 
 func TestChromecastLoadIncludesSelectedMovieDetails(t *testing.T) {
-	info := &castorv1.MediaInfo{Title: "The Matrix", Synopsis: "A hacker learns the truth.", ImageUrl: "https://image.tmdb.org/t/p/w500/matrix.jpg", ReleaseDate: "1999-03-31"}
+	info := &castorv1.MediaInfo{
+		Title:       "The Matrix",
+		Synopsis:    "A hacker learns the truth.",
+		ImageUrl:    "https://image.tmdb.org/t/p/w500/matrix.jpg",
+		ReleaseDate: "1999-03-31",
+	}
 	loaded := make(chan castmedia.MediaMetadata, 1)
 	dev := receiverAnswering(t, func(id int, load mediaItem) []any {
 		loaded <- load.Metadata
 		return []any{mediaStatus(id, load.ContentId, "BUFFERING", "")}
 	})
 	stream := &url.URL{Scheme: "http", Host: "media.test", Path: "/movie.mp4"}
-	if err := dev.Play(t.Context(), device.Playback{URL: stream, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4), Info: info}); err != nil {
+	if err := dev.Play(t.Context(), device.Playback{
+		URL:  stream,
+		Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+		Info: info,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	got := <-loaded
-	if got.Title != info.Title || got.Subtitle != info.Synopsis || got.ReleaseDate != info.ReleaseDate || len(got.Images) != 1 || got.Images[0].URL != info.ImageUrl {
+	if got.Title != info.Title || got.Subtitle != info.Synopsis || got.ReleaseDate != info.ReleaseDate ||
+		len(got.Images) != 1 || got.Images[0].URL != info.ImageUrl {
 		t.Errorf("LOAD metadata = %+v, want %+v", got, info)
 	}
 }
@@ -175,7 +227,10 @@ func TestChromecastPlayReturnsTheReceiversVerdictOnTheLoad(t *testing.T) {
 			return []any{mediaStatus(id, load.ContentId, "BUFFERING", "")}
 		}, false},
 		{"a load failure fails the hand-off", func(id int, load mediaItem) []any {
-			return []any{mediaStatus(0, load.ContentId, "IDLE", "ERROR"), castmedia.PayloadHeader{Type: "LOAD_FAILED", RequestId: id}}
+			return []any{
+				mediaStatus(0, load.ContentId, "IDLE", "ERROR"),
+				castmedia.PayloadHeader{Type: "LOAD_FAILED", RequestId: id},
+			}
 		}, true},
 		{"an invalid request fails the hand-off", func(id int, _ mediaItem) []any {
 			return []any{castmedia.PayloadHeader{Type: "INVALID_REQUEST", RequestId: id}}
@@ -191,7 +246,14 @@ func TestChromecastPlayReturnsTheReceiversVerdictOnTheLoad(t *testing.T) {
 		}, true},
 		{"another media session beside this load is ignored", func(id int, load mediaItem) []any {
 			answer := mediaStatus(id, load.ContentId, "BUFFERING", "")
-			answer.Status = append([]castmedia.Media{{MediaSessionId: 2, PlayerState: "IDLE", IdleReason: "ERROR", Media: castmedia.MediaItem{ContentId: "http://origin.test/previous.mp4"}}}, answer.Status...)
+			answer.Status = append([]castmedia.Media{
+				{
+					MediaSessionId: 2,
+					PlayerState:    "IDLE",
+					IdleReason:     "ERROR",
+					Media:          castmedia.MediaItem{ContentId: "http://origin.test/previous.mp4"},
+				},
+			}, answer.Status...)
 			return []any{answer}
 		}, false},
 		{"an empty status does not accept the load", func(id int, _ mediaItem) []any {
@@ -200,7 +262,10 @@ func TestChromecastPlayReturnsTheReceiversVerdictOnTheLoad(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dev := receiverAnswering(t, tt.answer)
-			err := dev.Play(t.Context(), device.Playback{URL: stream, Play: devicetest.Source(mediav1.Container_CONTAINER_HLS)})
+			err := dev.Play(t.Context(), device.Playback{
+				URL:  stream,
+				Play: devicetest.Source(mediav1.Container_CONTAINER_HLS),
+			})
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Play = %v, want error %v", err, tt.wantErr)
 			}
@@ -214,7 +279,10 @@ func TestALoadNamesItsContainerAsAReceiverKnowsIt(t *testing.T) {
 		loaded <- load.ContentType
 		return []any{mediaStatus(id, load.ContentId, "BUFFERING", "")}
 	})
-	if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.m3u8"}, Play: devicetest.Source(mediav1.Container_CONTAINER_HLS)}); err != nil {
+	if err := dev.Play(t.Context(), device.Playback{
+		URL:  &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.m3u8"},
+		Play: devicetest.Source(mediav1.Container_CONTAINER_HLS),
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-loaded; got != "application/x-mpegURL" {
@@ -228,7 +296,11 @@ func TestALoadSaysWhenAPlaylistIsCutIntoFMP4(t *testing.T) {
 		play *mediav1.DeviceCommand_Play
 		want string
 	}{
-		{"a playlist of fragmented MP4", devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4), "fmp4"},
+		{
+			"a playlist of fragmented MP4",
+			devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4),
+			"fmp4",
+		},
 		{"a playlist of MPEG-TS", devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MPEGTS), ""},
 		{"a source playlist is left to the receiver", devicetest.Source(mediav1.Container_CONTAINER_HLS), ""},
 	} {
@@ -238,7 +310,10 @@ func TestALoadSaysWhenAPlaylistIsCutIntoFMP4(t *testing.T) {
 				loaded <- load
 				return []any{mediaStatus(id, load.ContentId, "BUFFERING", "")}
 			})
-			if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.m3u8"}, Play: tt.play}); err != nil {
+			if err := dev.Play(t.Context(), device.Playback{
+				URL:  &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.m3u8"},
+				Play: tt.play,
+			}); err != nil {
 				t.Fatal(err)
 			}
 			if got := <-loaded; got.HLSSegmentFormat != tt.want || got.HLSVideoSegmentFormat != tt.want {
@@ -255,11 +330,26 @@ func TestALoadSaysWhetherTheStreamEnds(t *testing.T) {
 		want string
 	}{
 		{"a source with an end", devicetest.Source(mediav1.Container_CONTAINER_MP4), "BUFFERED"},
-		{"a served stream with an end", devicetest.Served(mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS, time.Hour, mediav1.DeviceCommand_Play_Runtime_SEEK_START), "BUFFERED"},
+		{
+			"a served stream with an end",
+			devicetest.Served(
+				mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS, time.Hour,
+				mediav1.DeviceCommand_Play_Runtime_SEEK_START,
+			),
+			"BUFFERED",
+		},
 		{"a playlist with an end", devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4), "BUFFERED"},
 		{"a live source", devicetest.Live(devicetest.Source(mediav1.Container_CONTAINER_HLS)), "LIVE"},
-		{"a live served stream", devicetest.Live(devicetest.Served(mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS, 0, 0)), "LIVE"},
-		{"a live playlist", devicetest.Live(devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)), "LIVE"},
+		{
+			"a live served stream",
+			devicetest.Live(devicetest.Served(mediav1.DeviceCommand_Play_Progressive_CONTAINER_MPEGTS, 0, 0)),
+			"LIVE",
+		},
+		{
+			"a live playlist",
+			devicetest.Live(devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)),
+			"LIVE",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			loaded := make(chan mediaItem, 1)
@@ -267,7 +357,10 @@ func TestALoadSaysWhetherTheStreamEnds(t *testing.T) {
 				loaded <- load
 				return []any{mediaStatus(id, load.ContentId, "BUFFERING", "")}
 			})
-			if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/stream"}, Play: tt.play}); err != nil {
+			if err := dev.Play(t.Context(), device.Playback{
+				URL:  &url.URL{Scheme: "http", Host: "media.test", Path: "/stream"},
+				Play: tt.play,
+			}); err != nil {
 				t.Fatal(err)
 			}
 			if got := <-loaded; got.StreamType != tt.want {
@@ -280,7 +373,10 @@ func TestALoadSaysWhetherTheStreamEnds(t *testing.T) {
 func TestAnErrorTheReceiverGaveEndsTheCastNamingItsCode(t *testing.T) {
 	stream := &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.m3u8"}
 	play := func(dev *session) error {
-		return dev.Play(t.Context(), device.Playback{URL: stream, Play: devicetest.Source(mediav1.Container_CONTAINER_HLS)})
+		return dev.Play(t.Context(), device.Playback{
+			URL:  stream,
+			Play: devicetest.Source(mediav1.Container_CONTAINER_HLS),
+		})
 	}
 	t.Run("a refused load", func(t *testing.T) {
 		dev := receiverAnswering(t, func(id int, _ mediaItem) []any {
@@ -343,14 +439,23 @@ func TestAPlayRetriedAfterARefusedOneIsAwaitedToItsOwnEnd(t *testing.T) {
 	retried := &url.URL{Scheme: "http", Host: "media.test", Path: "/attempt-2.mp4"}
 	dev := receiverAnswering(t, func(id int, load mediaItem) []any {
 		if load.ContentId == refused.String() {
-			return []any{mediaStatus(0, load.ContentId, "IDLE", "ERROR"), castmedia.PayloadHeader{Type: "LOAD_FAILED", RequestId: id}}
+			return []any{
+				mediaStatus(0, load.ContentId, "IDLE", "ERROR"),
+				castmedia.PayloadHeader{Type: "LOAD_FAILED", RequestId: id},
+			}
 		}
 		return []any{mediaStatus(id, load.ContentId, "PLAYING", ""), mediaStatus(0, load.ContentId, "IDLE", "FINISHED")}
 	})
-	if err := dev.Play(t.Context(), device.Playback{URL: refused, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)}); err == nil {
+	if err := dev.Play(t.Context(), device.Playback{
+		URL:  refused,
+		Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+	}); err == nil {
 		t.Fatal("the receiver refused the first load, yet Play accepted it")
 	}
-	if err := dev.Play(t.Context(), device.Playback{URL: retried, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)}); err != nil {
+	if err := dev.Play(t.Context(), device.Playback{
+		URL:  retried,
+		Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := dev.AwaitEnd(t.Context()); err != nil {
@@ -394,7 +499,10 @@ func TestAPlayFollowsItsOwnMediaSessionAmongThoseOfTheSameURL(t *testing.T) {
 				})
 				loading, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
-				err := dev.Play(loading, device.Playback{URL: stream, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)})
+				err := dev.Play(loading, device.Playback{
+					URL:  stream,
+					Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+				})
 				if (err == nil) != tt.answered {
 					t.Fatalf("Play = %v, want it answered %v", err, tt.answered)
 				}
@@ -433,10 +541,16 @@ func TestAPlayAbandonedForANewerOneLeavesTheNewerOneWatched(t *testing.T) {
 	ctx, abandon := context.WithCancel(t.Context())
 	first := make(chan error, 1)
 	go func() {
-		first <- dev.Play(ctx, device.Playback{URL: abandoned, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)})
+		first <- dev.Play(ctx, device.Playback{
+			URL:  abandoned,
+			Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+		})
 	}()
 	<-loading
-	if err := dev.Play(t.Context(), device.Playback{URL: current, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)}); err != nil {
+	if err := dev.Play(t.Context(), device.Playback{
+		URL:  current,
+		Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+	}); err != nil {
 		t.Fatal(err)
 	}
 	abandon()
@@ -472,12 +586,18 @@ func TestAnEarlierLoadsCancellationLeavesTheNewerCastPlaying(t *testing.T) {
 		ctx, abandon := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() {
-			done <- dev.Play(ctx, device.Playback{URL: abandoned, Play: devicetest.Source(mediav1.Container_CONTAINER_HLS)})
+			done <- dev.Play(ctx, device.Playback{
+				URL:  abandoned,
+				Play: devicetest.Source(mediav1.Container_CONTAINER_HLS),
+			})
 		}()
 		<-loading
 		abandon()
 		<-done
-		if err := dev.Play(t.Context(), device.Playback{URL: current, Play: devicetest.Source(mediav1.Container_CONTAINER_HLS)}); err != nil {
+		if err := dev.Play(t.Context(), device.Playback{
+			URL:  current,
+			Play: devicetest.Source(mediav1.Container_CONTAINER_HLS),
+		}); err != nil {
 			t.Fatal(err)
 		}
 		// Shorter than the heartbeat's silence window.
@@ -496,7 +616,10 @@ func TestAPlayOnADroppedConnectionIsGone(t *testing.T) {
 	t.Cleanup(func() { _ = dev.Close() })
 	_ = far.Close()
 	<-dev.ch.gone
-	if _, gone := errors.AsType[*device.Gone](dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test"}, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)})); !gone {
+	if _, gone := errors.AsType[*device.Gone](dev.Play(t.Context(), device.Playback{
+		URL:  &url.URL{Scheme: "http", Host: "media.test"},
+		Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+	})); !gone {
 		t.Error("a Play on a connection the receiver dropped is not reported gone, so its lender never connects again")
 	}
 }
@@ -511,7 +634,10 @@ func TestChromecastClosesWhileTheReceiverKeepsTalking(t *testing.T) {
 			}
 			return answers
 		})
-		if err := dev.Play(t.Context(), device.Playback{URL: stream, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)}); err != nil {
+		if err := dev.Play(t.Context(), device.Playback{
+			URL:  stream,
+			Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+		}); err != nil {
 			t.Fatalf("Play = %v", err)
 		}
 		if err := dev.Close(); err != nil {
@@ -647,17 +773,25 @@ func TestAnInvalidCastFrameClosesTheSocket(t *testing.T) {
 
 func TestCaptionsAreLoadedAsTextTracksWithTheDefaultActive(t *testing.T) {
 	tracks, active := textTracks([]*mediav1.DeviceCommand_Caption{
-		{Url: "http://media.test/a.vtt", Format: mediav1.CaptionFormat_CAPTION_FORMAT_VTT, Language: "en", Name: "English", Default: true},
+		{
+			Url:      "http://media.test/a.vtt",
+			Format:   mediav1.CaptionFormat_CAPTION_FORMAT_VTT,
+			Language: "en",
+			Name:     "English",
+			Default:  true,
+		},
 		{Url: "http://media.test/b.vtt", Format: mediav1.CaptionFormat_CAPTION_FORMAT_VTT, Language: "fr"},
 	})
-	if len(tracks) != 2 || tracks[1].TrackID != 2 || tracks[0].TrackContentType != "text/vtt" || tracks[0].Type != "TEXT" {
+	if len(tracks) != 2 || tracks[1].TrackID != 2 || tracks[0].TrackContentType != "text/vtt" ||
+		tracks[0].Type != "TEXT" {
 		t.Errorf("tracks = %+v", tracks)
 	}
 	if len(active) != 1 || active[0] != 1 {
 		t.Errorf("active = %v, want [1]", active)
 	}
 	body, err := json.Marshal(&loadCommand{Media: mediaItem{Tracks: tracks}, ActiveTrackIds: active}, wire)
-	if err != nil || !strings.Contains(string(body), `"tracks":[{"trackId":1`) || !strings.Contains(string(body), `"activeTrackIds":[1]`) {
+	if err != nil || !strings.Contains(string(body), `"tracks":[{"trackId":1`) ||
+		!strings.Contains(string(body), `"activeTrackIds":[1]`) {
 		t.Errorf("LOAD = %s, %v", body, err)
 	}
 }
@@ -678,7 +812,13 @@ func TestRequestTimeoutRetainsDeadlineIdentity(t *testing.T) {
 		defer remote.Close()
 		// Drain outgoing frames but never answer. No heartbeat participates in this request.
 		go func() { _, _ = io.Copy(io.Discard, remote) }()
-		ch := &channel{conn: local, writing: make(chan struct{}, 1), waiting: map[int]chan []byte{}, gone: make(chan struct{}), closeConn: local.Close}
+		ch := &channel{
+			conn:      local,
+			writing:   make(chan struct{}, 1),
+			waiting:   map[int]chan []byte{},
+			gone:      make(chan struct{}),
+			closeConn: local.Close,
+		}
 		_, _, err := ch.request(t.Context(), receiverID, nsReceiver, &castmedia.PayloadHeader{Type: msgGetStatus})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("request timeout lost deadline identity: %v", err)
@@ -695,19 +835,33 @@ type mediaCommand struct {
 	ActiveTrackIDs []int
 }
 
-// receiverRecording is a device whose receiver runs the Default Media Receiver, answers a LOAD with what loaded says, and records every media command after it, answering each with what answer says.
+// receiverRecording answers a LOAD with what loaded says, and records and answers every media command after it.
 // The receiver reads the envelopes itself, which say who a message is addressed to.
-func receiverRecording(t *testing.T, loaded func(requestID int, load mediaItem) []any, answer func(requestID int, command mediaCommand) []any) (*session, func() []mediaCommand) {
+func receiverRecording(
+	t *testing.T,
+	loaded func(requestID int, load mediaItem) []any,
+	answer func(requestID int, command mediaCommand) []any,
+) (*session, func() []mediaCommand) {
 	t.Helper()
 	near, far := net.Pipe()
 	return recordOn(t, near, far, loaded, answer)
 }
 
-func recordOn(t *testing.T, near, far net.Conn, loaded func(int, mediaItem) []any, answer func(int, mediaCommand) []any) (*session, func() []mediaCommand) {
+func recordOn(
+	t *testing.T,
+	near, far net.Conn,
+	loaded func(int, mediaItem) []any,
+	answer func(int, mediaCommand) []any,
+) (*session, func() []mediaCommand) {
 	t.Helper()
 	dev := &session{}
 	dev.ch = newChannel(near, dev.watchMessage)
-	receiver := &channel{conn: far, writing: make(chan struct{}, 1), waiting: map[int]chan []byte{}, gone: make(chan struct{})}
+	receiver := &channel{
+		conn:    far,
+		writing: make(chan struct{}, 1),
+		waiting: map[int]chan []byte{},
+		gone:    make(chan struct{}),
+	}
 	var mu sync.Mutex
 	var heard []mediaCommand
 	go func() {
@@ -735,7 +889,13 @@ func recordOn(t *testing.T, near, far net.Conn, loaded func(int, mediaItem) []an
 				answers = loaded(req.RequestID, req.Media)
 			case "CONNECT":
 			default:
-				command := mediaCommand{Type: req.Type, Destination: msg.GetDestinationId(), SessionID: req.SessionID, MediaSessionID: req.MediaSessionID, ActiveTrackIDs: req.ActiveTrackIDs}
+				command := mediaCommand{
+					Type:           req.Type,
+					Destination:    msg.GetDestinationId(),
+					SessionID:      req.SessionID,
+					MediaSessionID: req.MediaSessionID,
+					ActiveTrackIDs: req.ActiveTrackIDs,
+				}
 				mu.Lock()
 				heard = append(heard, command)
 				mu.Unlock()
@@ -776,7 +936,10 @@ func playingNothingYet(requestID int, load mediaItem) []any {
 
 func TestAMediaCommandGoesToTheTransportThePlayLoadedOn(t *testing.T) {
 	dev, heard := receiverRecording(t, playingNothingYet, obeys)
-	if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.mp4"}, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)}); err != nil {
+	if err := dev.Play(t.Context(), device.Playback{
+		URL:  &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.mp4"},
+		Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := dev.Pause(t.Context()); err != nil {
@@ -789,12 +952,19 @@ func TestAMediaCommandGoesToTheTransportThePlayLoadedOn(t *testing.T) {
 
 // playingWithACaptionTrack is a status of the media loaded, reporting the caption track its playlist lists.
 func playingWithACaptionTrack(requestID int, content string) any {
-	return jsontext.Value(fmt.Sprintf(`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playerState":"PLAYING","activeTrackIds":[],"media":{"contentId":%q,"tracks":[{"trackId":1,"type":"TEXT","language":"und","name":"Transcription"}]}}],"requestId":%d}`, content, requestID))
+	return jsontext.Value(fmt.Sprintf(
+		`{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playerState":"PLAYING","activeTrackIds":[],"media":{"contentId":%q,"tracks":[{"trackId":1,"type":"TEXT","language":"und","name":"Transcription"}]}}],"requestId":%d}`,
+		content, requestID,
+	))
 }
 
 // reportsItsTrack reports the track more than once, as a receiver repeats its media in later statuses.
 func reportsItsTrack(requestID int, load mediaItem) []any {
-	return []any{mediaStatus(requestID, load.ContentId, "BUFFERING", ""), playingWithACaptionTrack(0, load.ContentId), playingWithACaptionTrack(0, load.ContentId)}
+	return []any{
+		mediaStatus(requestID, load.ContentId, "BUFFERING", ""),
+		playingWithACaptionTrack(0, load.ContentId),
+		playingWithACaptionTrack(0, load.ContentId),
+	}
 }
 
 func TestAPlaylistsOwnCaptionsAreShownOnceTheReceiverReportsThem(t *testing.T) {
@@ -803,7 +973,13 @@ func TestAPlaylistsOwnCaptionsAreShownOnceTheReceiverReportsThem(t *testing.T) {
 		captions *mediav1.DeviceCommand_Play_EmbeddedCaptions
 		want     []mediaCommand
 	}{
-		{"a playlist that lists its own captions", &mediav1.DeviceCommand_Play_EmbeddedCaptions{}, []mediaCommand{{Type: "EDIT_TRACKS_INFO", Destination: "transport-1", MediaSessionID: 1, ActiveTrackIDs: []int{1}}}},
+		{
+			"a playlist that lists its own captions",
+			&mediav1.DeviceCommand_Play_EmbeddedCaptions{},
+			[]mediaCommand{
+				{Type: "EDIT_TRACKS_INFO", Destination: "transport-1", MediaSessionID: 1, ActiveTrackIDs: []int{1}},
+			},
+		},
 		{"a playlist that lists none", nil, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -811,12 +987,16 @@ func TestAPlaylistsOwnCaptionsAreShownOnceTheReceiverReportsThem(t *testing.T) {
 				dev, heard := receiverRecording(t, reportsItsTrack, obeys)
 				play := devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)
 				play.GetPlaylist().EmbeddedCaptions = tt.captions
-				if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/master.m3u8"}, Play: play}); err != nil {
+				if err := dev.Play(t.Context(), device.Playback{
+					URL:  &url.URL{Scheme: "http", Host: "media.test", Path: "/master.m3u8"},
+					Play: play,
+				}); err != nil {
 					t.Fatal(err)
 				}
 				synctest.Wait()
 				if got := heard(); !slices.EqualFunc(got, tt.want, func(a, b mediaCommand) bool {
-					return a.Type == b.Type && a.Destination == b.Destination && a.MediaSessionID == b.MediaSessionID && slices.Equal(a.ActiveTrackIDs, b.ActiveTrackIDs)
+					return a.Type == b.Type && a.Destination == b.Destination && a.MediaSessionID == b.MediaSessionID &&
+						slices.Equal(a.ActiveTrackIDs, b.ActiveTrackIDs)
 				}) {
 					t.Errorf("the receiver heard %+v, want %+v", got, tt.want)
 				}
@@ -839,7 +1019,10 @@ func TestCaptionsTheReceiverRefusedToShowAreAskedForAgain(t *testing.T) {
 		})
 		play := devicetest.Playlist(mediav1.DeviceCommand_Play_Playlist_CONTAINER_MP4)
 		play.GetPlaylist().EmbeddedCaptions = &mediav1.DeviceCommand_Play_EmbeddedCaptions{}
-		if err := dev.Play(t.Context(), device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/master.m3u8"}, Play: play}); err != nil {
+		if err := dev.Play(t.Context(), device.Playback{
+			URL:  &url.URL{Scheme: "http", Host: "media.test", Path: "/master.m3u8"},
+			Play: play,
+		}); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -855,7 +1038,10 @@ func TestCaptionsTheReceiverRefusedToShowAreAskedForAgain(t *testing.T) {
 			commands = append(commands, command.Type)
 		}
 		if want := []string{"EDIT_TRACKS_INFO", "PLAY", "EDIT_TRACKS_INFO", "PLAY"}; !slices.Equal(commands, want) {
-			t.Errorf("the receiver heard %v, want %v: asked again once after its refusal, and never after it obeyed", commands, want)
+			t.Errorf(
+				"the receiver heard %v, want %v: asked again once after its refusal, and never after it obeyed",
+				commands, want,
+			)
 		}
 	})
 }
@@ -881,7 +1067,10 @@ func TestCancellingBeforeLoadLeavesTheRunningReceiverAlone(t *testing.T) {
 		defer cancel()
 		near, far := net.Pipe()
 		dev, heard := recordOn(t, &cancelAfterConnect{Conn: near, cancel: cancel}, far, playingNothingYet, obeys)
-		err := dev.Play(ctx, device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test"}, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)})
+		err := dev.Play(ctx, device.Playback{
+			URL:  &url.URL{Scheme: "http", Host: "media.test"},
+			Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+		})
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Play = %v, want cancellation before LOAD", err)
 		}
@@ -910,9 +1099,10 @@ func TestStoppingWhatAPlayLoadedReachesTheReceiver(t *testing.T) {
 		{"a load it plays and closes without answering", func(_ int, load mediaItem) []any {
 			return []any{mediaStatus(0, load.ContentId, "BUFFERING", ""), castmedia.PayloadHeader{Type: "CLOSE"}}
 		}, nil},
-		{"a load it has not answered, which interrupted older media of the same URL", func(_ int, load mediaItem) []any {
-			return []any{mediaStatus(0, load.ContentId, "IDLE", "INTERRUPTED")}
-		}, closesTheReceiver},
+		{"a load it has not answered, which interrupted older media of the same URL",
+			func(_ int, load mediaItem) []any {
+				return []any{mediaStatus(0, load.ContentId, "IDLE", "INTERRUPTED")}
+			}, closesTheReceiver},
 		{"a load it accepted without a media session", func(id int, load mediaItem) []any {
 			status := mediaStatus(id, load.ContentId, "IDLE", "")
 			status.Status[0].MediaSessionId = 0
@@ -923,7 +1113,10 @@ func TestStoppingWhatAPlayLoadedReachesTheReceiver(t *testing.T) {
 			return []any{castmedia.PayloadHeader{Type: "LOAD_FAILED", RequestId: id}}
 		}, nil},
 		{"media that ended", func(id int, load mediaItem) []any {
-			return []any{mediaStatus(id, load.ContentId, "PLAYING", ""), mediaStatus(0, load.ContentId, "IDLE", "FINISHED")}
+			return []any{
+				mediaStatus(id, load.ContentId, "PLAYING", ""),
+				mediaStatus(0, load.ContentId, "IDLE", "FINISHED"),
+			}
 		}, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -932,7 +1125,10 @@ func TestStoppingWhatAPlayLoadedReachesTheReceiver(t *testing.T) {
 				ctx, abandon := context.WithCancel(t.Context())
 				played := make(chan struct{})
 				go func() {
-					_ = dev.Play(ctx, device.Playback{URL: &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.mp4"}, Play: devicetest.Source(mediav1.Container_CONTAINER_MP4)})
+					_ = dev.Play(ctx, device.Playback{
+						URL:  &url.URL{Scheme: "http", Host: "media.test", Path: "/stream.mp4"},
+						Play: devicetest.Source(mediav1.Container_CONTAINER_MP4),
+					})
 					close(played)
 				}()
 				synctest.Wait()

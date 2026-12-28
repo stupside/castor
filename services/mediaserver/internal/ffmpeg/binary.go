@@ -8,7 +8,7 @@ import (
 
 // Binary is what the ffmpeg castor runs understands beyond what every version castor supports shares.
 type Binary struct {
-	// Catchup is a binary (ffmpeg 8 on) that holds a read fallen behind to its readrate unless told a catch-up rate; older ones catch up unbounded.
+	// Catchup is a binary (ffmpeg 8 on) that holds a late read to its readrate unless told a catch-up rate.
 	Catchup bool
 }
 

@@ -1,4 +1,4 @@
-// Package awake keeps the machine from idling to sleep while castor casts; the screen may still sleep and the user may still put the machine to sleep.
+// Package awake keeps the machine from idling to sleep while castor casts; its screen may, and its user can still order it.
 package awake
 
 import (

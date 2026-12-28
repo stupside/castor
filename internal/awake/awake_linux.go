@@ -19,7 +19,9 @@ func inhibit() (func(), error) {
 	var request dbus.ObjectPath
 	portal := conn.Object("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop")
 	options := map[string]dbus.Variant{"reason": dbus.MakeVariant("Casting")}
-	if err := portal.Call("org.freedesktop.portal.Inhibit.Inhibit", 0, "", suspend, options).Store(&request); err != nil {
+	if err := portal.Call(
+		"org.freedesktop.portal.Inhibit.Inhibit", 0, "", suspend, options,
+	).Store(&request); err != nil {
 		conn.Close()
 		return nil, err
 	}

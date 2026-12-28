@@ -61,11 +61,13 @@ func serveLadderWithGOPs(t *testing.T, ffmpegPath string, hiGOP, loGOP int) *lad
 			"-hide_banner", "-loglevel", "error", "-y",
 			"-f", "lavfi", "-i", "testsrc2=size=" + rung.size + ":rate=25,format=yuv420p",
 			"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-			"-t", strconv.Itoa(ladderSeconds), "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-b:v", rung.rate, "-maxrate", rung.rate, "-bufsize", rung.rate,
+			"-t", strconv.Itoa(ladderSeconds), "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-b:v",
+			rung.rate, "-maxrate", rung.rate, "-bufsize", rung.rate,
 			"-g", strconv.Itoa(rung.gop), "-keyint_min", strconv.Itoa(rung.gop), "-sc_threshold", "0",
 			"-c:a", "aac", "-ac", "2", "-b:a", "128k",
 			"-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod", "-hls_segment_type", "mpegts",
-			"-hls_segment_filename", filepath.Join(dir, rung.name, "seg%d.ts"), filepath.Join(dir, rung.name, "index.m3u8"),
+			"-hls_segment_filename", filepath.Join(dir, rung.name, "seg%d.ts"),
+			filepath.Join(dir, rung.name, "index.m3u8"),
 		}
 		if out, err := exec.CommandContext(t.Context(), ffmpegPath, args...).CombinedOutput(); err != nil {
 			t.Fatalf("generating the %s rung: %v\n%s", rung.name, err, out)
@@ -125,7 +127,11 @@ func (l *ladderOrigin) holdLightRead() {
 }
 
 // onHeavyRung prepares a cast of the ladder's heavy rung on caps, within an attempt stopped with parent.
-func (l *ladderOrigin) onHeavyRung(parent context.Context, t *testing.T, caps media.Capabilities) (*lifetime, presentation) {
+func (l *ladderOrigin) onHeavyRung(
+	parent context.Context,
+	t *testing.T,
+	caps media.Capabilities,
+) (*lifetime, presentation) {
 	t.Helper()
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
 	c := realCast(&fakeDevice{caps: caps}, ffmpegPath, ffprobePath)
@@ -136,7 +142,10 @@ func (l *ladderOrigin) onHeavyRung(parent context.Context, t *testing.T, caps me
 	p, err := newPreparation(attempt, c, recovery.Attempt{
 		Try: 1, Program: program, Fetch: ladderPlan(program),
 		Stream: &source.Stream{URL: l.hi.URL, ContentType: media.HLS},
-		Origin: source.Origin{Duration: ladderSeconds * time.Second, Renditions: []source.Rendition{l.hi, l.lo}}, Rendition: l.hi,
+		Origin: source.Origin{
+			Duration:   ladderSeconds * time.Second,
+			Renditions: []source.Rendition{l.hi, l.lo},
+		}, Rendition: l.hi,
 	}).present()
 	if err != nil {
 		t.Fatalf("preparing: %v", err)
@@ -149,7 +158,11 @@ func (l *ladderOrigin) onHeavyRung(parent context.Context, t *testing.T, caps me
 
 // plan reads every input of a rung with a burst of a minute, then at playback pace.
 func ladderPlan(program media.Program) fetch.Plan {
-	return uniformFetchPlan(program, fetch.Policy{Deadline: testReadDeadline, SegmentRetries: 3, Pace: fetch.Pace{Realtime: 1, Burst: time.Minute, Catchup: 2}})
+	return uniformFetchPlan(program, fetch.Policy{
+		Deadline:       testReadDeadline,
+		SegmentRetries: 3,
+		Pace:           fetch.Pace{Realtime: 1, Burst: time.Minute, Catchup: 2},
+	})
 }
 
 func (l *ladderOrigin) Resolve(
@@ -168,7 +181,10 @@ func (l *ladderOrigin) Resolve(
 // frames is the width of each picture of a stream by second since its first, and the biggest jump its timestamps make.
 func frames(t *testing.T, ffprobePath, file string) (widths map[int]map[int]int, jump float64) {
 	t.Helper()
-	out, err := exec.Command(ffprobePath, "-v", "error", "-select_streams", "v", "-show_entries", "frame=pts_time,width", "-of", "csv=p=0", file).Output()
+	out, err := exec.Command(
+		ffprobePath, "-v", "error", "-select_streams", "v", "-show_entries", "frame=pts_time,width", "-of", "csv=p=0",
+		file,
+	).Output()
 	if err != nil {
 		t.Fatalf("ffprobe: %v", err)
 	}
@@ -206,7 +222,7 @@ func frames(t *testing.T, ffprobePath, file string) (widths map[int]map[int]int,
 	return widths, jump
 }
 
-// moved runs a cast of the ladder's heavy rung on caps, switches it to ceiling once its device has taken head bytes, and returns it with after bytes more.
+// moved switches a cast of the heavy rung to ceiling once its device took head bytes, and returns it after bytes later.
 func moved(
 	t *testing.T,
 	caps media.Capabilities,
@@ -274,7 +290,9 @@ func checkMovedStream(t *testing.T, served []byte, wantLate int) {
 		t.Errorf("the stream holds %d seconds of pictures, want some after the cut", last)
 	}
 	// What was served is cut short, so the last seconds are not asked to decode.
-	out, err := exec.Command(ffmpegPath, "-v", "error", "-i", file, "-t", strconv.Itoa(last-3), "-f", "null", "-").CombinedOutput()
+	out, err := exec.Command(
+		ffmpegPath, "-v", "error", "-i", file, "-t", strconv.Itoa(last-3), "-f", "null", "-",
+	).CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "" {
 		t.Errorf("decoding what was served: %v\n%s", err, out)
 	}
@@ -289,7 +307,7 @@ func TestAStreamServedAsItIsMovesToALighterRungOfItsSource(t *testing.T) {
 	}
 }
 
-// A rung the stream cannot be carried on from leaves the cast made lighter from the one it reads, and one that does not match is not read again.
+// A rung the stream cannot carry on from has the one it reads encoded lighter, and is not read again.
 func TestACastThatCannotMoveToALighterRungIsMadeLighterFromTheOneItReads(t *testing.T) {
 	ffmpegPath, _ := requireFFmpegTools(t)
 	for name, tt := range map[string]struct {
@@ -341,7 +359,9 @@ func TestACastThatCannotMoveToALighterRungIsMadeLighterFromTheOneItReads(t *test
 func TestARungThatCouldNotBeMeasuredIsTriedAgain(t *testing.T) {
 	ffmpegPath, _ := requireFFmpegTools(t)
 	for name, unmeasured := range map[string]func(f *inspection.Facts){
-		"its sound has yet to come": func(f *inspection.Facts) { f.Probe.AudioChannels, f.Probe.AudioSampleRate = 0, 0 },
+		"its sound has yet to come": func(f *inspection.Facts) {
+			f.Probe.AudioChannels, f.Probe.AudioSampleRate = 0, 0
+		},
 		"its buffer was not probed": func(f *inspection.Facts) { *f = inspection.Facts{} },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -431,7 +451,10 @@ func TestASeamedProgramIsNeverCarriedOnFromAnotherRung(t *testing.T) {
 	defer cancel()
 	s := testPreparation(ctx, c, recovery.Attempt{
 		Try: 1, Program: program, Fetch: ladderPlan(program),
-		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
+		Stream: &source.Stream{
+			URL:         ladder.hi.URL,
+			ContentType: media.HLS,
+		}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
 	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.present()
@@ -470,7 +493,10 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 	defer cancel()
 	s := testPreparation(ctx, c, recovery.Attempt{
 		Try: 1, Program: program, Fetch: ladderPlan(program),
-		Stream: &source.Stream{URL: ladder.hi.URL, ContentType: media.HLS}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
+		Stream: &source.Stream{
+			URL:         ladder.hi.URL,
+			ContentType: media.HLS,
+		}, Origin: source.Origin{Renditions: []source.Rendition{ladder.hi, ladder.lo}}, Rendition: ladder.hi,
 	})
 	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.present()
@@ -504,7 +530,8 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 		t.Fatalf("switch back to the heavy rung: %v", err)
 	}
 	take(9 << 20)
-	for deadline := time.Now().Add(5 * time.Second); timelines.released[0].Load() != 1; time.Sleep(50 * time.Millisecond) {
+	deadline := time.Now().Add(5 * time.Second)
+	for ; timelines.released[0].Load() != 1; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the lighter rung did not release its timeline exactly once after switching back")
 		}
@@ -542,7 +569,9 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 	if !seen[640] || !seen[1280] {
 		t.Errorf("the pictures were of widths %v, want both rungs' to have been served", seen)
 	}
-	out, err := exec.Command(ffmpegPath, "-v", "error", "-i", file, "-t", strconv.Itoa(last-3), "-f", "null", "-").CombinedOutput()
+	out, err := exec.Command(
+		ffmpegPath, "-v", "error", "-i", file, "-t", strconv.Itoa(last-3), "-f", "null", "-",
+	).CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "" {
 		t.Errorf("decoding what was served: %v\n%s", err, out)
 	}
@@ -551,7 +580,12 @@ func TestACastOnALighterRungGoesBackToTheHeavyOne(t *testing.T) {
 // failingResolver can read no rung of the source again.
 type failingResolver struct{}
 
-func (failingResolver) Resolve(context.Context, *source.Stream, source.Rendition, media.Bitrate) (source.Resolution, error) {
+func (failingResolver) Resolve(
+	context.Context,
+	*source.Stream,
+	source.Rendition,
+	media.Bitrate,
+) (source.Resolution, error) {
 	return source.Resolution{}, errors.New("origin unreachable now")
 }
 

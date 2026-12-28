@@ -26,7 +26,7 @@ type Cursor struct {
 	limit int64
 }
 
-// Open reads sp from offset from, passing what it reads through skip unless nil. A cursor starting at a cut is given the tables it needs first.
+// Open reads sp from offset from, through skip unless nil. A cursor at a cut is given the tables it needs first.
 func Open(ctx context.Context, sp *storage.Spool, from int64, tables []byte, skip Trimmer) (*Cursor, error) {
 	tail, err := sp.TailAt(ctx, from)
 	if err != nil {

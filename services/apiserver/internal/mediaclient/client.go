@@ -24,7 +24,10 @@ type Client struct {
 
 // New reaches the media server at baseURL through client, which carries whatever credentials it asks.
 func New(client *http.Client, baseURL string) *Client {
-	valid, named := transport.Options(), transport.Peering(transport.Peer{Name: "the media server", TokenKey: "servers.media.token"})
+	valid, named := transport.Options(), transport.Peering(transport.Peer{
+		Name:     "the media server",
+		TokenKey: "servers.media.token",
+	})
 	return &Client{
 		casts:   mediav1connect.NewCastServiceClient(client, baseURL, valid, named),
 		devices: mediav1connect.NewDeviceServiceClient(client, baseURL, valid, named),
@@ -33,7 +36,13 @@ func New(client *http.Client, baseURL string) *Client {
 }
 
 // Start begins cast id of source as asked.
-func (c *Client) Start(ctx context.Context, id string, source *mediav1.Source, asked *mediav1.PlaybackSettings, start time.Duration) error {
+func (c *Client) Start(
+	ctx context.Context,
+	id string,
+	source *mediav1.Source,
+	asked *mediav1.PlaybackSettings,
+	start time.Duration,
+) error {
 	req := &mediav1.StartRequest{CastId: id, Source: source, Settings: asked}
 	if start > 0 {
 		req.Start = durationpb.New(start)
@@ -43,7 +52,11 @@ func (c *Client) Start(ctx context.Context, id string, source *mediav1.Source, a
 }
 
 // Rank is the streams a cast of source as asked would walk, best first.
-func (c *Client) Rank(ctx context.Context, source *mediav1.Source, asked *mediav1.PlaybackSettings) ([]*castorv1.RankedStream, error) {
+func (c *Client) Rank(
+	ctx context.Context,
+	source *mediav1.Source,
+	asked *mediav1.PlaybackSettings,
+) ([]*castorv1.RankedStream, error) {
 	ranked, err := c.streams.Rank(ctx, &mediav1.RankRequest{Source: source, Settings: asked})
 	if err != nil {
 		return nil, err

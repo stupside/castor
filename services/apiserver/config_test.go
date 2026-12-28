@@ -8,14 +8,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/urfave/cli/v3"
+
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/settings"
-	"github.com/urfave/cli/v3"
 )
 
 func TestAPIServiceSettingsLoadFromNestedSections(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("servers:\n  api:\n    url: http://localhost:8400\n    token: secret\n    network:\n      timeout: 3s\n    devices:\n      roku:\n        app_id: channel-123\n"), 0o600); err != nil {
+	if err := os.WriteFile(
+		path,
+		[]byte("servers:\n  api:\n    url: http://localhost:8400\n    token: secret\n    network:\n      timeout: 3s\n    devices:\n      roku:\n        app_id: channel-123\n"),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	load := func() *Config {
@@ -33,7 +38,8 @@ func TestAPIServiceSettingsLoadFromNestedSections(t *testing.T) {
 		}
 		return got
 	}
-	if got := load(); got.Servers.API.URL != "http://localhost:8400" || got.Servers.API.Token != "secret" || got.Servers.API.Network.Timeout != 3*time.Second || got.Servers.API.Devices.Roku.AppID != "channel-123" {
+	if got := load(); got.Servers.API.URL != "http://localhost:8400" || got.Servers.API.Token != "secret" ||
+		got.Servers.API.Network.Timeout != 3*time.Second || got.Servers.API.Devices.Roku.AppID != "channel-123" {
 		t.Errorf("nested API settings = %+v", got.Servers.API)
 	}
 	t.Setenv("CASTOR_SERVERS__API__NETWORK__TIMEOUT", "4s")
@@ -49,8 +55,16 @@ func TestSubtitleConfigSupportsSourceSelectionAndOptionalFallback(t *testing.T) 
 		want SubtitleConfig
 	}{
 		{"scalar language", "cast:\n  subtitles: en\n", SubtitleConfig{Languages: []string{"en"}}},
-		{"language with fallback", "cast:\n  subtitles:\n    languages: [en]\n    transcribe_if_missing: true\n", SubtitleConfig{Languages: []string{"en"}, TranscribeIfMissing: true}},
-		{"ordered languages", "cast:\n  subtitles:\n    languages: [fr, en]\n    transcribe_if_missing: true\n", SubtitleConfig{Languages: []string{"fr", "en"}, TranscribeIfMissing: true}},
+		{
+			"language with fallback",
+			"cast:\n  subtitles:\n    languages: [en]\n    transcribe_if_missing: true\n",
+			SubtitleConfig{Languages: []string{"en"}, TranscribeIfMissing: true},
+		},
+		{
+			"ordered languages",
+			"cast:\n  subtitles:\n    languages: [fr, en]\n    transcribe_if_missing: true\n",
+			SubtitleConfig{Languages: []string{"fr", "en"}, TranscribeIfMissing: true},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.yaml")
@@ -135,7 +149,12 @@ func TestSubtitleConfigurationRejectsConflictingOrIncompleteSelection(t *testing
 }
 
 func TestABitrateIsWrittenInBitsWithAnOptionalUnit(t *testing.T) {
-	for text, want := range map[string]Bitrate{"6000000": 6_000_000, "4500k": 4_500_000, "6M": 6_000_000, " 8M ": 8_000_000} {
+	for text, want := range map[string]Bitrate{
+		"6000000": 6_000_000,
+		"4500k":   4_500_000,
+		"6M":      6_000_000,
+		" 8M ":    8_000_000,
+	} {
 		var got Bitrate
 		if err := got.UnmarshalText([]byte(text)); err != nil || got != want {
 			t.Errorf("%q = %d (%v), want %d", text, got, err, want)
@@ -163,7 +182,11 @@ func TestACeilingUnderTheFloorIsRefusedByTheContractBeforeTheFirstCast(t *testin
 		ceiling Bitrate
 		ok      bool
 	}{{0, true}, {1_000_000, true}, {6_000_000, true}, {999_999, false}, {500_000, false}} {
-		_, err := New(Backend{}, CastConfig{Delivery: Delivery(castorv1.Delivery_DELIVERY_AUTO), MaxHeight: 1080, MaxBitrate: tt.ceiling})
+		_, err := New(Backend{}, CastConfig{
+			Delivery:   Delivery(castorv1.Delivery_DELIVERY_AUTO),
+			MaxHeight:  1080,
+			MaxBitrate: tt.ceiling,
+		})
 		if (err == nil) != tt.ok {
 			t.Errorf("a ceiling of %d: New = %v, want ok=%t", tt.ceiling, err, tt.ok)
 		}

@@ -48,6 +48,8 @@ func TestAQuantityThatStoodStillForASpanGrowsAtNothing(t *testing.T) {
 	trail.Add(start, 1_000_000)
 	trail.Add(start.Add(8*time.Second), 1_000_000)
 	if rate, known := trail.Rate(0.5); !known || rate != 0 {
-		t.Errorf("rate = %v (%t), want a quantity that stood still to be known to grow at nothing, not unknown", rate, known)
+		t.Errorf(
+			"rate = %v (%t), want a quantity that stood still to be known to grow at nothing, not unknown", rate, known,
+		)
 	}
 }

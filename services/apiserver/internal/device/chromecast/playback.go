@@ -26,7 +26,7 @@ type playback struct {
 	receiver castmedia.Application
 	// loadID is the request id of the Play's LOAD while its answer is awaited, zero from then on.
 	loadID int
-	// unconfirmed is the last status of content heard while awaiting that answer, which may be of an older session of the same URL.
+	// unconfirmed is the last status heard before that answer, which may be of an older session of the same URL.
 	unconfirmed castmedia.Media
 	// mediaSession is the receiver's session for the media, zero until it reports it.
 	mediaSession int
@@ -41,8 +41,14 @@ type playback struct {
 	identity context.Context
 }
 
-// newPlayback starts following a Play of content loaded on receiver by the request loadID, whose playlist lists captions of its own or not.
-func newPlayback(ctx context.Context, content string, loadID int, receiver castmedia.Application, listsCaptions bool) *playback {
+// newPlayback follows a Play loaded on receiver by the request loadID.
+func newPlayback(
+	ctx context.Context,
+	content string,
+	loadID int,
+	receiver castmedia.Application,
+	listsCaptions bool,
+) *playback {
 	return &playback{
 		content: content, loadID: loadID, receiver: receiver, captionsWanted: listsCaptions,
 		life: device.NewLifecycle(familyType), ending: device.NewEnding(), identity: context.WithoutCancel(ctx),
@@ -173,7 +179,11 @@ func (p *playback) showCaptions(payload []byte) (editTracksInfo, bool) {
 	for _, t := range reportedTracks(payload, p.mediaSession) {
 		if t.Type == trackText {
 			p.captionsWanted = false
-			return editTracksInfo{Type: msgEditTracks, MediaSessionID: p.mediaSession, ActiveTrackIDs: []int{t.TrackID}}, true
+			return editTracksInfo{
+				Type:           msgEditTracks,
+				MediaSessionID: p.mediaSession,
+				ActiveTrackIDs: []int{t.TrackID},
+			}, true
 		}
 	}
 	return editTracksInfo{}, false

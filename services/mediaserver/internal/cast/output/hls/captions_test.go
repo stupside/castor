@@ -16,16 +16,23 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
 )
 
-// captionSource is picture with B-frames beside sound, encoded into fragments as the caption encoder writes them; videoFilters retime the picture.
+// captionSource is B-frame picture beside sound, encoded into fragments as the caption encoder does; videoFilters retime it.
 func captionSource(t *testing.T, videoFilters ...string) []byte {
 	t.Helper()
 	binary, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg unavailable")
 	}
-	args := []string{"-hide_banner", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25:duration=10", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=12", "-c:v", "libx264", "-g", "100", "-bf", "2", "-c:a", "aac"}
+	args := []string{
+		"-hide_banner", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25:duration=10", "-f", "lavfi",
+		"-i", "sine=frequency=440:sample_rate=48000:duration=12", "-c:v", "libx264", "-g", "100", "-bf", "2",
+		"-c:a", "aac",
+	}
 	args = append(args, videoFilters...)
-	args = append(args, "-movflags", "delay_moov+default_base_moof", "-frag_duration", "4000000", "-min_frag_duration", "4000000", "-f", "mp4", "pipe:1")
+	args = append(
+		args, "-movflags", "delay_moov+default_base_moof", "-frag_duration", "4000000", "-min_frag_duration", "4000000",
+		"-f", "mp4", "pipe:1",
+	)
 	data, err := exec.CommandContext(t.Context(), binary, args...).Output()
 	if err != nil {
 		t.Fatalf("ffmpeg: %v", err)
@@ -75,7 +82,8 @@ func TestCaptionRenditionsWaitForCommittedCues(t *testing.T) {
 	}
 	cues.Commit([]subtitle.Word{{Start: 1, End: 2, Text: "Hello."}}, 4.2)
 	awaitPublished(t, c)
-	if video := readPlaylist(t, dir); !strings.Contains(video, "seg_00000.m4s") || strings.Contains(video, "seg_00001.m4s") || strings.Contains(video, "ENDLIST") {
+	if video := readPlaylist(t, dir); !strings.Contains(video, "seg_00000.m4s") ||
+		strings.Contains(video, "seg_00001.m4s") || strings.Contains(video, "ENDLIST") {
 		t.Fatalf("premature video publication: %s", video)
 	}
 	playlist := captionRequest(t, c, "captions.m3u8").Body.String()
@@ -97,11 +105,13 @@ func TestCaptionRenditionsWaitForCommittedCues(t *testing.T) {
 	if got := readPlaylist(t, dir); !strings.Contains(got, "ENDLIST") || !strings.Contains(got, "seg_00002.m4s") {
 		t.Fatalf("finished video: %s", got)
 	}
-	if got := captionRequest(t, c, "captions.m3u8").Body.String(); !strings.Contains(got, "ENDLIST") || !strings.Contains(got, "caption-2.vtt") {
+	if got := captionRequest(t, c, "captions.m3u8").Body.String(); !strings.Contains(got, "ENDLIST") ||
+		!strings.Contains(got, "caption-2.vtt") {
 		t.Fatalf("finished captions: %s", got)
 	}
 	master := captionRequest(t, c, "master.m3u8").Body.String()
-	if !strings.Contains(master, "CODECS=\"avc1.") || !strings.Contains(master, ",mp4a.40.2,wvtt\"") || !strings.Contains(master, "TYPE=SUBTITLES") || !strings.Contains(master, "SUBTITLES=\"captions\"") {
+	if !strings.Contains(master, "CODECS=\"avc1.") || !strings.Contains(master, ",mp4a.40.2,wvtt\"") ||
+		!strings.Contains(master, "TYPE=SUBTITLES") || !strings.Contains(master, "SUBTITLES=\"captions\"") {
 		t.Fatalf("missing rendition association: %s", master)
 	}
 }
@@ -115,7 +125,9 @@ func TestTheMasterNamesTheLanguageTheCaptionsAreIn(t *testing.T) {
 	if err := c.write(t.Context(), bytes.NewReader(captionSource(t))); err != nil {
 		t.Fatal(err)
 	}
-	if master := captionRequest(t, c, "master.m3u8").Body.String(); !strings.Contains(master, `LANGUAGE="fr",NAME="Transcription"`) {
+	if master := captionRequest(t, c, "master.m3u8").Body.String(); !strings.Contains(
+		master, `LANGUAGE="fr",NAME="Transcription"`,
+	) {
 		t.Fatalf("the track is not labelled with its language: %s", master)
 	}
 }
@@ -158,7 +170,12 @@ func TestCaptionDeliveryRoutesThroughSegments(t *testing.T) {
 		t.Fatal(err)
 	}
 	cues := &subtitle.Cues{}
-	store.captions = &captionDelivery{root: store.root, playlist: o.Format.Tuning.Output, cues: cues, vtt: map[string]string{}}
+	store.captions = &captionDelivery{
+		root:     store.root,
+		playlist: o.Format.Tuning.Output,
+		cues:     cues,
+		vtt:      map[string]string{},
+	}
 	srv, err := publishSegmentsFixture(t.Context(), o, store, func(context.Context) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -208,7 +225,8 @@ func TestCaptionMediaClockIncludesSampleDurations(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The B-frames' composition offset is undone by the edit list: a clock that skipped either would start off zero.
-	if first.VideoStart == nil || next.VideoStart == nil || *first.VideoStart != 0 || first.Start > *first.VideoStart || first.End < 4 || *next.VideoStart != 4 || next.End < 8 {
+	if first.VideoStart == nil || next.VideoStart == nil || *first.VideoStart != 0 || first.Start > *first.VideoStart ||
+		first.End < 4 || *next.VideoStart != 4 || next.End < 8 {
 		t.Fatalf("media clocks: %+v, %+v", first, next)
 	}
 }
@@ -216,14 +234,21 @@ func TestCaptionMediaClockIncludesSampleDurations(t *testing.T) {
 func TestCaptionTimelinePreservesAudioBeforeVideo(t *testing.T) {
 	data := captionSource(t, "-vf", "setpts=PTS+2/TB", "-fps_mode", "passthrough")
 	cues := &subtitle.Cues{}
-	cues.Commit([]subtitle.Word{{Start: 0.3, End: 1.6, Text: "Before the picture."}, {Start: 2.5, End: 3.5, Text: "On the original clock."}}, 12)
+	cues.Commit(
+		[]subtitle.Word{
+			{Start: 0.3, End: 1.6, Text: "Before the picture."},
+			{Start: 2.5, End: 3.5, Text: "On the original clock."},
+		},
+		12,
+	)
 	cues.Close()
 	c, _ := captionWriter(t, cues, 2*time.Second)
 	if err := c.write(t.Context(), bytes.NewReader(data)); err != nil {
 		t.Fatal(err)
 	}
 	text := captionRequest(t, c, "caption-0.vtt").Body.String()
-	if !strings.Contains(text, "00:00:00.450 --> 00:00:01.400") || !strings.Contains(text, "Before the picture.") || !strings.Contains(text, "00:00:02.650 --> 00:00:03.698") {
+	if !strings.Contains(text, "00:00:00.450 --> 00:00:01.400") || !strings.Contains(text, "Before the picture.") ||
+		!strings.Contains(text, "00:00:02.650 --> 00:00:03.698") {
 		t.Fatalf("cue lost source clock: %s", text)
 	}
 	var ticks int64

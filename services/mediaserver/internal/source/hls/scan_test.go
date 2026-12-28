@@ -29,13 +29,31 @@ func TestEverySegmentCarriesTheTagsThatApplyToIt(t *testing.T) {
 	}
 	init := &timeline.Map{URI: "https://cdn.example/live/v/init.mp4", Range: timeline.Range{Offset: 0, Length: 720}}
 	want := []timeline.Segment{
-		{URI: "https://cdn.example/live/v/film.mp4", Duration: 2 * time.Second, Range: timeline.Range{Offset: 720, Length: 1000}, Map: init,
-			Key:   timeline.Key{Method: "AES-128", URI: "https://cdn.example/live/k?id=1,2", IV: "0x00000000000000000000000000000028"},
-			Place: timeline.Place{Start: 40, End: 41}},
+		{
+			URI:      "https://cdn.example/live/v/film.mp4",
+			Duration: 2 * time.Second,
+			Range:    timeline.Range{Offset: 720, Length: 1000},
+			Map:      init,
+			Key: timeline.Key{
+				Method: "AES-128",
+				URI:    "https://cdn.example/live/k?id=1,2",
+				IV:     "0x00000000000000000000000000000028",
+			},
+			Place: timeline.Place{Start: 40, End: 41},
+		},
 		// A range with no offset continues the resource's last one.
-		{URI: "https://cdn.example/live/v/film.mp4", Duration: 2 * time.Second, Range: timeline.Range{Offset: 1720, Length: 1000}, Map: init,
-			Key:   timeline.Key{Method: "AES-128", URI: "https://cdn.example/live/k?id=1,2", IV: "0x00000000000000000000000000000029"},
-			Place: timeline.Place{Start: 41, End: 42}},
+		{
+			URI:      "https://cdn.example/live/v/film.mp4",
+			Duration: 2 * time.Second,
+			Range:    timeline.Range{Offset: 1720, Length: 1000},
+			Map:      init,
+			Key: timeline.Key{
+				Method: "AES-128",
+				URI:    "https://cdn.example/live/k?id=1,2",
+				IV:     "0x00000000000000000000000000000029",
+			},
+			Place: timeline.Place{Start: 41, End: 42},
+		},
 		// The gap at 42 is dropped; its number stays spent.
 		{URI: "https://cdn.example/live/v/next.mp4", Duration: 2 * time.Second, Map: init, Seam: true,
 			Key:   timeline.Key{Method: "AES-128", URI: "https://cdn.example/live/v/k2", IV: "0xabc"},
@@ -48,11 +66,13 @@ func TestEverySegmentCarriesTheTagsThatApplyToIt(t *testing.T) {
 	}
 	for i := range want {
 		g, w := got.segments[i], want[i]
-		if g.URI != w.URI || g.Duration != w.Duration || g.Range != w.Range || *g.Map != *w.Map || g.Key != w.Key || g.Seam != w.Seam || g.Place != w.Place {
+		if g.URI != w.URI || g.Duration != w.Duration || g.Range != w.Range || *g.Map != *w.Map || g.Key != w.Key ||
+			g.Seam != w.Seam || g.Place != w.Place {
 			t.Errorf("segment %d = %+v (map %+v), want %+v", i, g, *g.Map, w)
 		}
 	}
-	if !got.closed || got.start == nil || *got.start != (timeline.Start{Offset: -6500 * time.Millisecond, Precise: true}) {
+	if !got.closed || got.start == nil ||
+		*got.start != (timeline.Start{Offset: -6500 * time.Millisecond, Precise: true}) {
 		t.Errorf("closed %v, start %+v", got.closed, got.start)
 	}
 }
@@ -80,7 +100,8 @@ func TestSpacesAroundADurationAreRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.segments) != 2 || got.segments[0].Duration != 6*time.Second || got.segments[1].Duration != 4500*time.Millisecond {
+	if len(got.segments) != 2 || got.segments[0].Duration != 6*time.Second ||
+		got.segments[1].Duration != 4500*time.Millisecond {
 		t.Errorf("read %+v, want segments of 6s and 4.5s", got.segments)
 	}
 }

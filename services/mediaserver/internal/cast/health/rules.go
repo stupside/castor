@@ -89,7 +89,8 @@ var rules = []rule{{
 	name:   "lean",
 	phases: []Phase{Playing},
 	when: func(h Vitals) bool {
-		return h.holdable && !h.paused && !h.viewerHeld && !h.ended && !h.restarted && h.handed > 0 && h.ahead() < lowWater
+		return h.holdable && !h.paused && !h.viewerHeld && !h.ended && !h.restarted && h.handed > 0 &&
+			h.ahead() < lowWater
 	},
 	kind: Lean,
 }, {
@@ -144,7 +145,9 @@ func judge(p Phase, h Vitals) (rule, action, error) {
 	}
 	act, ok := actions[verdict{kind: r.kind, phase: p}]
 	if !ok {
-		return rule{}, 0, fmt.Errorf("rule %q reached a %s verdict in the %s phase, which has no action", r.name, r.kind, p)
+		return rule{}, 0, fmt.Errorf(
+			"rule %q reached a %s verdict in the %s phase, which has no action", r.name, r.kind, p,
+		)
 	}
 	return r, act, nil
 }

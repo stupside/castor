@@ -121,7 +121,10 @@ func TestConcurrentLeaseAdmission(t *testing.T) {
 	}
 }
 func TestCanonicalEndpoints(t *testing.T) {
-	for _, pair := range [][2]string{{"http://10.0.0.1/description.xml", "http://10.0.0.1:80/"}, {"[fe80::1%en0]:8060", "http://[fe80::1%25en0]:8060/query"}} {
+	for _, pair := range [][2]string{
+		{"http://10.0.0.1/description.xml", "http://10.0.0.1:80/"},
+		{"[fe80::1%en0]:8060", "http://[fe80::1%25en0]:8060/query"},
+	} {
 		if endpoint(Info{Type: "roku", Address: pair[0]}) != endpoint(Info{Type: "roku", Address: pair[1]}) {
 			t.Errorf("aliases differ: %v", pair)
 		}
@@ -222,7 +225,10 @@ func TestAnUnansweredIdentityLookupEndsWithTheNetworkBudget(t *testing.T) {
 			return nil, ctx.Err()
 		}
 		started := time.Now()
-		if _, err := d.Connect(t.Context(), Info{Type: "push", Address: "receiver.local:1234"}); !errors.Is(err, context.DeadlineExceeded) || time.Since(started) != time.Second {
+		if _, err := d.Connect(t.Context(), Info{
+			Type:    "push",
+			Address: "receiver.local:1234",
+		}); !errors.Is(err, context.DeadlineExceeded) || time.Since(started) != time.Second {
 			t.Errorf("Connect = %v after %s, want it to give up after a second", err, time.Since(started))
 		}
 	})
@@ -330,7 +336,12 @@ func (d *observedDevice) Close() error { close(d.closed); return nil }
 
 func TestLeaseCloseCancelsAndJoinsObservers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		dev := &observedDevice{started: make(chan struct{}), canceled: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
+		dev := &observedDevice{
+			started:  make(chan struct{}),
+			canceled: make(chan struct{}),
+			release:  make(chan struct{}),
+			closed:   make(chan struct{}),
+		}
 		l := newLease(directoryWithFamilies(Registry{}), "")
 		l.device = dev
 		result := make(chan error, 1)

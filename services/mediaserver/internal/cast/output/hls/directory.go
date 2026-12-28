@@ -10,11 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage/diskbudget"
 	"golang.org/x/sync/semaphore"
+
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output/storage/diskbudget"
 )
 
-// SegmentDirectoryLimit is 68 seconds at 126 Mbit/s, above a UHD disc: the window a playlist lists, and what it dropped but a player may still fetch.
+// SegmentDirectoryLimit is 68 seconds at 126 Mbit/s, above a UHD disc: what a playlist lists or lately dropped.
 const SegmentDirectoryLimit int64 = 1 << 30
 const segmentFileLimit = 64
 const directoryCheckInterval = 100 * time.Millisecond

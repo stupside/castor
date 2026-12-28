@@ -33,7 +33,11 @@ func TestThePolicyASourceShapeIsReadWith(t *testing.T) {
 }
 
 func TestACautiousReadGivesUpOnlyItsPace(t *testing.T) {
-	for _, shape := range []media.Fetch{{Segmented: true, Framing: media.FramingOutOfBand}, {Segmented: true, Framing: media.FramingInBand}, {}} {
+	for _, shape := range []media.Fetch{
+		{Segmented: true, Framing: media.FramingOutOfBand},
+		{Segmented: true, Framing: media.FramingInBand},
+		{},
+	} {
 		t.Run(fmt.Sprintf("%+v", shape), func(t *testing.T) {
 			was := For(shape, configuredDeadline)
 			got, ok := cautious(was)

@@ -9,7 +9,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
-// Preset is how much effort the CPU encoders spend on a picture, in x264's names; none slower than veryfast, which a live read cannot wait for.
+// Preset is the CPU encoders' effort, in x264's names; none slower than veryfast, which a live read cannot wait for.
 type Preset string
 
 const (
@@ -35,6 +35,10 @@ func (f Family) Encoders() []encoder.Encoder {
 	flags := []string{"-preset", string(f.Preset), "-pix_fmt", "yuv420p"}
 	return []encoder.Encoder{
 		{Name: "libx264", Codec: media.CodecH264, Flags: flags},
-		{Name: "libx265", Codec: media.CodecHEVC, Flags: slices.Concat(flags, []string{"-x265-params", "log-level=error"})},
+		{
+			Name:  "libx265",
+			Codec: media.CodecHEVC,
+			Flags: slices.Concat(flags, []string{"-x265-params", "log-level=error"}),
+		},
 	}
 }

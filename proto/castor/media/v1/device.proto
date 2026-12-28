@@ -52,10 +52,8 @@ message Capabilities {
     min_items: 1
     max_items: 128
   }];
-  string provenance = 2;
-  bool deinterlaces = 3;
-  reserved 4;
-  reserved "served_headers";
+  reserved 2, 3, 4;
+  reserved "provenance", "deinterlaces", "served_headers";
   // self_fetch is a device that can fetch the source itself.
   bool self_fetch = 5;
 }
@@ -137,19 +135,8 @@ message HLSSupport {
     SUBTITLES_WEBVTT = 1;
   }
   Subtitles subtitles = 1 [(buf.validate.field).enum.defined_only = true];
-  enum ExtraSegmentFormat {
-    EXTRA_SEGMENT_FORMAT_UNSPECIFIED = 0;
-    EXTRA_SEGMENT_FORMAT_TIKTIKPX = 1; // PNG/gzip/MPEG-TS envelope
-  }
-  repeated ExtraSegmentFormat extra_segment_formats = 2 [(buf.validate.field).repeated = {
-    max_items: 16
-    unique: true
-    items: {
-      enum: {
-        not_in: [0]
-      }
-    }
-  }];
+  reserved 2;
+  reserved "extra_segment_formats";
 }
 
 message VideoSupport {
@@ -283,8 +270,8 @@ message DeviceCommand {
   }
 
   message Play {
+    // url can be one a playlist listed, so it need not be strictly RFC 3986.
     string url = 1 [(buf.validate.field).string = {
-      uri: true
       pattern: "^https?://"
       max_bytes: 8192
     }];

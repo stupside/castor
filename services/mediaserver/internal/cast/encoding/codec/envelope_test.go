@@ -8,13 +8,36 @@ import (
 )
 
 func TestEncoderCarriesReceiverProfileAndLevel(t *testing.T) {
-	in := Inputs{Caps: media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264, Profiles: []media.Profile{media.ProfileBaseline}, MaxLevel: 31}}}}, Probe: media.ProbeInfo{VideoCodec: media.CodecH264, VideoProfile: media.ProfileHigh, VideoBitDepth: 8, VideoHeight: 2160}, MaxHeight: 2160, Into: testFormat(t, media.MPEGTS), Encoders: hostEncoders}
+	in := Inputs{
+		Caps: media.Capabilities{
+			Formats: []media.FormatSupport{
+				{
+					Transport: media.TransportMP4,
+					Video: media.VideoSupport{
+						Codec:    media.CodecH264,
+						Profiles: []media.Profile{media.ProfileBaseline},
+						MaxLevel: 31,
+					},
+				},
+			},
+		},
+		Probe: media.ProbeInfo{
+			VideoCodec:    media.CodecH264,
+			VideoProfile:  media.ProfileHigh,
+			VideoBitDepth: 8,
+			VideoHeight:   2160,
+		},
+		MaxHeight: 2160,
+		Into:      testFormat(t, media.MPEGTS),
+		Encoders:  hostEncoders,
+	}
 	track, _, err := decideVideo(t.Context(), in, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	v, ok := track.Encode()
-	if !ok || v.Profile != "baseline" || v.Level != "3.1" || v.MaxWidth != 1280 || v.MaxHeight != 720 || v.MaxFrameRate != 30 {
+	if !ok || v.Profile != "baseline" || v.Level != "3.1" || v.MaxWidth != 1280 || v.MaxHeight != 720 ||
+		v.MaxFrameRate != 30 {
 		t.Fatalf("encode=%+v", v)
 	}
 	in.Caps.Formats[0].Video.MaxLevel = 20
@@ -33,7 +56,20 @@ func TestPlanNeverCombinesDifferentReceiverTuples(t *testing.T) {
 		{Transport: media.TransportMPEGTS, Video: v, Audio: media.AudioSupport{Codec: media.CodecAC3}},
 		{Transport: media.TransportMP4, Video: v, Audio: media.AudioSupport{Codec: media.CodecAAC}},
 	}}
-	in := Inputs{Caps: caps, Probe: media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoHeight: 720, AudioCodec: media.CodecAAC, AudioChannels: 2}, Measured: true, MaxHeight: 1080, Into: testFormat(t, media.MPEGTS), Encoders: hostEncoders}
+	in := Inputs{
+		Caps: caps,
+		Probe: media.ProbeInfo{
+			VideoCodec:    media.CodecH264,
+			VideoBitDepth: 8,
+			VideoHeight:   720,
+			AudioCodec:    media.CodecAAC,
+			AudioChannels: 2,
+		},
+		Measured:  true,
+		MaxHeight: 1080,
+		Into:      testFormat(t, media.MPEGTS),
+		Encoders:  hostEncoders,
+	}
 	plan, err := Served(t.Context(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -51,8 +87,17 @@ func TestPlanNeverCombinesDifferentReceiverTuples(t *testing.T) {
 }
 
 func TestADeviceWithNoFormatForTheContainerIsNotBlamedOnAKeptSound(t *testing.T) {
-	caps := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
-	_, err := Served(t.Context(), Inputs{Caps: caps, Probe: media.ProbeInfo{VideoCodec: media.CodecH264}, Into: testFormat(t, media.MPEGTS), Encoders: hostEncoders})
+	caps := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
+	_, err := Served(t.Context(), Inputs{
+		Caps:     caps,
+		Probe:    media.ProbeInfo{VideoCodec: media.CodecH264},
+		Into:     testFormat(t, media.MPEGTS),
+		Encoders: hostEncoders,
+	})
 	if err == nil || strings.Contains(err.Error(), "kept") {
 		t.Errorf("Served = %v, want a refusal naming the container, not a kept sound nobody kept", err)
 	}
@@ -74,7 +119,22 @@ func TestTieKeepsVideoCopiedOverAudio(t *testing.T) {
 		{Transport: media.TransportMPEGTS, Video: main, Audio: media.AudioSupport{Codec: media.CodecAAC}},
 		{Transport: media.TransportMPEGTS, Video: any, Audio: media.AudioSupport{Codec: media.CodecAC3}},
 	}}
-	in := Inputs{Caps: caps, Probe: media.ProbeInfo{VideoCodec: media.CodecH264, VideoProfile: media.ProfileHigh, VideoLevel: 40, VideoBitDepth: 8, VideoHeight: 1080, AudioCodec: media.CodecAAC, AudioChannels: 2}, Measured: true, MaxHeight: 1080, Into: testFormat(t, media.MPEGTS), Encoders: hostEncoders}
+	in := Inputs{
+		Caps: caps,
+		Probe: media.ProbeInfo{
+			VideoCodec:    media.CodecH264,
+			VideoProfile:  media.ProfileHigh,
+			VideoLevel:    40,
+			VideoBitDepth: 8,
+			VideoHeight:   1080,
+			AudioCodec:    media.CodecAAC,
+			AudioChannels: 2,
+		},
+		Measured:  true,
+		MaxHeight: 1080,
+		Into:      testFormat(t, media.MPEGTS),
+		Encoders:  hostEncoders,
+	}
 	plan, err := Served(t.Context(), in)
 	if err != nil {
 		t.Fatal(err)

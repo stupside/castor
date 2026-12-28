@@ -28,7 +28,11 @@ const (
 )
 
 // discoverOnEach discovers on every interface together, so one that cannot ask loses only its own receivers.
-func discoverOnEach(ctx context.Context, interfaces []lan.Interface, discoverOn func(context.Context, lan.Interface) ([]device.Info, error)) ([]device.Info, error) {
+func discoverOnEach(
+	ctx context.Context,
+	interfaces []lan.Interface,
+	discoverOn func(context.Context, lan.Interface) ([]device.Info, error),
+) ([]device.Info, error) {
 	found := make([][]device.Info, len(interfaces))
 	failures := make([]error, len(interfaces))
 	var wg sync.WaitGroup
@@ -78,7 +82,10 @@ func trafficOf(addresses []netip.Prefix) zeroconf.IPType {
 
 // browse asks iface's network for receivers until ctx ends, when the channel closes.
 func browse(ctx context.Context, iface net.Interface, traffic zeroconf.IPType) (<-chan *zeroconf.ServiceEntry, error) {
-	resolver, err := zeroconf.NewResolver(zeroconf.SelectIfaces([]net.Interface{iface}), zeroconf.SelectIPTraffic(traffic))
+	resolver, err := zeroconf.NewResolver(
+		zeroconf.SelectIfaces([]net.Interface{iface}),
+		zeroconf.SelectIPTraffic(traffic),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("creating the mDNS resolver: %w", err)
 	}
@@ -90,7 +97,10 @@ func browse(ctx context.Context, iface net.Interface, traffic zeroconf.IPType) (
 }
 
 // browseInRounds asks the network again every browseRound until ctx ends, returning what any round heard.
-func browseInRounds(ctx context.Context, ask func(context.Context) (<-chan *zeroconf.ServiceEntry, error)) ([]*zeroconf.ServiceEntry, error) {
+func browseInRounds(
+	ctx context.Context,
+	ask func(context.Context) (<-chan *zeroconf.ServiceEntry, error),
+) ([]*zeroconf.ServiceEntry, error) {
 	var heard []*zeroconf.ServiceEntry
 	for ctx.Err() == nil {
 		round, cancel := context.WithTimeout(ctx, browseRound)

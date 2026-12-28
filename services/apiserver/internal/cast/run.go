@@ -7,15 +7,21 @@ import (
 	"log/slog"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/emptypb"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/telemetry"
 	"github.com/stupside/castor/services/apiserver/internal/device"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // play casts c's source on target and returns how it ended: the media server's word, unless this server ended it first.
-func (s *Service) play(ctx context.Context, c *cast, target device.Info, asked *mediav1.PlaybackSettings) (result *castorv1.Ended) {
+func (s *Service) play(
+	ctx context.Context,
+	c *cast,
+	target device.Info,
+	asked *mediav1.PlaybackSettings,
+) (result *castorv1.Ended) {
 	ctx, finish := telemetry.Start(ctx, telemetry.Playback)
 	defer func() {
 		switch {
@@ -59,7 +65,12 @@ func failedResult(code castorv1.FailureCode, err error) *castorv1.Ended {
 }
 
 // run connects target, runs c on the media server and lends it the device until the media server's cast has ended.
-func (s *Service) run(ctx context.Context, c *cast, target device.Info, asked *mediav1.PlaybackSettings) (ended *castorv1.Ended, err error) {
+func (s *Service) run(
+	ctx context.Context,
+	c *cast,
+	target device.Info,
+	asked *mediav1.PlaybackSettings,
+) (ended *castorv1.Ended, err error) {
 	// Connected first, so an unreachable device costs no media cast and a slow one never outlasts the media server's wait for it.
 	connectCtx, finishConnect := telemetry.Start(ctx, telemetry.Connect)
 	lent, err := s.connect(connectCtx, c, target)

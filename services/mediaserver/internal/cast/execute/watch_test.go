@@ -181,7 +181,11 @@ func TestCancellationJoinsHealthControlBeforeReleasingResources(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := took(t, blocking)
 		p.mech.audience = fetchingAudience{}
-		control := &blockedPlaybackControl{entered: make(chan struct{}), canceled: make(chan struct{}), release: make(chan struct{})}
+		control := &blockedPlaybackControl{
+			entered:  make(chan struct{}),
+			canceled: make(chan struct{}),
+			release:  make(chan struct{}),
+		}
 		dev := blockedPauseDevice{wait: blocking, blockedPlaybackControl: control}
 		ctx, cancel := context.WithCancel(t.Context())
 		l := newLifetime(ctx)
@@ -193,7 +197,12 @@ func TestCancellationJoinsHealthControlBeforeReleasingResources(t *testing.T) {
 		})
 		done := make(chan error, 1)
 		go func() {
-			_, err := newPlayer(l.ctx, Cast{Device: dev}, recovery.Attempt{}, shownFixture(p.delivery(), feed{buffered: p.buf})).play()
+			_, err := newPlayer(
+				l.ctx,
+				Cast{Device: dev},
+				recovery.Attempt{},
+				shownFixture(p.delivery(), feed{buffered: p.buf}),
+			).play()
 			done <- l.end(err)
 		}()
 		<-control.entered
@@ -214,7 +223,9 @@ func TestCancellationJoinsHealthControlBeforeReleasingResources(t *testing.T) {
 
 // A relayed cast copies at first, so what wedges is the encoder a change of rate cut in, not the plan it began with.
 func TestAWedgeIsBlamedOnTheEncoderMakingTheDeliveryWhenItWedged(t *testing.T) {
-	hardware := encoding.EncodeOptions{Video: codec.Encode(codec.VideoEncode{Encoder: encoder.Encoder{Name: "h264_videotoolbox", Hardware: true}})}
+	hardware := encoding.EncodeOptions{
+		Video: codec.Encode(codec.VideoEncode{Encoder: encoder.Encoder{Name: "h264_videotoolbox", Hardware: true}}),
+	}
 	relayed := &assembly{read: newProgramRead(&pull{proc: finished(t)})}
 	for _, tt := range []struct {
 		name  string
@@ -222,10 +233,17 @@ func TestAWedgeIsBlamedOnTheEncoderMakingTheDeliveryWhenItWedged(t *testing.T) {
 		want  bool
 	}{
 		{"the read's buffer served as it is", nil, false},
-		{"a hardware encoder cut in by a change of rate", &stages{cur: &stage{proc: finished(t), opts: hardware}}, true},
+		{
+			"a hardware encoder cut in by a change of rate",
+			&stages{cur: &stage{proc: finished(t), opts: hardware}},
+			true,
+		},
 	} {
 		relayed.current.chain = tt.chain
-		failed, ok := errors.AsType[*production.Failure](wedgedOn(&health.Fault{Kind: health.Wedged}, delivery{output: relayed}))
+		failed, ok := errors.AsType[*production.Failure](wedgedOn(
+			&health.Fault{Kind: health.Wedged},
+			delivery{output: relayed},
+		))
 		if !ok || (failed.Hardware != "") != tt.want {
 			t.Errorf("%s: wedged on hardware %t, want %t", tt.name, ok && failed.Hardware != "", tt.want)
 		}
@@ -236,12 +254,19 @@ func TestAWedgeIsBlamedOnTheEncoderMakingTheDeliveryWhenItWedged(t *testing.T) {
 func TestThePlayingWatchReadsTheDevicesPlayback(t *testing.T) {
 	dev := &fakeDevice{}
 	read := feed{buffered: &buffered{reader: newProgramRead(&pull{})}}
-	if m := playingMonitor(read, delivery{output: &rateChanger{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, dev); m.Player != health.Player(dev) {
+	if m := playingMonitor(
+		read,
+		delivery{output: &rateChanger{}, sink: &fakeMechanism{}},
+		nil,
+		6_000_000,
+		0,
+		dev,
+	); m.Player != health.Player(dev) {
 		t.Errorf("monitored with player %v, want the device", m.Player)
 	}
 }
 
-// The playing watch is told how far a device can fetch where the delivery lists after it makes, which is how a device is held before it reaches the end of what is listed.
+// The playing watch is told how far a device can fetch, to hold it before it reaches the end of what is listed.
 func TestThePlayingWatchIsToldHowFarTheDeliveryListsMedia(t *testing.T) {
 	read := feed{buffered: &buffered{reader: newProgramRead(&pull{})}}
 	listing := &fakeMechanism{published: func() time.Duration { return 42 * time.Second }}
@@ -249,7 +274,14 @@ func TestThePlayingWatchIsToldHowFarTheDeliveryListsMedia(t *testing.T) {
 	if m.Published == nil || m.Published() != 42*time.Second {
 		t.Errorf("monitored without the delivery's listing, want its 42s")
 	}
-	if m := playingMonitor(read, delivery{output: &rateChanger{}, sink: &fakeMechanism{}}, nil, 6_000_000, 0, &fakeDevice{}); m.Published != nil {
+	if m := playingMonitor(
+		read,
+		delivery{output: &rateChanger{}, sink: &fakeMechanism{}},
+		nil,
+		6_000_000,
+		0,
+		&fakeDevice{},
+	); m.Published != nil {
 		t.Error("monitored with a listing for a delivery that states none")
 	}
 }
@@ -258,7 +290,14 @@ func TestThePlayingWatchIsToldHowFarTheDeliveryListsMedia(t *testing.T) {
 func TestThePlayingWatchStartsFromTheRateTheDeliveryIsMadeAt(t *testing.T) {
 	lighter := &rateChanger{assembly: &assembly{ceiling: 3_000_000}}
 	read := feed{buffered: &buffered{reader: newProgramRead(&pull{})}}
-	if m := playingMonitor(read, delivery{output: lighter, rate: lighter, sink: &fakeMechanism{}}, nil, 6_000_000, 0, &fakeDevice{}); m.Asked != 3_000_000 {
+	if m := playingMonitor(
+		read,
+		delivery{output: lighter, rate: lighter, sink: &fakeMechanism{}},
+		nil,
+		6_000_000,
+		0,
+		&fakeDevice{},
+	); m.Asked != 3_000_000 {
 		t.Errorf("asked %s, want the 3 Mbit/s the delivery is made at", m.Asked)
 	}
 }

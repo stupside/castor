@@ -14,7 +14,9 @@ func answer(usn, location string) *http.Response {
 }
 
 func TestOneAddressThatCannotSendDoesNotHideTheOthers(t *testing.T) {
-	found, err := searchFromEach(t.Context(), []string{"10.0.0.2", "172.17.0.1", "192.168.1.2"}, func(_ context.Context, address string) ([]*http.Response, error) {
+	found, err := searchFromEach(t.Context(), []string{
+		"10.0.0.2", "172.17.0.1", "192.168.1.2",
+	}, func(_ context.Context, address string) ([]*http.Response, error) {
 		if address == "172.17.0.1" {
 			return nil, errors.New("sendto: no route to host")
 		}
@@ -35,7 +37,10 @@ func TestASearchThatSentFromNoAddressIsAnError(t *testing.T) {
 }
 
 func TestADeviceAnsweringOnTwoAddressesIsOneAnswer(t *testing.T) {
-	found, err := searchFromEach(t.Context(), []string{"10.0.0.2", "192.168.1.2"}, func(_ context.Context, address string) ([]*http.Response, error) {
+	found, err := searchFromEach(t.Context(), []string{"10.0.0.2", "192.168.1.2"}, func(
+		_ context.Context,
+		address string,
+	) ([]*http.Response, error) {
 		return []*http.Response{answer("uuid:tv", "http://"+address+":9197/dmr")}, nil
 	})
 	if err != nil || len(found) != 1 {

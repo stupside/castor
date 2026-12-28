@@ -86,7 +86,8 @@ func decode(out []byte, videoIndex, audioIndex int) (media.ProbeInfo, error) {
 	if secs, err := strconv.ParseFloat(result.Format.Duration, 64); err == nil && secs > 0 {
 		info.Duration = time.Duration(secs * float64(time.Second))
 	}
-	if secs, err := strconv.ParseFloat(result.Format.StartTime, 64); err == nil && !math.IsNaN(secs) && !math.IsInf(secs, 0) && math.Abs(secs) < float64(math.MaxInt64)/float64(time.Second) {
+	if secs, err := strconv.ParseFloat(result.Format.StartTime, 64); err == nil && !math.IsNaN(secs) &&
+		!math.IsInf(secs, 0) && math.Abs(secs) < float64(math.MaxInt64)/float64(time.Second) {
 		info.Start = time.Duration(secs * float64(time.Second))
 		info.StartKnown = true
 	}
@@ -103,7 +104,9 @@ func decode(out []byte, videoIndex, audioIndex int) (media.ProbeInfo, error) {
 				info.VideoPresent = true
 				// Dimensionless selected stream occupies real map index but establishes no picture envelope.
 				if s.Width > 0 && s.Height > 0 {
-					if secs, err := strconv.ParseFloat(s.StartTime, 64); info.StartKnown && err == nil && !math.IsNaN(secs) && !math.IsInf(secs, 0) && math.Abs(secs-info.Start.Seconds()) < float64(math.MaxInt64)/float64(time.Second) {
+					if secs, err := strconv.ParseFloat(s.StartTime, 64); info.StartKnown && err == nil &&
+						!math.IsNaN(secs) && !math.IsInf(secs, 0) &&
+						math.Abs(secs-info.Start.Seconds()) < float64(math.MaxInt64)/float64(time.Second) {
 						offset := time.Duration((secs - info.Start.Seconds()) * float64(time.Second))
 						info.VideoStartOffset = &offset
 					}
@@ -114,9 +117,10 @@ func decode(out []byte, videoIndex, audioIndex int) (media.ProbeInfo, error) {
 					info.VideoHDR = isHDRTransfer(s.ColorTransfer)
 					info.VideoLevel = s.Level
 					info.VideoFrameRate = cmp.Or(frameRate(s.AvgFrameRate), frameRate(s.RFrameRate))
-					info.VideoInterlaced = interlaced[s.FieldOrder] || slices.ContainsFunc(result.Frames, func(f probedFrame) bool {
-						return f.StreamIndex == s.Index && f.InterlacedFrame == 1
-					})
+					info.VideoInterlaced = interlaced[s.FieldOrder] ||
+						slices.ContainsFunc(result.Frames, func(f probedFrame) bool {
+							return f.StreamIndex == s.Index && f.InterlacedFrame == 1
+						})
 					for _, d := range s.SideData {
 						info.VideoRotation = cmp.Or(info.VideoRotation, d.Rotation)
 					}
@@ -126,8 +130,12 @@ func decode(out []byte, videoIndex, audioIndex int) (media.ProbeInfo, error) {
 		case "audio":
 			sampleRate, _ := strconv.Atoi(s.SampleRate)
 			track := media.AudioTrack{
-				Language: s.Tags.Language, Codec: media.Codec(s.CodecName), Channels: s.Channels, SampleRate: sampleRate,
-				Bitrate: trackRate(s.BitRate, info.BitRate), Default: s.Disposition.Default != 0,
+				Language:   s.Tags.Language,
+				Codec:      media.Codec(s.CodecName),
+				Channels:   s.Channels,
+				SampleRate: sampleRate,
+				Bitrate:    trackRate(s.BitRate, info.BitRate),
+				Default:    s.Disposition.Default != 0,
 			}
 			info.AudioTracks = append(info.AudioTracks, track)
 			if audioSeen == audioIndex {
@@ -173,7 +181,8 @@ func pixFmtBitDepth(pixFmt string) int {
 	switch {
 	case pixFmt == "":
 		return 0
-	case strings.HasPrefix(pixFmt, "rgb48"), strings.HasPrefix(pixFmt, "bgr48"), strings.HasPrefix(pixFmt, "rgba64"), strings.HasPrefix(pixFmt, "bgra64"):
+	case strings.HasPrefix(pixFmt, "rgb48"), strings.HasPrefix(pixFmt, "bgr48"), strings.HasPrefix(pixFmt, "rgba64"),
+		strings.HasPrefix(pixFmt, "bgra64"):
 		return 16
 	default:
 		return 8

@@ -38,16 +38,26 @@ func Start(ctx context.Context, operation Operation) (context.Context, func(erro
 	return start(ctx, operation, trace.SpanKindInternal)
 }
 
-func start(ctx context.Context, operation Operation, kind trace.SpanKind, attrs ...attribute.KeyValue) (context.Context, func(error)) {
+func start(
+	ctx context.Context,
+	operation Operation,
+	kind trace.SpanKind,
+	attrs ...attribute.KeyValue,
+) (context.Context, func(error)) {
 	started := time.Now()
 	dimensions := append([]attribute.KeyValue{attribute.String(keyOperation, string(operation))}, attrs...)
-	ctx, span := otel.Tracer(scope).Start(ctx, string(operation), trace.WithSpanKind(kind), trace.WithAttributes(dimensions...))
+	ctx, span := otel.Tracer(scope).Start(
+		ctx, string(operation), trace.WithSpanKind(kind), trace.WithAttributes(dimensions...),
+	)
 	if id, ok := castid.From(ctx); ok {
 		span.SetAttributes(attribute.String(keyCastID, id))
 	}
 	// The SDK reuses instruments by name. Resolve through the current provider so
 	// embedded hosts can install their own SDK before starting work.
-	duration, err := otel.Meter(scope).Float64Histogram(metricOperationDuration, metric.WithUnit("s"), metric.WithDescription("Completed operation duration, including failures"), durationBuckets)
+	duration, err := otel.Meter(scope).Float64Histogram(
+		metricOperationDuration, metric.WithUnit("s"),
+		metric.WithDescription("Completed operation duration, including failures"), durationBuckets,
+	)
 	if err != nil {
 		otel.Handle(err)
 	}

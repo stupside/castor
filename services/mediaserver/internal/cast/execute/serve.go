@@ -16,6 +16,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/splice"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
+	"github.com/stupside/castor/services/mediaserver/internal/subtitle"
 )
 
 // feed is what a served cast's encoder reads: the read's buffer where there is one, else the program's source.
@@ -43,7 +44,6 @@ type delivery struct {
 type switchable interface {
 	// Switch makes the delivery as the plan for ceiling says from the returned byte on, zero where what was made stands.
 	Switch(ctx context.Context, ceiling media.Bitrate) (from int64, err error)
-	// Withheld says the delivery is holding itself back for the device.
 	Withheld() bool
 	// Ceiling is the rate the delivery is made at now, zero for none.
 	Ceiling() media.Bitrate
@@ -104,7 +104,7 @@ func (opts encodePlan) opening(f feed) output.Opening {
 	}
 }
 
-func (s *preparation) produce(work string, f feed, opts encodePlan, burn burnRenderer) (delivery, error) {
+func (s *preparation) produce(work string, f feed, opts encodePlan, burn *subtitle.CueFile) (delivery, error) {
 	dir := filepath.Join(work, "delivery")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return delivery{}, fmt.Errorf("creating the delivery directory: %w", err)
@@ -175,7 +175,7 @@ func (s *preparation) produceOnce(
 	encoderOpts encoding.EncodeOptions,
 	prepared output.Prepared,
 	dir string,
-	burn burnRenderer,
+	burn *subtitle.CueFile,
 ) (delivery, error) {
 	// Fail a refused publication before starting the encoder.
 	pub, err := s.publish(prepared.Output)
@@ -303,7 +303,10 @@ func (s *preparation) stageSpec(opts encodePlan, dir string, reader *pull) *stag
 	return &stageSpec{
 		plan: func(src *pull, ceiling media.Bitrate) (encoding.EncodeOptions, error) {
 			facts := s.bufferedFacts(src)
-			decided, err := s.decide(opts.delivery.Capabilities, opts.delivery.Plan.Format(), facts, "", false, ceiling, carried(opts.EncodeOptions))
+			decided, err := s.decide(
+				opts.delivery.Capabilities, opts.delivery.Plan.Format(), facts, "", false, ceiling,
+				carried(opts.EncodeOptions),
+			)
 			if err != nil {
 				return encoding.EncodeOptions{}, err
 			}
@@ -349,7 +352,9 @@ func (s *preparation) produceChain(
 	}
 
 	a := newAssembly(s, spec, dir, prepared.Output.Audience(), reader)
-	a.current.chain = startStages(s.ctx, a.current.run, reader, newStage(proc, in, reader.first, encoderOpts), 0, 0, a.handed, prepared.Write)
+	a.current.chain = startStages(
+		s.ctx, a.current.run, reader, newStage(proc, in, reader.first, encoderOpts), 0, 0, a.handed, prepared.Write,
+	)
 	// A seek that replaces the chain releases what it made, which the attempt would hold to its end.
 	a.current.chain.scope.Push(prepared.Output.Close)
 	return s.publishAssembly(prepared.Output, stream, a)

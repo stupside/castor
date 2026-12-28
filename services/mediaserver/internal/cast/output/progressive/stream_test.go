@@ -43,7 +43,14 @@ func TestStreamFlushesThroughResponseWrappersAndStopsOnFlushFailure(t *testing.T
 			if err := s.respond(wrapped, sv); (err != nil) != fail {
 				t.Fatalf("flushing headers: %v", err)
 			}
-			complete := s.send(t.Context(), wrapped, httptest.NewRequest(http.MethodGet, "/", nil), sv, strings.NewReader("media"), health.Fetch{})
+			complete := s.send(
+				t.Context(),
+				wrapped,
+				httptest.NewRequest(http.MethodGet, "/", nil),
+				sv,
+				strings.NewReader("media"),
+				health.Fetch{},
+			)
 			if complete == fail {
 				t.Fatalf("completed=%t despite flush failure=%t", complete, fail)
 			}
@@ -105,7 +112,9 @@ func TestARangeResumesFromTheByteAsked(t *testing.T) {
 				if resp.StatusCode != http.StatusPartialContent {
 					t.Fatalf("status = %d, want 206", resp.StatusCode)
 				}
-				if got, stated := resp.Header.Get("Content-Range"), fmt.Sprintf("bytes %d-%d/%d", from, tt.to, total); got != stated {
+				if got, stated := resp.Header.Get("Content-Range"), fmt.Sprintf(
+					"bytes %d-%d/%d", from, tt.to, total,
+				); got != stated {
 					t.Errorf("Content-Range = %q, want %q", got, stated)
 				}
 				got, err := io.ReadAll(resp.Body)
@@ -176,7 +185,10 @@ func TestAClientThatStopsReadingIsHeldUntilItReadsAgain(t *testing.T) {
 		time.Sleep(2 * time.Hour)
 		rest, err := io.ReadAll(resp.Body)
 		if err != nil || !bytes.Equal(append(first, rest...), body) {
-			t.Fatalf("after two hours without reading the client took %d more bytes (%v), want the rest of the %d", len(rest), err, len(body))
+			t.Fatalf(
+				"after two hours without reading the client took %d more bytes (%v), want the rest of the %d",
+				len(rest), err, len(body),
+			)
 		}
 	})
 }
@@ -223,7 +235,10 @@ func TestASpoolAnotherWritesIsServedWithoutBeingOwned(t *testing.T) {
 		}
 		// A player takes where a response ends for the stream's end.
 		if got, err := io.ReadAll(ranged.Body); err != nil || !bytes.Equal(got, body) {
-			t.Errorf("the client that asked a range while the writer ran got %d bytes (%v), want all %d from byte 0", len(got), err, len(body))
+			t.Errorf(
+				"the client that asked a range while the writer ran got %d bytes (%v), want all %d from byte 0",
+				len(got), err, len(body),
+			)
 		}
 		resumed := get(t, srv, fmt.Sprintf("bytes=%d-", half))
 		if resumed.StatusCode != http.StatusPartialContent {

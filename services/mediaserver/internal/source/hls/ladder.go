@@ -12,7 +12,12 @@ import (
 // within each variant's audio group. Quality breaks ties after language.
 func byAudioPreference(languages []string) func(a, b source.Rendition) int {
 	return func(a, b source.Rendition) int {
-		return cmp.Or(cmp.Compare(source.LanguageRank(a.AudioLanguage, languages), source.LanguageRank(b.AudioLanguage, languages)), source.ByBitrate(a, b))
+		return cmp.Or(
+			cmp.Compare(
+				source.LanguageRank(a.AudioLanguage, languages), source.LanguageRank(b.AudioLanguage, languages),
+			),
+			source.ByBitrate(a, b),
+		)
 	}
 }
 
@@ -52,7 +57,7 @@ func measuredHeights(doc document, probe *media.ProbeInfo) map[int]int {
 	return probe.ProgramHeights
 }
 
-// rendition translates one variant without dropping its companion audio; a probe of this very master wins over RESOLUTION, since it numbers variants as the master does.
+// rendition translates one variant with its audio; a probe of this very master wins over RESOLUTION.
 func rendition(doc document, v variant, measured int, languages []string) source.Rendition {
 	height := cmp.Or(measured, v.height)
 	audio := doc.audioFor(v, languages)

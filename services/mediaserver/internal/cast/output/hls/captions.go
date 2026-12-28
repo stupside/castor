@@ -24,7 +24,7 @@ const (
 	captionNames    = captionPrefix + "%d" + captionExt
 )
 
-// captionDelivery writes the caption renditions beside the video playlist, and serves the master, the caption playlist and each fragment's frozen captions.
+// captionDelivery writes captions beside the video playlist, and serves the master, the playlist and its fragments.
 type captionDelivery struct {
 	root        *os.Root
 	playlist    string
@@ -50,7 +50,8 @@ func (c *captionDelivery) reach() time.Duration {
 
 func (c *captionDelivery) serve(w http.ResponseWriter, r *http.Request) bool {
 	name := strings.TrimPrefix(r.URL.Path, "/")
-	if name != masterPlaylist && name != captionPlaylist && !(strings.HasPrefix(name, captionPrefix) && strings.HasSuffix(name, captionExt)) {
+	if name != masterPlaylist && name != captionPlaylist && !(strings.HasPrefix(name, captionPrefix) &&
+		strings.HasSuffix(name, captionExt)) {
 		return false
 	}
 	c.mu.Lock()
@@ -92,5 +93,8 @@ func captionVTT(cues []subtitle.Cue, origin float64) string {
 
 func captionTime(seconds float64) string {
 	ms := time.Duration(math.Round(max(0, seconds)*1000)) * time.Millisecond
-	return fmt.Sprintf("%02d:%02d:%02d.%03d", int64(ms/time.Hour), int64(ms/time.Minute)%60, int64(ms/time.Second)%60, int64(ms/time.Millisecond)%1000)
+	return fmt.Sprintf(
+		"%02d:%02d:%02d.%03d", int64(ms/time.Hour), int64(ms/time.Minute)%60, int64(ms/time.Second)%60,
+		int64(ms/time.Millisecond)%1000,
+	)
 }

@@ -27,7 +27,12 @@ func TestProductionDoneIncludesProcessResult(t *testing.T) {
 	input, send := io.Pipe()
 	defer input.Close()
 	defer send.Close()
-	proc, err := ffmpeg.Start(t.Context(), "/bin/sh", ffmpeg.Command{Args: []string{"-c", "exec 1>&-; read line; exit 7"}}, ffmpeg.Options{Stdin: input})
+	proc, err := ffmpeg.Start(
+		t.Context(),
+		"/bin/sh",
+		ffmpeg.Command{Args: []string{"-c", "exec 1>&-; read line; exit 7"}},
+		ffmpeg.Options{Stdin: input},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +86,12 @@ func TestProductionCancellationInterruptsAndJoinsPackager(t *testing.T) {
 }
 
 func TestPackagerFailureStopsEncoder(t *testing.T) {
-	proc, err := ffmpeg.Start(t.Context(), "/bin/sh", ffmpeg.Command{Args: []string{"-c", "exec sleep 30"}}, ffmpeg.Options{})
+	proc, err := ffmpeg.Start(
+		t.Context(),
+		"/bin/sh",
+		ffmpeg.Command{Args: []string{"-c", "exec sleep 30"}},
+		ffmpeg.Options{},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +149,12 @@ func TestAnEncoderIsFedOnlyWhileCastorWaitsOnIt(t *testing.T) {
 				t.Fatal(err)
 			}
 			// It takes and makes nothing, so only castor's side differs.
-			proc, err := ffmpeg.Start(t.Context(), "/bin/sh", ffmpeg.Command{Args: []string{"-c", "sleep 30"}}, ffmpeg.Options{Stdin: in})
+			proc, err := ffmpeg.Start(
+				t.Context(),
+				"/bin/sh",
+				ffmpeg.Command{Args: []string{"-c", "sleep 30"}},
+				ffmpeg.Options{Stdin: in},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}

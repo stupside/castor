@@ -6,12 +6,13 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/types/known/durationpb"
+
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/awake"
 	"github.com/stupside/castor/internal/settings"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/lend"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // run finds the source's streams, readies them and casts them on d, then ends with how that went.
@@ -68,7 +69,7 @@ func (c *cast) Attempting(try int) {
 		}
 		casting := next.status.GetCasting()
 		casting.Attempt = uint32(try)
-		casting.Playhead = nil
+		show(casting, false, nil)
 	})
 }
 
@@ -79,17 +80,23 @@ func (c *cast) Revising(action recovery.Action, why string) {
 	})
 }
 
-// Parked shows the cast paused at at, where it waits for its viewer.
+// Parked shows the cast paused, at at where its device said where it played.
 func (c *cast) Parked(at time.Duration) {
 	c.fire(eventPark, func(next *view) {
 		casting := next.status.GetCasting()
-		casting.Playhead = &castorv1.Playhead{Position: durationpb.New(at), Duration: casting.GetPlayhead().GetDuration(), Paused: true}
+		head := casting.GetPlayhead()
+		if head != nil {
+			head.Position = durationpb.New(at)
+		}
+		show(casting, true, head)
 	})
 }
 
-// Resumed shows the cast going on from where it waited.
 func (c *cast) Resumed() {
-	c.fire(eventResume, func(next *view) { next.status.GetCasting().GetPlayhead().Paused = false })
+	c.fire(eventResume, func(next *view) {
+		casting := next.status.GetCasting()
+		show(casting, false, casting.GetPlayhead())
+	})
 }
 
 // recoveryAction translates the engine's actions at the contract edge: switch-candidate is RECOVERY_ACTION_SWITCH_CANDIDATE.

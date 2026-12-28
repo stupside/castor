@@ -32,7 +32,11 @@ func (b *buffered) captions() *output.Captions {
 	if b == nil || b.transcript == nil || b.captionVideoOffset == nil {
 		return nil
 	}
-	return &output.Captions{Cues: b.transcript.Cues(), VideoOffset: *b.captionVideoOffset, Language: b.transcript.Language()}
+	return &output.Captions{
+		Cues:        b.transcript.Cues(),
+		VideoOffset: *b.captionVideoOffset,
+		Language:    b.transcript.Language(),
+	}
 }
 
 // read buffers program under its own context, so releasing it stops the read and its transcription before the work dir goes.
@@ -112,7 +116,13 @@ func (s *preparation) read(work string, program media.Program) (*buffered, error
 		videoOffset = &offset
 	}
 	expected := playableTracks(facts.Probe.RequiredTracks().Or(s.attempt.Program.RequiredTracks()), s.capabilities)
-	return &buffered{reader: newProgramRead(pulled), transcript: transcript, expected: expected, captionVideoOffset: videoOffset, live: live}, nil
+	return &buffered{
+		reader:             newProgramRead(pulled),
+		transcript:         transcript,
+		expected:           expected,
+		captionVideoOffset: videoOffset,
+		live:               live,
+	}, nil
 }
 
 // transcription reads sound once; native subtitles and burn-in consume the same cues.

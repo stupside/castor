@@ -8,14 +8,34 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
-// Family is MediaCodec's H.264 and HEVC encoders, declared by the host because a test encode cannot tell it from the software encoder Android hands ffmpeg.
+// Family is MediaCodec's encoders, declared by the host as a test encode cannot tell them from Android's software one.
 type Family struct{}
 
 func (Family) Encoders() []encoder.Encoder {
 	flags := []string{"-pix_fmt", "nv12", "-bitrate_mode", "vbr"}
 	return []encoder.Encoder{
-		{Name: "h264_mediacodec", Codec: media.CodecH264, Hardware: true, Flags: flags, DeclaredOnly: true, AverageRate: true, GOPKeyframes: true, SingleIDROutOfBand: true, LevelSpelling: h264Level},
-		{Name: "hevc_mediacodec", Codec: media.CodecHEVC, Hardware: true, Flags: flags, DeclaredOnly: true, AverageRate: true, GOPKeyframes: true, SingleIDROutOfBand: true, LevelSpelling: hevcLevel},
+		{
+			Name:               "h264_mediacodec",
+			Codec:              media.CodecH264,
+			Hardware:           true,
+			Flags:              flags,
+			DeclaredOnly:       true,
+			AverageRate:        true,
+			GOPKeyframes:       true,
+			SingleIDROutOfBand: true,
+			LevelSpelling:      h264Level,
+		},
+		{
+			Name:               "hevc_mediacodec",
+			Codec:              media.CodecHEVC,
+			Hardware:           true,
+			Flags:              flags,
+			DeclaredOnly:       true,
+			AverageRate:        true,
+			GOPKeyframes:       true,
+			SingleIDROutOfBand: true,
+			LevelSpelling:      hevcLevel,
+		},
 	}
 }
 

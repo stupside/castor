@@ -30,9 +30,11 @@ func New(caster func(asked *mediav1.PlaybackSettings) cast.Caster, reach *url.UR
 	api.Handle(mediav1connect.NewCastServiceHandler(casts, valid))
 	api.Handle(mediav1connect.NewDeviceServiceHandler(casts, valid))
 	api.Handle(mediav1connect.NewStreamServiceHandler(casts, valid))
-	transport.Introspect(api, mediav1connect.CastServiceName, mediav1connect.DeviceServiceName, mediav1connect.StreamServiceName)
+	transport.Introspect(
+		api, mediav1connect.CastServiceName, mediav1connect.DeviceServiceName, mediav1connect.StreamServiceName,
+	)
 	return &Server{API: api, Media: publications, casts: casts}
 }
 
-// Shutdown takes no new cast, ends those running, failed as the server shuts down, and waits until they let go of what they hold, or ctx ends.
+// Shutdown takes no new cast, fails those running, and waits until they let go of what they hold or ctx ends.
 func (s *Server) Shutdown(ctx context.Context) { s.casts.Drain(ctx) }

@@ -35,12 +35,16 @@ func (p Playback) Container() mediav1.Container {
 
 // Duration is the stream's runtime, zero where the source declared none.
 func (p Playback) Duration() time.Duration {
-	return cmp.Or(p.Play.GetSource().GetDuration(), p.Play.GetProgressive().GetRuntime().GetDuration(), p.Play.GetPlaylist().GetDuration()).AsDuration()
+	return cmp.Or(
+		p.Play.GetSource().GetDuration(), p.Play.GetProgressive().GetRuntime().GetDuration(),
+		p.Play.GetPlaylist().GetDuration(),
+	).AsDuration()
 }
 
 // Live is a stream with no end, whichever way it reaches the device, and so no Duration.
 func (p Playback) Live() bool {
-	return p.Play.GetSource().GetLive() != nil || p.Play.GetProgressive().GetLive() != nil || p.Play.GetPlaylist().GetLive() != nil
+	return p.Play.GetSource().GetLive() != nil || p.Play.GetProgressive().GetLive() != nil ||
+		p.Play.GetPlaylist().GetLive() != nil
 }
 
 // Device is a connected device, ready to play; whoever connected it closes it.

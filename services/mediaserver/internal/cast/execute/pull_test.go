@@ -32,7 +32,11 @@ func TestTheReadsFloorEncodeIsCappedAtTheCastsCeiling(t *testing.T) {
 	c.MaxHeight = 120
 	program := programFromStream(t, origin.stream())
 
-	s := readingAttempt(t, c, recovery.Attempt{Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline), Decode: media.Axes{Video: true}})
+	s := readingAttempt(t, c, recovery.Attempt{
+		Program: program,
+		Fetch:   sourceFetchPlan(t, program, testReadDeadline),
+		Decode:  media.Axes{Video: true},
+	})
 	followed, unfollow, err := s.follow(t.Context(), program)
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +194,12 @@ func TestEncoderResultPreservesExpiredLiveInput(t *testing.T) {
 	if _, err := sp.Write([]byte("0123456789abcdef")); err != nil {
 		t.Fatal(err)
 	}
-	proc, err := ffmpeg.Start(t.Context(), "sh", ffmpeg.Command{Args: []string{"-c", "cat >/dev/null; exit 7"}}, ffmpeg.Options{Stdin: tail})
+	proc, err := ffmpeg.Start(
+		t.Context(),
+		"sh",
+		ffmpeg.Command{Args: []string{"-c", "cat >/dev/null; exit 7"}},
+		ffmpeg.Options{Stdin: tail},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,12 +233,23 @@ func TestAReadWhoseHardwareEncodeExitedIsTakenForTheEncodesFailure(t *testing.T)
 	}{
 		{"a hardware encode that refuses the picture", origin.stream(), false, true, false},
 		{"the same read made in software", origin.stream(), true, false, true},
-		{"a hardware read of a dead link, which cannot be told from it", &source.Stream{URL: deadURL, ContentType: media.MP4}, false, true, false},
+		{
+			"a hardware read of a dead link, which cannot be told from it",
+			&source.Stream{URL: deadURL, ContentType: media.MP4},
+			false,
+			true,
+			false,
+		},
 		{"a software read of a dead link", &source.Stream{URL: deadURL, ContentType: media.MP4}, true, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			program := programFromStream(t, tt.stream)
-			s := readingAttempt(t, c, recovery.Attempt{Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline), Decode: media.Axes{Video: true}, Software: tt.software})
+			s := readingAttempt(t, c, recovery.Attempt{
+				Program:  program,
+				Fetch:    sourceFetchPlan(t, program, testReadDeadline),
+				Decode:   media.Axes{Video: true},
+				Software: tt.software,
+			})
 			buf, err := s.read(t.TempDir(), program)
 			if err != nil {
 				t.Fatal(err)
@@ -237,7 +257,10 @@ func TestAReadWhoseHardwareEncodeExitedIsTakenForTheEncodesFailure(t *testing.T)
 			<-buf.reader.Done()
 			e := evidence(ran{reader: buf.reader}, buf.reader.Err(), false)
 			if blamed := e.EncodeErr != nil && e.Hardware; blamed != tt.blamed {
-				t.Errorf("the read ended on %v with encode error %v (hardware %t), want its encoder blamed %t", e.ReadErr, e.EncodeErr, e.Hardware, tt.blamed)
+				t.Errorf(
+					"the read ended on %v with encode error %v (hardware %t), want its encoder blamed %t", e.ReadErr,
+					e.EncodeErr, e.Hardware, tt.blamed,
+				)
 			}
 			if whole := e.ReadErr == nil; whole != tt.whole {
 				t.Errorf("the read ended on %v, want it whole %t", e.ReadErr, tt.whole)

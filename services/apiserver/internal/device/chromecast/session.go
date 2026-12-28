@@ -50,7 +50,12 @@ func (s *session) play(ctx context.Context, playback device.Playback) error {
 	if err != nil {
 		return fmt.Errorf("starting the chromecast's media receiver: %w", err)
 	}
-	if err := s.ch.send(ctx, receiver.TransportId, nsConnection, &castmedia.PayloadHeader{Type: msgConnect}); err != nil {
+	if err := s.ch.send(
+		ctx,
+		receiver.TransportId,
+		nsConnection,
+		&castmedia.PayloadHeader{Type: msgConnect},
+	); err != nil {
 		return fmt.Errorf("starting chromecast playback: %w", err)
 	}
 	// Each Play is awaited to its own end, so a retry after a refused one starts clean on the same connection.
@@ -59,13 +64,24 @@ func (s *session) play(ctx context.Context, playback device.Playback) error {
 	s.follow(mine)
 	load := &loadCommand{
 		Type: msgLoad, Autoplay: true,
-		Media: mediaItem{MediaItem: castmedia.MediaItem{ContentId: stream, ContentType: device.MIME(playback.Container()), StreamType: streamBuffered, Duration: float32(playback.Duration().Seconds())}},
+		Media: mediaItem{
+			MediaItem: castmedia.MediaItem{
+				ContentId:   stream,
+				ContentType: device.MIME(playback.Container()),
+				StreamType:  streamBuffered,
+				Duration:    float32(playback.Duration().Seconds()),
+			},
+		},
 	}
 	if playback.Live() {
 		// A live stream has no end for the receiver to buffer toward or seek to.
 		load.Media.StreamType = streamLive
 	}
-	load.Media.Metadata = castmedia.MediaMetadata{Title: info.GetTitle(), Subtitle: info.GetSynopsis(), ReleaseDate: info.GetReleaseDate()}
+	load.Media.Metadata = castmedia.MediaMetadata{
+		Title:       info.GetTitle(),
+		Subtitle:    info.GetSynopsis(),
+		ReleaseDate: info.GetReleaseDate(),
+	}
 	if imageURL := info.GetImageUrl(); imageURL != "" {
 		load.Media.Metadata.Images = []castmedia.Image{{URL: imageURL}}
 	}
@@ -236,7 +252,10 @@ func (s *session) Position(ctx context.Context) (device.Playhead, error) {
 	}
 	for _, status := range response.Status {
 		if status.MediaSessionID == mediaSession && status.CurrentTime != nil {
-			return device.Playhead{At: time.Duration(*status.CurrentTime * float64(time.Second)), Paused: status.PlayerState == statePaused}, nil
+			return device.Playhead{
+				At:     time.Duration(*status.CurrentTime * float64(time.Second)),
+				Paused: status.PlayerState == statePaused,
+			}, nil
 		}
 	}
 	return device.Playhead{}, device.ErrNoPosition
@@ -256,7 +275,10 @@ func (s *session) mediaRequest(ctx context.Context, msg string) (int, []byte, er
 	if mediaSession == 0 {
 		return 0, nil, errNoMediaSession
 	}
-	reply, _, err := s.ch.request(ctx, transport, nsMedia, &castmedia.MediaHeader{Type: msg, MediaSessionId: mediaSession})
+	reply, _, err := s.ch.request(ctx, transport, nsMedia, &castmedia.MediaHeader{
+		Type:           msg,
+		MediaSessionId: mediaSession,
+	})
 	if err != nil {
 		return 0, nil, err
 	}
@@ -310,7 +332,10 @@ func (s *session) mediaReceiver(ctx context.Context) (castmedia.Application, err
 	return castmedia.Application{}, errors.New("the chromecast answered the launch without the Default Media Receiver running")
 }
 
-func (s *session) receiverStatus(ctx context.Context, payload castmedia.Payload) (castmedia.ReceiverStatusResponse, error) {
+func (s *session) receiverStatus(
+	ctx context.Context,
+	payload castmedia.Payload,
+) (castmedia.ReceiverStatusResponse, error) {
 	var status castmedia.ReceiverStatusResponse
 	reply, _, err := s.ch.request(ctx, receiverID, nsReceiver, payload)
 	if err != nil {
@@ -344,28 +369,62 @@ func (s *session) Close() error {
 }
 
 func (s *session) Capabilities() *mediav1.Capabilities {
-	caps := &mediav1.Capabilities{Provenance: "Cast default Web Receiver family envelopes; model/firmware limits unverified", SelfFetch: true}
-	for _, container := range []mediav1.ProgressiveSupport_Container{mediav1.ProgressiveSupport_CONTAINER_MP4, mediav1.ProgressiveSupport_CONTAINER_MPEGTS} {
-		for _, audio := range []mediav1.AudioCodec{mediav1.AudioCodec_AUDIO_CODEC_AAC, mediav1.AudioCodec_AUDIO_CODEC_AC3, mediav1.AudioCodec_AUDIO_CODEC_EAC3, mediav1.AudioCodec_AUDIO_CODEC_MP3} {
+	caps := &mediav1.Capabilities{SelfFetch: true}
+	for _, container := range []mediav1.ProgressiveSupport_Container{
+		mediav1.ProgressiveSupport_CONTAINER_MP4,
+		mediav1.ProgressiveSupport_CONTAINER_MPEGTS,
+	} {
+		for _, audio := range []mediav1.AudioCodec{
+			mediav1.AudioCodec_AUDIO_CODEC_AAC,
+			mediav1.AudioCodec_AUDIO_CODEC_AC3,
+			mediav1.AudioCodec_AUDIO_CODEC_EAC3,
+			mediav1.AudioCodec_AUDIO_CODEC_MP3,
+		} {
 			caps.Formats = append(caps.Formats, &mediav1.FormatSupport{
-				Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: container}},
-				Tracks:    &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: device.H264Support(), Audio: &mediav1.AudioSupport{Codec: audio, MaxChannels: 6}}},
-				Captions:  []mediav1.CaptionFormat{mediav1.CaptionFormat_CAPTION_FORMAT_VTT},
+				Transport: &mediav1.FormatSupport_Progressive{
+					Progressive: &mediav1.ProgressiveSupport{Container: container},
+				},
+				Tracks: &mediav1.FormatSupport_Av{
+					Av: &mediav1.AVSupport{
+						Video: device.H264Support(),
+						Audio: &mediav1.AudioSupport{Codec: audio, MaxChannels: 6},
+					},
+				},
+				Captions: []mediav1.CaptionFormat{mediav1.CaptionFormat_CAPTION_FORMAT_VTT},
 			})
 		}
 	}
 	// https://developers.google.com/cast/docs/media/streaming_protocols#http_live_streaming_hls
-	for _, audio := range []mediav1.AudioCodec{mediav1.AudioCodec_AUDIO_CODEC_AAC, mediav1.AudioCodec_AUDIO_CODEC_AC3, mediav1.AudioCodec_AUDIO_CODEC_EAC3, mediav1.AudioCodec_AUDIO_CODEC_MP3} {
+	for _, audio := range []mediav1.AudioCodec{
+		mediav1.AudioCodec_AUDIO_CODEC_AAC,
+		mediav1.AudioCodec_AUDIO_CODEC_AC3,
+		mediav1.AudioCodec_AUDIO_CODEC_EAC3,
+		mediav1.AudioCodec_AUDIO_CODEC_MP3,
+	} {
 		caps.Formats = append(caps.Formats, &mediav1.FormatSupport{
-			Transport: &mediav1.FormatSupport_Hls{Hls: &mediav1.HLSSupport{Subtitles: mediav1.HLSSupport_SUBTITLES_WEBVTT}},
-			Tracks:    &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: device.H264Support(), Audio: &mediav1.AudioSupport{Codec: audio, MaxChannels: 6}}},
-			Captions:  []mediav1.CaptionFormat{mediav1.CaptionFormat_CAPTION_FORMAT_VTT},
+			Transport: &mediav1.FormatSupport_Hls{
+				Hls: &mediav1.HLSSupport{Subtitles: mediav1.HLSSupport_SUBTITLES_WEBVTT},
+			},
+			Tracks: &mediav1.FormatSupport_Av{
+				Av: &mediav1.AVSupport{
+					Video: device.H264Support(),
+					Audio: &mediav1.AudioSupport{Codec: audio, MaxChannels: 6},
+				},
+			},
+			Captions: []mediav1.CaptionFormat{mediav1.CaptionFormat_CAPTION_FORMAT_VTT},
 		})
 	}
 	caps.Formats = append(caps.Formats, &mediav1.FormatSupport{
-		Transport: &mediav1.FormatSupport_Progressive{Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_WEBM}},
-		Tracks:    &mediav1.FormatSupport_Av{Av: &mediav1.AVSupport{Video: &mediav1.VideoSupport{Codec: &mediav1.VideoSupport_Vp8{Vp8: &mediav1.VP8Support{}}}, Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_VORBIS}}},
-		Captions:  []mediav1.CaptionFormat{mediav1.CaptionFormat_CAPTION_FORMAT_VTT},
+		Transport: &mediav1.FormatSupport_Progressive{
+			Progressive: &mediav1.ProgressiveSupport{Container: mediav1.ProgressiveSupport_CONTAINER_WEBM},
+		},
+		Tracks: &mediav1.FormatSupport_Av{
+			Av: &mediav1.AVSupport{
+				Video: &mediav1.VideoSupport{Codec: &mediav1.VideoSupport_Vp8{Vp8: &mediav1.VP8Support{}}},
+				Audio: &mediav1.AudioSupport{Codec: mediav1.AudioCodec_AUDIO_CODEC_VORBIS},
+			},
+		},
+		Captions: []mediav1.CaptionFormat{mediav1.CaptionFormat_CAPTION_FORMAT_VTT},
 	})
 	return caps
 }

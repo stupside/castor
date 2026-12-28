@@ -54,7 +54,9 @@ func TestServedCountsOnlyMediaHandedOver(t *testing.T) {
 	} {
 		t.Run(tt.method+tt.path, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				srv, _ := serving(t, dir, testOpening{Headers: map[string]string{"transferMode.dlna.org": "Streaming", "Content-Type": "text/plain"}})
+				srv, _ := serving(t, dir, testOpening{
+					Headers: map[string]string{"transferMode.dlna.org": "Streaming", "Content-Type": "text/plain"},
+				})
 				resp, err := request(t.Context(), srv, tt.method, tt.path)
 				if err != nil {
 					t.Fatal(err)
@@ -80,7 +82,11 @@ func TestServedCountsOnlyMediaHandedOver(t *testing.T) {
 // What a device fetched is the bytes of the fragments it was handed, when it last took one, and nothing a playlist or a miss answers with.
 func TestTheAudienceIsTheFragmentsTheDeviceFetched(t *testing.T) {
 	dir := t.TempDir()
-	for name, content := range map[string]string{"stream.m3u8": "#EXTM3U\n", "init.mp4": "initialization", "seg_00001.m4s": "0123456789"} {
+	for name, content := range map[string]string{
+		"stream.m3u8":   "#EXTM3U\n",
+		"init.mp4":      "initialization",
+		"seg_00001.m4s": "0123456789",
+	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +109,10 @@ func TestTheAudienceIsTheFragmentsTheDeviceFetched(t *testing.T) {
 		x := audience.Transfer()
 		taken, last := x.Bytes, x.Last
 		if want := int64(len("0123456789")); taken != want {
-			t.Errorf("handed %d bytes, want the one fragment, %d: the playlist, the init section and a miss are not fragments", taken, want)
+			t.Errorf(
+				"handed %d bytes, want the one fragment, %d: the playlist, the init section and a miss are not fragments",
+				taken, want,
+			)
 		}
 		if time.Since(last) != 0 {
 			t.Errorf("the last fragment went out %v ago, want just now", time.Since(last))
@@ -114,7 +123,7 @@ func TestTheAudienceIsTheFragmentsTheDeviceFetched(t *testing.T) {
 	})
 }
 
-// A playlist ffmpeg writes lists as it makes, so a device can fetch all that is made; the one castor writes lists after the captions settle.
+// ffmpeg's playlist lists fragments as they are made; castor's lists them once their captions settle.
 func TestOnlyThePlaylistCastorWritesStatesHowFarADeviceCanFetch(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
@@ -279,7 +288,11 @@ func device(o testOpening) *http.Client { return o.Publisher.(*lan).client }
 
 func (l *lan) Publish(ctx context.Context, h http.Handler) (output.Publication, error) {
 	l.mu.Lock()
-	ln := &lanListener{addr: lanAddr(fmt.Sprintf("10.0.0.%d:80", len(l.open)+1)), conns: make(chan net.Conn), closed: make(chan struct{})}
+	ln := &lanListener{
+		addr:   lanAddr(fmt.Sprintf("10.0.0.%d:80", len(l.open)+1)),
+		conns:  make(chan net.Conn),
+		closed: make(chan struct{}),
+	}
 	l.open[ln.addr.String()] = ln
 	l.mu.Unlock()
 	return testhttp.Publish(ctx, ln, h), nil

@@ -55,8 +55,11 @@ func TestLiveHTTPRetainedRangesAndExpiredReconnect(t *testing.T) {
 		if recorder.Code != tt.status {
 			t.Fatalf("%s status=%d", tt.rangeHeader, recorder.Code)
 		}
-		if tt.status == http.StatusPartialContent && (recorder.Body.String() != tt.body || recorder.Header().Get("Content-Range") != tt.contentRange) {
-			t.Fatalf("%s body=%q range=%s", tt.rangeHeader, recorder.Body.String(), recorder.Header().Get("Content-Range"))
+		if tt.status == http.StatusPartialContent &&
+			(recorder.Body.String() != tt.body || recorder.Header().Get("Content-Range") != tt.contentRange) {
+			t.Fatalf(
+				"%s body=%q range=%s", tt.rangeHeader, recorder.Body.String(), recorder.Header().Get("Content-Range"),
+			)
 		}
 	}
 }
@@ -80,7 +83,9 @@ func TestLiveHTTPAbortsWhenReaderFallsOutOfWindow(t *testing.T) {
 	s, _ := liveSpool(t, 8)
 	_, _ = s.Write([]byte("0123"))
 	stream := ServeSpool(output.Opening{}, s)
-	recorder := &advancingResponse{ResponseRecorder: httptest.NewRecorder(), advance: func() { _, _ = s.Write([]byte("456789abcdef")) }}
+	recorder := &advancingResponse{ResponseRecorder: httptest.NewRecorder(), advance: func() {
+		_, _ = s.Write([]byte("456789abcdef"))
+	}}
 	defer func() {
 		if got := recover(); got != http.ErrAbortHandler {
 			t.Fatalf("expired response did not abort: %v", got)
@@ -89,7 +94,9 @@ func TestLiveHTTPAbortsWhenReaderFallsOutOfWindow(t *testing.T) {
 			t.Fatalf("mixed expired bytes into response: %q", recorder.Body.String())
 		}
 	}()
-	stream.handleStream(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://example/stream", nil))
+	stream.handleStream(
+		recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://example/stream", nil),
+	)
 }
 
 func TestLiveByteZeroRangeFollowsProduction(t *testing.T) {
@@ -113,8 +120,12 @@ func TestLiveByteZeroRangeFollowsProduction(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer response.Body.Close()
-			if response.StatusCode != http.StatusOK || response.ContentLength != -1 || response.Header.Get("Content-Range") != "" {
-				t.Fatalf("growing response: status=%d length=%d range=%q", response.StatusCode, response.ContentLength, response.Header.Get("Content-Range"))
+			if response.StatusCode != http.StatusOK || response.ContentLength != -1 ||
+				response.Header.Get("Content-Range") != "" {
+				t.Fatalf(
+					"growing response: status=%d length=%d range=%q", response.StatusCode, response.ContentLength,
+					response.Header.Get("Content-Range"),
+				)
 			}
 			prefix := make([]byte, len(initial))
 			if _, err := io.ReadFull(response.Body, prefix); err != nil {
@@ -173,8 +184,12 @@ func TestCompletedLiveByteZeroRange(t *testing.T) {
 	req.Header.Set("Range", "bytes=0-")
 	recorder := httptest.NewRecorder()
 	stream.handleStream(recorder, req)
-	if recorder.Code != http.StatusPartialContent || recorder.Body.String() != "complete" || recorder.Header().Get("Content-Range") != "bytes 0-7/8" || recorder.Header().Get("Content-Length") != "8" {
-		t.Fatalf("completed response: status=%d headers=%v body=%q", recorder.Code, recorder.Header(), recorder.Body.String())
+	if recorder.Code != http.StatusPartialContent || recorder.Body.String() != "complete" ||
+		recorder.Header().Get("Content-Range") != "bytes 0-7/8" || recorder.Header().Get("Content-Length") != "8" {
+		t.Fatalf(
+			"completed response: status=%d headers=%v body=%q", recorder.Code, recorder.Header(),
+			recorder.Body.String(),
+		)
 	}
 }
 
@@ -205,7 +220,10 @@ func TestALiveDeliveryServesTheWholeStreamForARangeItCannotRead(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		stream.handleStream(recorder, req)
 		if recorder.Code != http.StatusOK || recorder.Body.String() != "complete" {
-			t.Errorf("%s: status=%d body=%q, want the whole stream, as a finished stream answers", asked, recorder.Code, recorder.Body.String())
+			t.Errorf(
+				"%s: status=%d body=%q, want the whole stream, as a finished stream answers", asked, recorder.Code,
+				recorder.Body.String(),
+			)
 		}
 	}
 }

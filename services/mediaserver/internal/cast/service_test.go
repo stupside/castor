@@ -9,6 +9,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/emptypb"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/castid"
@@ -17,8 +21,6 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func TestACastNobodyLendsADeviceIsAbandonedAfterItsGrace(t *testing.T) {
@@ -39,7 +41,10 @@ func TestACastNobodyLendsADeviceIsAbandonedAfterItsGrace(t *testing.T) {
 			t.Fatal("abandoned before its grace ran out")
 		}
 		synctest.Sleep(time.Nanosecond)
-		if now, _ := s.now.Load(); now.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_DEVICE_UNREACHABLE || now.ended.GetFailed().GetMessage() != errUndriven.Error() {
+		now, _ := s.now.Load()
+		failed := now.ended.GetFailed()
+		if failed.GetCode() != castorv1.FailureCode_FAILURE_CODE_DEVICE_UNREACHABLE ||
+			failed.GetMessage() != errUndriven.Error() {
 			t.Errorf("ended %v, want failed for want of a device", now.ended)
 		}
 	})
@@ -56,7 +61,15 @@ func (retrying) Measure(_ context.Context, stream *source.Stream) (*source.Strea
 	return stream, nil
 }
 
-func (retrying) Play(ctx context.Context, _ playback.Device, _ output.Publisher, _ []*source.Stream, _ time.Duration, turns recovery.Turns, _ *recovery.Helm) error {
+func (retrying) Play(
+	ctx context.Context,
+	_ playback.Device,
+	_ output.Publisher,
+	_ []*source.Stream,
+	_ time.Duration,
+	turns recovery.Turns,
+	_ *recovery.Helm,
+) error {
 	turns.Attempting(1)
 	turns.Attempting(2)
 	turns.Revising(recovery.RelaxRead, "stalled")
@@ -66,7 +79,9 @@ func (retrying) Play(ctx context.Context, _ playback.Device, _ output.Publisher,
 
 func TestALentCastOutlivesItsGraceAndShowsNothingAfterItsEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		stream := &mediav1.Source{Source: &mediav1.Source_Stream{Stream: &castorv1.Stream{Url: "https://cdn.example/direct"}}}
+		stream := &mediav1.Source{
+			Source: &mediav1.Source_Stream{Stream: &castorv1.Stream{Url: "https://cdn.example/direct"}},
+		}
 		s := newCast(t.Context(), "cast", nil, retrying{}, stream, 0)
 		if err := s.lend(media.Capabilities{}); err != nil {
 			t.Fatal(err)
@@ -77,14 +92,17 @@ func TestALentCastOutlivesItsGraceAndShowsNothingAfterItsEnd(t *testing.T) {
 		if now.ended != nil {
 			t.Fatal("a lent cast was abandoned when its grace ran out")
 		}
-		if casting := now.status.GetCasting(); casting.GetAttempt() != 2 || casting.GetRevision().GetAction() != castorv1.RecoveryAction_RECOVERY_ACTION_RELAX_READ || casting.GetStreams() != 1 || casting.GetCastable() != 1 {
+		if casting := now.status.GetCasting(); casting.GetAttempt() != 2 ||
+			casting.GetRevision().GetAction() != castorv1.RecoveryAction_RECOVERY_ACTION_RELAX_READ ||
+			casting.GetStreams() != 1 || casting.GetCastable() != 1 {
 			t.Errorf("shown %v, want the second attempt and its revision", now.status)
 		}
 
 		s.cancel(errStopped)
 		<-s.done
 		s.Revising(recovery.DecodeAxis, "too late")
-		if now, _ := s.now.Load(); now.ended.GetStopped() == nil || now.status.GetCasting().GetRevision().GetAction() != castorv1.RecoveryAction_RECOVERY_ACTION_RELAX_READ {
+		if now, _ := s.now.Load(); now.ended.GetStopped() == nil ||
+			now.status.GetCasting().GetRevision().GetAction() != castorv1.RecoveryAction_RECOVERY_ACTION_RELAX_READ {
 			t.Errorf("after its end the cast shows %+v, want its outcome and nothing more", now)
 		}
 		if connect.CodeOf(s.lend(media.Capabilities{})) != connect.CodeFailedPrecondition {
@@ -105,21 +123,25 @@ func TestMeasurementCountsSurviveAttemptsAndRevisions(t *testing.T) {
 	measured, _ := s.now.Load()
 	s.Attempting(1)
 	first, _ := s.now.Load()
-	if got := first.status.GetCasting(); got.GetStreams() != 5 || got.GetCastable() != 3 || got.GetAttempt() != 1 || got.GetRevision() != nil {
+	if got := first.status.GetCasting(); got.GetStreams() != 5 || got.GetCastable() != 3 || got.GetAttempt() != 1 ||
+		got.GetRevision() != nil {
 		t.Fatalf("first attempt %v, want retained counts and no revision", first.status)
 	}
 	s.Revising(recovery.SwitchCandidate, "refused")
-	s.heard(&castorv1.Playhead{Paused: true})
+	s.heard(true, &castorv1.Playhead{Position: durationpb.New(time.Minute)})
 	s.Attempting(2)
 	now, _ = s.now.Load()
 	casting := now.status.GetCasting()
-	if casting.GetPlayhead() != nil {
-		t.Errorf("the new attempt still shows the previous stream's playhead: %v", casting.GetPlayhead())
+	if casting.GetPlayhead() != nil || casting.GetPaused() {
+		t.Errorf("the new attempt still shows how the previous stream played: %v", casting)
 	}
-	if casting.GetStreams() != 5 || casting.GetCastable() != 3 || casting.GetAttempt() != 2 || casting.GetRevision().GetAction() != castorv1.RecoveryAction_RECOVERY_ACTION_SWITCH_CANDIDATE || casting.GetRevision().GetWhy() != "refused" {
+	if casting.GetStreams() != 5 || casting.GetCastable() != 3 || casting.GetAttempt() != 2 ||
+		casting.GetRevision().GetAction() != castorv1.RecoveryAction_RECOVERY_ACTION_SWITCH_CANDIDATE ||
+		casting.GetRevision().GetWhy() != "refused" {
 		t.Errorf("after switching candidate: %v", now.status)
 	}
-	if measured.status.GetMeasuring().GetStreams() != 5 || measured.status.GetMeasuring().GetCastable() != 3 || first.status.GetCasting().GetRevision() != nil {
+	if measured.status.GetMeasuring().GetStreams() != 5 || measured.status.GetMeasuring().GetCastable() != 3 ||
+		first.status.GetCasting().GetRevision() != nil {
 		t.Error("later transitions changed an earlier snapshot")
 	}
 	s.end(eventEnd, nil)
@@ -141,7 +163,8 @@ func TestStoppedCastReportsFailuresFoundDuringCleanup(t *testing.T) {
 			if v.ended.GetStopped() == nil {
 				t.Fatalf("normal cancellation failed: %v", v.ended)
 			}
-		} else if failure := v.ended.GetFailed(); failure == nil || !strings.Contains(failure.Message, cleanup.Error()) {
+		} else if failure := v.ended.GetFailed(); failure == nil ||
+			!strings.Contains(failure.Message, cleanup.Error()) {
 			t.Fatalf("cleanup failure hidden by stop: %v", v.ended)
 		}
 	}

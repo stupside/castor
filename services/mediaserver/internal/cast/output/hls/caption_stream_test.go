@@ -27,7 +27,11 @@ func captionMP4(t *testing.T, duration string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), binary, "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25", "-t", duration, "-c:v", "libx264", "-g", "100", "-bf", "2", "-movflags", "delay_moov+default_base_moof", "-frag_duration", "4000000", "-min_frag_duration", "4000000", "-f", "mp4", "pipe:1")
+	cmd := exec.CommandContext(
+		t.Context(), binary, "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25",
+		"-t", duration, "-c:v", "libx264", "-g", "100", "-bf", "2", "-movflags", "delay_moov+default_base_moof",
+		"-frag_duration", "4000000", "-min_frag_duration", "4000000", "-f", "mp4", "pipe:1",
+	)
 	data, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("ffmpeg: %v", err)
@@ -44,7 +48,14 @@ func captionWriter(t *testing.T, cues *subtitle.Cues, videoOffset time.Duration)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { root.Close() })
-	return &captionDelivery{root: root, playlist: "stream.m3u8", cues: cues, videoOffset: videoOffset, language: "en", vtt: map[string]string{}}, dir
+	return &captionDelivery{
+		root:        root,
+		playlist:    "stream.m3u8",
+		cues:        cues,
+		videoOffset: videoOffset,
+		language:    "en",
+		vtt:         map[string]string{},
+	}, dir
 }
 
 func TestCaptionPublisherBackpressuresAtUnsettledFragment(t *testing.T) {
@@ -174,7 +185,9 @@ func TestCaptionPublisherBoundsRollingWindow(t *testing.T) {
 	if !strings.Contains(string(playlist), "#EXT-X-MEDIA-SEQUENCE:3") {
 		t.Fatalf("window did not roll: %s", playlist)
 	}
-	if captions := captionRequest(t, c, captionPlaylist).Body.String(); !strings.Contains(captions, "#EXT-X-MEDIA-SEQUENCE:3") {
+	if captions := captionRequest(t, c, captionPlaylist).Body.String(); !strings.Contains(
+		captions, "#EXT-X-MEDIA-SEQUENCE:3",
+	) {
 		t.Fatalf("captions did not roll with the video: %s", captions)
 	}
 	if kept := cues.Snapshot(0, 5).Cues; len(kept) != 0 {
@@ -329,7 +342,11 @@ func TestCaptionPublisherRefusesInventedVideoClock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), binary, "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=8", "-c:a", "aac", "-movflags", "delay_moov+default_base_moof", "-frag_duration", "4000000", "-min_frag_duration", "4000000", "-f", "mp4", "pipe:1")
+	cmd := exec.CommandContext(
+		t.Context(), binary, "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=8",
+		"-c:a", "aac", "-movflags", "delay_moov+default_base_moof", "-frag_duration", "4000000",
+		"-min_frag_duration", "4000000", "-f", "mp4", "pipe:1",
+	)
 	data, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)

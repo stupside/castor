@@ -21,7 +21,11 @@ func TestDesktopToolPathsStillUseInstalledNames(t *testing.T) {
 }
 
 func TestConfiguredToolPaths(t *testing.T) {
-	want := FFmpegConfig{Path: "/opt/castor/ffmpeg", ProbePath: "/opt/castor/ffprobe", SoftwarePreset: software.Veryfast}
+	want := FFmpegConfig{
+		Path:           "/opt/castor/ffmpeg",
+		ProbePath:      "/opt/castor/ffprobe",
+		SoftwarePreset: software.Veryfast,
+	}
 	t.Setenv("CASTOR_SERVERS__MEDIA__FFMPEG__PATH", want.Path)
 	t.Setenv("CASTOR_SERVERS__MEDIA__FFMPEG__PROBE_PATH", want.ProbePath)
 	cmd := &cli.Command{Flags: []cli.Flag{settings.Flag()}}
@@ -117,7 +121,9 @@ func TestTheHostPicksItsSoftwarePresetFromAFixedList(t *testing.T) {
 
 func TestAConfigFileDeclaresHardwareEncodersAsAList(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("servers:\n  media:\n    ffmpeg:\n      hardware_encoders: [h264_mediacodec]\n"), 0o600); err != nil {
+	if err := os.WriteFile(
+		path, []byte("servers:\n  media:\n    ffmpeg:\n      hardware_encoders: [h264_mediacodec]\n"), 0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	command := &cli.Command{
@@ -127,7 +133,8 @@ func TestAConfigFileDeclaresHardwareEncodersAsAList(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if declared := got.Servers.Media.FFmpeg.HardwareEncoders; len(declared) != 1 || declared[0].Name != "h264_mediacodec" {
+			if declared := got.Servers.Media.FFmpeg.HardwareEncoders; len(declared) != 1 ||
+				declared[0].Name != "h264_mediacodec" {
 				t.Errorf("declared %v, want h264_mediacodec", declared)
 			}
 			return nil
@@ -140,7 +147,11 @@ func TestAConfigFileDeclaresHardwareEncodersAsAList(t *testing.T) {
 
 func TestWhisperConfigBelongsToMediaServer(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("servers:\n  media:\n    whisper:\n      model_path: /models/from-file.bin\n    resolver:\n      probe_max_concurrency: 3\n    network:\n      interface: eth0\n"), 0o600); err != nil {
+	if err := os.WriteFile(
+		path,
+		[]byte("servers:\n  media:\n    whisper:\n      model_path: /models/from-file.bin\n    resolver:\n      probe_max_concurrency: 3\n    network:\n      interface: eth0\n"),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	load := func() *Config {

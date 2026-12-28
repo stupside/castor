@@ -30,7 +30,12 @@ const ffmpegPresentation = `<?xml version="1.0" encoding="utf-8"?>
 
 func resolveWith(t *testing.T, body string, chosen source.Rendition, ceiling media.HeightCap) source.Resolution {
 	t.Helper()
-	resolver := source.NewResolver(&sourcetest.Document{Body: body, Status: http.StatusOK}, ceiling, nil, source.Formats{Format{}})
+	resolver := source.NewResolver(
+		&sourcetest.Document{Body: body, Status: http.StatusOK},
+		ceiling,
+		nil,
+		source.Formats{Format{}},
+	)
 	stream := &source.Stream{URL: sourcetest.URL(t, "https://origin.example/manifest.mpd"), ContentType: media.DASH}
 	resolved, err := resolver.Resolve(t.Context(), stream, chosen, 0)
 	if err != nil {
@@ -47,7 +52,12 @@ func TestARungSettledEarlierIsReadAgain(t *testing.T) {
 }
 
 func TestARungThePresentationNoLongerOffersIsRefused(t *testing.T) {
-	resolver := source.NewResolver(&sourcetest.Document{Body: ffmpegPresentation, Status: http.StatusOK}, 1080, nil, source.Formats{Format{}})
+	resolver := source.NewResolver(
+		&sourcetest.Document{Body: ffmpegPresentation, Status: http.StatusOK},
+		1080,
+		nil,
+		source.Formats{Format{}},
+	)
 	stream := &source.Stream{URL: sourcetest.URL(t, "https://origin.example/manifest.mpd"), ContentType: media.DASH}
 	if resolved, err := resolver.Resolve(t.Context(), stream, source.Rendition{Representation: "gone"}, 0); err == nil {
 		t.Errorf("read representation %q in place of the one asked for", resolved.Rendition.Representation)
@@ -64,7 +74,12 @@ func TestARungWeighsTheSoundReadBesideIt(t *testing.T) {
   </AdaptationSet>
   <AdaptationSet contentType="audio"><Representation id="sound" codecs="mp4a.40.2" bandwidth="128000"/></AdaptationSet>
 </Period></MPD>`
-	resolver := source.NewResolver(&sourcetest.Document{Body: body, Status: http.StatusOK}, 1080, nil, source.Formats{Format{}})
+	resolver := source.NewResolver(
+		&sourcetest.Document{Body: body, Status: http.StatusOK},
+		1080,
+		nil,
+		source.Formats{Format{}},
+	)
 	stream := &source.Stream{URL: sourcetest.URL(t, "https://origin.example/manifest.mpd"), ContentType: media.DASH}
 	// 2.4 Mbit/s of picture fits under 2.45, but not with the sound it is read with.
 	resolved, err := resolver.Resolve(t.Context(), stream, source.Rendition{}, 2_450_000)
@@ -72,7 +87,10 @@ func TestARungWeighsTheSoundReadBesideIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := resolved.Rendition; got.Representation != "480" || got.Bitrate != 1_328_000 {
-		t.Errorf("chosen %s at %d, want the 480 rung at its 1.2 Mbit/s and the sound's 128 kbit/s", got.Representation, got.Bitrate)
+		t.Errorf(
+			"chosen %s at %d, want the 480 rung at its 1.2 Mbit/s and the sound's 128 kbit/s", got.Representation,
+			got.Bitrate,
+		)
 	}
 	for _, r := range resolved.Origin.Renditions {
 		if r.Representation == "muxed" && r.Bitrate != 1_000_000 {
@@ -97,10 +115,19 @@ const laddered = `<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" media
 func TestARungThatStatesNoHeightInheritsItsSetsAndCannotSlipPastTheCap(t *testing.T) {
 	resolved := resolveWith(t, laddered, source.Rendition{}, 1080)
 	if got := resolved.Rendition; got.Representation != "hd" {
-		t.Errorf("chosen %+v, want the 1080 H.264 rung: the 2160 one inherits its set's height, and equal rungs prefer H.264", got)
+		t.Errorf(
+			"chosen %+v, want the 1080 H.264 rung: the 2160 one inherits its set's height, and equal rungs prefer H.264",
+			got,
+		)
 	}
 	got, measured := resolved.Program.Declaration()
-	want := media.Declaration{VideoCodec: media.CodecH264, VideoProfile: "High", VideoHeight: 1080, VideoBitDepth: 8, VideoLevel: 40}
+	want := media.Declaration{
+		VideoCodec:    media.CodecH264,
+		VideoProfile:  "High",
+		VideoHeight:   1080,
+		VideoBitDepth: 8,
+		VideoLevel:    40,
+	}
 	if !measured || !reflect.DeepEqual(got, want) {
 		t.Errorf("measurement = %+v, want the chosen representation's declaration %+v", got, want)
 	}
@@ -140,7 +167,10 @@ func TestAStitchedPresentationIsSplicedAndPlaysToItsLongestInput(t *testing.T) {
 		t.Errorf("sound reads %q, want the main AAC track over a richer AC-3 one", audio.Representation)
 	}
 	if resolved.Program.EndPolicy != media.EndAtLongest {
-		t.Errorf("end policy %s: the ad has no sound, so ending at the shortest input would cut the film", resolved.Program.EndPolicy)
+		t.Errorf(
+			"end policy %s: the ad has no sound, so ending at the shortest input would cut the film",
+			resolved.Program.EndPolicy,
+		)
 	}
 	if resolved.Origin.Duration.Seconds() != 12 {
 		t.Errorf("duration %v, want the 12s both Periods add up to", resolved.Origin.Duration)
@@ -164,7 +194,12 @@ func TestDASHAudioFollowsOrderedLanguagePreferences(t *testing.T) {
 		{[]string{"de", "en"}, "en", "en"},
 		{[]string{"de"}, "en", "en"},
 	} {
-		resolver := source.NewResolver(&sourcetest.Document{Body: body, Status: http.StatusOK}, 1080, tc.preferences, source.Formats{Format{}})
+		resolver := source.NewResolver(
+			&sourcetest.Document{Body: body, Status: http.StatusOK},
+			1080,
+			tc.preferences,
+			source.Formats{Format{}},
+		)
 		stream := &source.Stream{URL: sourcetest.URL(t, "https://origin.example/manifest.mpd"), ContentType: media.DASH}
 		got, err := resolver.Resolve(t.Context(), stream, source.Rendition{}, 0)
 		if err != nil {
@@ -172,7 +207,10 @@ func TestDASHAudioFollowsOrderedLanguagePreferences(t *testing.T) {
 		}
 		track := sourcetest.RequireInput(t, got.Program, media.AudioInputID)
 		if track.Representation != tc.wantTrack || got.Rendition.AudioLanguage != tc.wantLang {
-			t.Errorf("preferences %v selected %q (%q), want %q (%q)", tc.preferences, track.Representation, got.Rendition.AudioLanguage, tc.wantTrack, tc.wantLang)
+			t.Errorf(
+				"preferences %v selected %q (%q), want %q (%q)", tc.preferences, track.Representation,
+				got.Rendition.AudioLanguage, tc.wantTrack, tc.wantLang,
+			)
 		}
 	}
 }
@@ -184,9 +222,15 @@ func TestAPresentationUnderDRMIsRefused(t *testing.T) {
     <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"/>
     <Representation id="hd" mimeType="video/mp4" codecs="avc1.640028" bandwidth="6941000" height="1080"/>
   </AdaptationSet></Period></MPD>`
-	resolver := source.NewResolver(&sourcetest.Document{Body: body, Status: http.StatusOK}, 1080, nil, source.Formats{Format{}})
+	resolver := source.NewResolver(
+		&sourcetest.Document{Body: body, Status: http.StatusOK},
+		1080,
+		nil,
+		source.Formats{Format{}},
+	)
 	stream := &source.Stream{URL: sourcetest.URL(t, "https://origin.example/manifest.mpd"), ContentType: media.DASH}
-	if _, err := resolver.Resolve(t.Context(), stream, source.Rendition{}, 0); err == nil || !strings.Contains(err.Error(), "cenc") {
+	if _, err := resolver.Resolve(t.Context(), stream, source.Rendition{}, 0); err == nil ||
+		!strings.Contains(err.Error(), "cenc") {
 		t.Errorf("Resolve = %v, want a refusal naming the protection", err)
 	}
 }
@@ -205,7 +249,8 @@ func TestThumbnailsAndTrickPlayNeverJoinTheLadder(t *testing.T) {
 }
 
 func TestALiveLadderIsTheOpenPeriods(t *testing.T) {
-	const body = mpdOpen + `type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z"><Period id="ad" start="PT0S" duration="PT600S">
+	const body = mpdOpen +
+		`type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z"><Period id="ad" start="PT0S" duration="PT600S">
   <AdaptationSet contentType="video"><Representation id="ad" codecs="avc1.64001f" bandwidth="4000000" height="1080"/></AdaptationSet></Period>
   <Period id="now" start="PT600S"><AdaptationSet contentType="video"><Representation id="now" codecs="avc1.64001f" bandwidth="1000000" height="720"/></AdaptationSet></Period></MPD>`
 	if got := resolveWith(t, body, source.Rendition{}, 720).Rendition; got.Representation != "now" {
@@ -243,8 +288,12 @@ func TestAPresentationOfWholeFilesIsReadFromTheFilesThemselves(t *testing.T) {
 	}
 	for id, file := range want {
 		in := sourcetest.RequireInput(t, resolved.Program, id)
-		if got := [2]string{in.URL.String(), in.ContentType}; got != file || in.Representation != "" || in.Fetching().Segmented {
-			t.Errorf("%s input = %v representation %q segmented %v, want the file %v read whole", id, got, in.Representation, in.Fetching().Segmented, file)
+		if got := [2]string{in.URL.String(), in.ContentType}; got != file || in.Representation != "" ||
+			in.Fetching().Segmented {
+			t.Errorf(
+				"%s input = %v representation %q segmented %v, want the file %v read whole", id, got, in.Representation,
+				in.Fetching().Segmented, file,
+			)
 		}
 	}
 	if resolved.Rendition.Representation != "v" {

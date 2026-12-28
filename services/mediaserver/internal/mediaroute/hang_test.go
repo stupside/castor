@@ -17,7 +17,7 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 )
 
-// TestAStreamWithNothingToServeIsHeldOpenThroughTheRoute: a device waiting on a read that runs behind finds its request unanswered, not ended.
+// TestAStreamWithNothingToServeIsHeldOpenThroughTheRoute: a device ahead of its read waits, its request not ended.
 func TestAStreamWithNothingToServeIsHeldOpenThroughTheRoute(t *testing.T) {
 	sp, err := storage.NewSpool(filepath.Join(t.TempDir(), "spool.ts"))
 	if err != nil {

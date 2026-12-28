@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sync/semaphore"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/admission"
@@ -19,7 +21,6 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/lend"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
 	"github.com/stupside/castor/services/mediaserver/internal/source"
-	"golang.org/x/sync/semaphore"
 )
 
 // linger keeps an ended cast findable, so a watcher that arrives late still learns how it ended.
@@ -33,10 +34,18 @@ var errShutdown = errors.New("server shutting down")
 type Caster interface {
 	Rank(ctx context.Context, streams []*source.Stream) ([]*source.Stream, error)
 	Measure(ctx context.Context, stream *source.Stream) (*source.Stream, error)
-	Play(ctx context.Context, device playback.Device, publisher output.Publisher, streams []*source.Stream, start time.Duration, turns recovery.Turns, helm *recovery.Helm) error
+	Play(
+		ctx context.Context,
+		device playback.Device,
+		publisher output.Publisher,
+		streams []*source.Stream,
+		start time.Duration,
+		turns recovery.Turns,
+		helm *recovery.Helm,
+	) error
 }
 
-// Service runs every cast behind the media contract: it starts, stops and follows them, takes the device each is lent, and ranks streams without casting.
+// Service runs every cast behind the media contract on the device each is lent, and ranks streams without casting.
 type Service struct {
 	watchers    *semaphore.Weighted
 	resolutions *admission.Gate
@@ -51,11 +60,22 @@ type Service struct {
 func New(caster func(asked *mediav1.PlaybackSettings) Caster, publisher output.Publisher) *Service {
 	// Casts outlive the request that started them, and end only once the server shuts down.
 	ctx, shut := context.WithCancelCause(context.Background())
-	return &Service{watchers: semaphore.NewWeighted(256), resolutions: admission.New(ctx, resolutionCapacity), ctx: ctx, shut: shut, caster: caster, publisher: publisher, casts: registry.New[*cast](linger)}
+	return &Service{
+		watchers:    semaphore.NewWeighted(256),
+		resolutions: admission.New(ctx, resolutionCapacity),
+		ctx:         ctx,
+		shut:        shut,
+		caster:      caster,
+		publisher:   publisher,
+		casts:       registry.New[*cast](linger),
+	}
 }
 
 func (s *Service) Start(ctx context.Context, req *mediav1.StartRequest) (*mediav1.StartResponse, error) {
-	c := newCast(telemetry.WithTrace(s.ctx, ctx), req.GetCastId(), s.publisher, s.caster(req.GetSettings()), req.GetSource(), req.GetStart().AsDuration())
+	c := newCast(
+		telemetry.WithTrace(s.ctx, ctx), req.GetCastId(), s.publisher, s.caster(req.GetSettings()), req.GetSource(),
+		req.GetStart().AsDuration(),
+	)
 	if err := s.casts.Add(c.id, c, c.done); err != nil {
 		c.cancel(errShutdown)
 		if errors.Is(err, registry.ErrCapacity) {
@@ -96,7 +116,8 @@ func (s *Service) hold(ctx context.Context, id string, held bool) error {
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return ctx.Err()
-	case errors.Is(err, errEnded), errors.Is(err, recovery.ErrIdle), errors.Is(err, lend.ErrNotPlaying), errors.Is(err, media.ErrUnsupported):
+	case errors.Is(err, errEnded), errors.Is(err, recovery.ErrIdle), errors.Is(err, lend.ErrNotPlaying),
+		errors.Is(err, media.ErrUnsupported):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case err != nil:
 		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the device did not take it: %w", err))

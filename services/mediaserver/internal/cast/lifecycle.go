@@ -5,11 +5,11 @@ import (
 	"log/slog"
 
 	"connectrpc.com/connect"
-	"github.com/stupside/castor/internal/machine"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
+	"github.com/stupside/castor/internal/machine"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/recovery"
 	"github.com/stupside/castor/services/mediaserver/internal/lend"
 	"github.com/stupside/castor/services/mediaserver/internal/media"
@@ -92,7 +92,8 @@ func (c *cast) fire(event castEvent, change func(*view)) bool {
 		if err := c.machine.Fire(c.ctx, event); err != nil {
 			// Duplicate lending, expired admission timers and updates after
 			// completion are expected races. Other rejections are owner bugs.
-			if !errors.Is(err, machine.ErrRefused) || !(c.machine.Is(stateEnded) || event == eventLendStream || event == eventAbandon) {
+			if !errors.Is(err, machine.ErrRefused) || !(c.machine.Is(stateEnded) || event == eventLendStream ||
+				event == eventAbandon) {
 				slog.ErrorContext(c.ctx, "cast transition failed", "event", event, "error", err)
 			}
 			return now, false
@@ -121,7 +122,9 @@ func (c *cast) lend(caps media.Capabilities) error {
 	}
 	d := lend.NewDevice(c.line, caps, func() { c.cancel(lend.ErrLenderLeft) }, c.heard)
 	helm := recovery.NewHelm(d)
-	c.viewer.Store(&controls{cast: c.ctx, device: d, helm: helm, parked: func() bool { return c.machine.Is(stateParked) }})
+	c.viewer.Store(&controls{cast: c.ctx, device: d, helm: helm, parked: func() bool {
+		return c.machine.Is(stateParked)
+	}})
 	go c.run(d, helm)
 	return nil
 }
@@ -135,7 +138,9 @@ func (c *cast) end(event castEvent, outcome error) {
 		errors.Is(outcome, errStopped) && (interrupted == nil || interrupted.Failure == nil):
 		ended.Result = &castorv1.Ended_Stopped{Stopped: &emptypb.Empty{}}
 	case outcome != nil:
-		ended.Result = &castorv1.Ended_Failed{Failed: &castorv1.Failure{Code: failureCode(outcome), Message: outcome.Error()}}
+		ended.Result = &castorv1.Ended_Failed{
+			Failed: &castorv1.Failure{Code: failureCode(outcome), Message: outcome.Error()},
+		}
 	}
 	c.fire(event, func(next *view) { next.ended = ended })
 }

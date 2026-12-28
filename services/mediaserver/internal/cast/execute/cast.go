@@ -94,12 +94,6 @@ type Transcript interface {
 	Language() string
 }
 
-// burnRenderer draws committed cues into video for receivers without native delivery.
-type burnRenderer interface {
-	Create() (string, error)
-	Writer(ctx context.Context) func(media.Progress)
-}
-
 // Timelines republishes a program's followed inputs for one read. The returned
 // function joins serving and reports its final outcome, even if the reader succeeded.
 type Timelines interface {

@@ -24,7 +24,10 @@ import (
 func TestGeneratedNativeCaptionsCopyVideoAndServeAnHLSRendition(t *testing.T) {
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
 	body, err := os.ReadFile(generateFixture(t, ffmpegPath, "native.ts", 8,
-		[]string{"-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "50", "-c:a", "aac", "-ac", "2", "-shortest", "-f", "mpegts"}))
+		[]string{
+			"-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "50", "-c:a", "aac", "-ac", "2", "-shortest",
+			"-f", "mpegts",
+		}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +55,8 @@ func TestGeneratedNativeCaptionsCopyVideoAndServeAnHLSRendition(t *testing.T) {
 	if opts.Format.ContentType != media.HLS || opts.Video.Name() != "copy" {
 		t.Fatalf("native captions selected %s / %s", opts.Format.ContentType, opts.Video.Name())
 	}
-	if stream, ok := opts.delivery.Plan.Stream(playback.Live(), false).(playback.Playlist); !ok || !stream.EmbeddedCaptions {
+	if stream, ok := opts.delivery.Plan.Stream(playback.Live(), false).(playback.Playlist); !ok ||
+		!stream.EmbeddedCaptions {
 		t.Fatal("a delivery that lists the generated captions does not say so")
 	}
 	cmd, err := encoding.EncodeArgs(opts.EncodeOptions)
@@ -88,14 +92,20 @@ func TestGeneratedNativeCaptionsCopyVideoAndServeAnHLSRendition(t *testing.T) {
 func TestStaticVTTSupportDoesNotSelectProgressiveSubtitleDelivery(t *testing.T) {
 	caps := outputtest.ChromecastLike(media.HLS, media.MP4)
 	caps.Formats[0].Captions = []media.CaptionFormat{media.CaptionVTT}
-	s := testPreparation(t.Context(), Cast{Outputs: outputtest.Factory(), Device: &fakeDevice{caps: caps}}, recovery.Attempt{})
+	s := testPreparation(
+		t.Context(),
+		Cast{Outputs: outputtest.Factory(), Device: &fakeDevice{caps: caps}},
+		recovery.Attempt{},
+	)
 	t.Cleanup(func() { _ = s.scope.Release() })
 	offset := time.Duration(0)
 	f := feed{buffered: &buffered{transcript: &fakeTranscript{}, captionVideoOffset: &offset}}
 	if _, ok := s.nativeOutput(f); ok {
 		t.Fatal("static VTT support incorrectly enabled streaming captions")
 	}
-	caps.Formats = []media.FormatSupport{{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionVTT}}}
+	caps.Formats = []media.FormatSupport{
+		{Transport: media.TransportMP4, Captions: []media.CaptionFormat{media.CaptionVTT}},
+	}
 	s.capabilities = caps
 	if _, ok := s.nativeOutput(f); ok {
 		t.Fatal("native captions selected for MP4 with static VTT captions")
@@ -123,7 +133,11 @@ func getCaptionArtifact(t *testing.T, ctx context.Context, u *url.URL) string {
 func TestNativeCaptionsRequireVideoInsideFirstFragment(t *testing.T) {
 	caps := outputtest.ChromecastLike(media.HLS, media.MP4)
 	caps.Formats[0].Transport = media.TransportHLSWebVTT
-	s := testPreparation(t.Context(), Cast{Outputs: outputtest.Factory(), Device: &fakeDevice{caps: caps}}, recovery.Attempt{})
+	s := testPreparation(
+		t.Context(),
+		Cast{Outputs: outputtest.Factory(), Device: &fakeDevice{caps: caps}},
+		recovery.Attempt{},
+	)
 	t.Cleanup(func() { _ = s.scope.Release() })
 	for _, tt := range []struct {
 		name   string
@@ -149,7 +163,11 @@ func TestNativeCaptionsRequireVideoInsideFirstFragment(t *testing.T) {
 func TestSixSecondVideoDelaySelectsBurnBeforeEncoding(t *testing.T) {
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
 	path := filepath.Join(t.TempDir(), "late-video.mp4")
-	cmd := exec.CommandContext(t.Context(), ffmpegPath, "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25:duration=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=10", "-vf", "setpts=PTS+6/TB", "-fps_mode", "passthrough", "-c:v", "libx264", "-c:a", "aac", path)
+	cmd := exec.CommandContext(
+		t.Context(), ffmpegPath, "-hide_banner", "-v", "error", "-f", "lavfi",
+		"-i", "testsrc2=size=160x90:rate=25:duration=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=10",
+		"-vf", "setpts=PTS+6/TB", "-fps_mode", "passthrough", "-c:v", "libx264", "-c:a", "aac", path,
+	)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg: %v %s", err, out)
 	}
@@ -184,7 +202,8 @@ func TestSixSecondVideoDelaySelectsBurnBeforeEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stream, ok := opts.delivery.Plan.Stream(playback.Live(), false).(playback.Playlist); ok && stream.EmbeddedCaptions {
+	if stream, ok := opts.delivery.Plan.Stream(playback.Live(), false).(playback.Playlist); ok &&
+		stream.EmbeddedCaptions {
 		t.Fatal("a burned-in cast says its playlist lists the captions")
 	}
 	args, err := encoding.EncodeArgs(opts.EncodeOptions)

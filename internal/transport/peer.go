@@ -19,7 +19,9 @@ type Peer struct {
 func (p Peer) Reported(err error) error {
 	switch code := connect.CodeOf(err); code {
 	case connect.CodeUnauthenticated, connect.CodePermissionDenied:
-		return connect.NewError(connect.CodeInternal, fmt.Errorf("%s refused this server (check %s): %w", p.Name, p.TokenKey, err))
+		return connect.NewError(
+			connect.CodeInternal, fmt.Errorf("%s refused this server (check %s): %w", p.Name, p.TokenKey, err),
+		)
 	case connect.CodeInvalidArgument, connect.CodeInternal:
 		// Connect reports truncated frames locally, even when the peer sent no status.
 		wire := connect.IsWireError(err)
@@ -27,7 +29,9 @@ func (p Peer) Reported(err error) error {
 			return connect.NewError(connect.CodeUnavailable, fmt.Errorf("%s went away: %w", p.Name, err))
 		}
 		if wire && code == connect.CodeInvalidArgument {
-			return connect.NewError(connect.CodeInternal, fmt.Errorf("%s rejected this server's request: %w", p.Name, err))
+			return connect.NewError(
+				connect.CodeInternal, fmt.Errorf("%s rejected this server's request: %w", p.Name, err),
+			)
 		}
 	}
 	return err

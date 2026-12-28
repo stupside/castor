@@ -54,7 +54,11 @@ func (Family) Discover(ctx context.Context) ([]device.Info, error) {
 }
 
 // discover names each Roku that search found, over what time the search left.
-func discover(ctx context.Context, search func(context.Context) ([]*http.Response, error), client *http.Client) ([]device.Info, error) {
+func discover(
+	ctx context.Context,
+	search func(context.Context) ([]*http.Response, error),
+	client *http.Client,
+) ([]device.Info, error) {
 	responses, err := search(ctx)
 	if err != nil {
 		return nil, err
@@ -77,7 +81,12 @@ func discover(ctx context.Context, search func(context.Context) ([]*http.Respons
 	for i, id := range ids {
 		wg.Go(func() {
 			loc := found[id]
-			devices[i] = device.Info{ID: id, Name: deviceName(nctx, client, loc), Type: familyType, Address: loc.String()}
+			devices[i] = device.Info{
+				ID:      id,
+				Name:    deviceName(nctx, client, loc),
+				Type:    familyType,
+				Address: loc.String(),
+			}
 		})
 	}
 	wg.Wait()

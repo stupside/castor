@@ -22,9 +22,11 @@ type Endpoint struct {
 // Client is a client of e, carrying its token.
 func (e Endpoint) Client() *http.Client { return Bearer(e.Token) }
 
-// Options hold every message a handler or client takes and sends to the rules its contract states, and carry the id of the cast a call belongs to.
+// Options validate every message against its contract and carry the id of the cast a call belongs to.
 func Options() connect.Option {
-	return connect.WithInterceptors(castid.Interceptor(), telemetry.RPC(), validate.NewInterceptor(validate.WithValidateResponses()))
+	return connect.WithInterceptors(
+		castid.Interceptor(), telemetry.RPC(), validate.NewInterceptor(validate.WithValidateResponses()),
+	)
 }
 
 // Introspect serves health checks and reflection for services on mux.

@@ -42,12 +42,56 @@ func TestAPlayHeldBehindAPromptIsWaitedOut(t *testing.T) {
 		want                 bool
 		took                 time.Duration
 	}{
-		{name: "Play answers during a blocked poll", answers: 11 * time.Second, poll: time.Minute, plays: time.Hour, holds: target, status: "OK", want: true, took: 11 * time.Second},
-		{name: "answered once the viewer confirms", answers: 25 * time.Second, plays: time.Hour, holds: target, status: "OK", want: true, took: 25 * time.Second},
-		{name: "plays the stream and never answers", answers: time.Hour, plays: 20500 * time.Millisecond, holds: target, status: "OK", want: true, took: 21 * time.Second},
-		{name: "an older stream plays behind the prompt", answers: time.Hour, holds: target + "-old", status: "OK", took: heldPlayPatience},
-		{name: "plays the stream with an error", answers: time.Hour, holds: target, status: "ERROR_OCCURRED", took: heldPlayPatience},
-		{name: "never confirmed", answers: time.Hour, plays: time.Hour, holds: target, status: "OK", took: heldPlayPatience},
+		{
+			name:    "Play answers during a blocked poll",
+			answers: 11 * time.Second,
+			poll:    time.Minute,
+			plays:   time.Hour,
+			holds:   target,
+			status:  "OK",
+			want:    true,
+			took:    11 * time.Second,
+		},
+		{
+			name:    "answered once the viewer confirms",
+			answers: 25 * time.Second,
+			plays:   time.Hour,
+			holds:   target,
+			status:  "OK",
+			want:    true,
+			took:    25 * time.Second,
+		},
+		{
+			name:    "plays the stream and never answers",
+			answers: time.Hour,
+			plays:   20500 * time.Millisecond,
+			holds:   target,
+			status:  "OK",
+			want:    true,
+			took:    21 * time.Second,
+		},
+		{
+			name:    "an older stream plays behind the prompt",
+			answers: time.Hour,
+			holds:   target + "-old",
+			status:  "OK",
+			took:    heldPlayPatience,
+		},
+		{
+			name:    "plays the stream with an error",
+			answers: time.Hour,
+			holds:   target,
+			status:  "ERROR_OCCURRED",
+			took:    heldPlayPatience,
+		},
+		{
+			name:    "never confirmed",
+			answers: time.Hour,
+			plays:   time.Hour,
+			holds:   target,
+			status:  "OK",
+			took:    heldPlayPatience,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -64,7 +108,8 @@ func TestAPlayHeldBehindAPromptIsWaitedOut(t *testing.T) {
 						if time.Since(started) >= tt.plays {
 							state = "PLAYING"
 						}
-						return "<CurrentTransportState>" + state + "</CurrentTransportState><CurrentTransportStatus>" + tt.status + "</CurrentTransportStatus>"
+						return "<CurrentTransportState>" + state + "</CurrentTransportState><CurrentTransportStatus>" +
+							tt.status + "</CurrentTransportStatus>"
 					case "GetMediaInfo":
 						return "<CurrentURI>" + tt.holds + "</CurrentURI>"
 					}
@@ -73,7 +118,10 @@ func TestAPlayHeldBehindAPromptIsWaitedOut(t *testing.T) {
 				abandonable(s)
 				_, s.sinks = parseSinkProtocolInfo("http-get:*:video/mp2t:*")
 				u, _ := url.Parse(target)
-				err := s.Play(t.Context(), device.Playback{URL: u, Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS)})
+				err := s.Play(t.Context(), device.Playback{
+					URL:  u,
+					Play: devicetest.Source(mediav1.Container_CONTAINER_MPEGTS),
+				})
 				if took := time.Since(started); (err == nil) != tt.want || took != tt.took {
 					t.Errorf("Play() = %v after %v, want success %v after %v", err, took, tt.want, tt.took)
 				}

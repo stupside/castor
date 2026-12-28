@@ -68,7 +68,14 @@ func newFeed(ctx context.Context, name string, reading timeline.Reading, repacka
 		carriage:  make(map[timeline.Map]bool),
 		life:      ctx,
 	}
-	f.prefetch = &prefetcher{input: name, life: ctx, listed: f.listed, read: f.read, reached: -1, slots: make(map[int64]*slot)}
+	f.prefetch = &prefetcher{
+		input:   name,
+		life:    ctx,
+		listed:  f.listed,
+		read:    f.read,
+		reached: -1,
+		slots:   make(map[int64]*slot),
+	}
 	return f
 }
 
@@ -243,7 +250,12 @@ func (f *feed) carries(ctx context.Context, m timeline.Map) (bool, error) {
 
 // view is a segment as the reader is told to fetch it: from castor, which reads the origin with the live session.
 func (f *feed) view(s timeline.Segment, sequence int64) timeline.Segment {
-	seen := timeline.Segment{URI: fmt.Sprintf("%s/%d", f.name, sequence), Duration: s.Duration, Seam: s.Seam, Place: s.Place}
+	seen := timeline.Segment{
+		URI:      fmt.Sprintf("%s/%d", f.name, sequence),
+		Duration: s.Duration,
+		Seam:     s.Seam,
+		Place:    s.Place,
+	}
 	if s.Map != nil && *f.repackaging {
 		seen.URI += repackagedExtension
 		return seen

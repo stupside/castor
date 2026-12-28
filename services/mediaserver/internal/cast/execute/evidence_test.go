@@ -37,14 +37,17 @@ func TestTheOutcomeCarriesWhatTheRecoveryLoopClassifies(t *testing.T) {
 
 	t.Run("a device that went away", func(t *testing.T) {
 		gone := &media.Gone{Device: "Living Room", Err: errors.New("no route to host")}
-		if e := evidence(playing, errors.Join(gone, fmt.Errorf("delivering the stream: %w", context.Canceled)), false); e.DeviceGone != gone {
+		if e := evidence(
+			playing, errors.Join(gone, fmt.Errorf("delivering the stream: %w", context.Canceled)), false,
+		); e.DeviceGone != gone {
 			t.Error("the evidence does not carry the device's own account")
 		}
 	})
 
 	t.Run("a watch verdict", func(t *testing.T) {
 		verdict := &health.Fault{Kind: health.Dead, Vitals: health.Vitals{Samples: 4}, Evidence: []string{"404"}}
-		if e := evidence(playing, verdict, false); e.Verdict != health.Dead || e.Vitals.Samples != 4 || len(e.Lines) != 1 {
+		if e := evidence(playing, verdict, false); e.Verdict != health.Dead || e.Vitals.Samples != 4 ||
+			len(e.Lines) != 1 {
 			t.Errorf("evidence = %+v, want the verdict, its measurements and its lines", e)
 		}
 	})
@@ -64,11 +67,13 @@ func TestTheEvidenceIsWhatThePipelineReturned(t *testing.T) {
 			func(e recovery.Evidence) bool { return e.Reached == health.Delivered }},
 		{"a device refusing the source itself was handed it", ran{}, &playRefused{err: refusal, source: true},
 			func(e recovery.Evidence) bool { return e.Handoff && errors.Is(e.PlayErr, refusal) }},
-		{"a device refusing what castor serves was not handed the source", ran{reached: health.Opening}, &playRefused{err: refusal},
+		{"a device refusing what castor serves was not handed the source", ran{reached: health.Opening},
+			&playRefused{err: refusal},
 			func(e recovery.Evidence) bool { return !e.Handoff && e.PlayErr != nil }},
 		{"a timeline castor could not read is named", ran{}, &timelineUnreadable{err: refusal},
 			func(e recovery.Evidence) bool { return errors.Is(e.TimelineErr, refusal) }},
-		{"a read that reached its delivery served a proven buffer", ran{reached: health.Opening, reader: reader}, errors.New("stalled"),
+		{"a read that reached its delivery served a proven buffer", ran{reached: health.Opening, reader: reader},
+			errors.New("stalled"),
 			func(e recovery.Evidence) bool { return e.Buffered && e.Reached == health.Opening }},
 		{"a read stopped at its gate served nothing", ran{reached: health.Reading, reader: reader}, errors.New("dead"),
 			func(e recovery.Evidence) bool { return !e.Buffered }},
@@ -124,16 +129,88 @@ func TestAnEncodeThatFailedHavingPlayedUnwatchedIsPlacedWhereTheDeviceSaysItGot(
 		placed  bool
 		at      time.Duration
 	}{
-		{"a device that says where it plays", t.Context(), &headDevice{at: 95 * time.Second, known: true}, recovery.Attempt{}, played, true, 95 * time.Second},
+		{
+			"a device that says where it plays",
+			t.Context(),
+			&headDevice{at: 95 * time.Second, known: true},
+			recovery.Attempt{},
+			played,
+			true,
+			95 * time.Second,
+		},
 		{"a device that cannot say", t.Context(), &headDevice{known: false}, recovery.Attempt{}, played, false, 0},
-		{"a device that says it is at the start", t.Context(), &headDevice{known: true}, recovery.Attempt{}, played, false, 0},
+		{
+			"a device that says it is at the start",
+			t.Context(),
+			&headDevice{known: true},
+			recovery.Attempt{},
+			played,
+			false,
+			0,
+		},
 		{"a device with no playhead", t.Context(), &fakeDevice{}, recovery.Attempt{}, played, false, 0},
-		{"a failure that is not the encode's", t.Context(), &headDevice{at: time.Minute, known: true}, recovery.Attempt{}, recovery.Evidence{Reached: health.Playing}, false, 0},
-		{"an attempt that never played", t.Context(), &headDevice{at: time.Minute, known: true}, recovery.Attempt{}, recovery.Evidence{Reached: health.Opening, EncodeErr: encoderFailed}, false, 0},
-		{"a live program, which resumes at its edge", t.Context(), &headDevice{at: time.Minute, known: true}, live, played, false, 0},
-		{"a device that went away", t.Context(), &headDevice{at: time.Minute, known: true}, recovery.Attempt{}, recovery.Evidence{Reached: health.Playing, EncodeErr: encoderFailed, DeviceGone: &media.Gone{Device: "salon"}}, false, 0},
-		{"a cast the viewer stopped", cancelled, &headDevice{at: time.Minute, known: true}, recovery.Attempt{}, played, false, 0},
-		{"a place a watch already kept", t.Context(), &headDevice{at: time.Minute, known: true}, recovery.Attempt{}, recovery.Evidence{Reached: health.Playing, EncodeErr: encoderFailed, Vitals: health.Vitals{}.WithHead(7 * time.Second)}, true, 7 * time.Second},
+		{
+			"a failure that is not the encode's",
+			t.Context(),
+			&headDevice{at: time.Minute, known: true},
+			recovery.Attempt{},
+			recovery.Evidence{Reached: health.Playing},
+			false,
+			0,
+		},
+		{
+			"an attempt that never played",
+			t.Context(),
+			&headDevice{at: time.Minute, known: true},
+			recovery.Attempt{},
+			recovery.Evidence{Reached: health.Opening, EncodeErr: encoderFailed},
+			false,
+			0,
+		},
+		{
+			"a live program, which resumes at its edge",
+			t.Context(),
+			&headDevice{at: time.Minute, known: true},
+			live,
+			played,
+			false,
+			0,
+		},
+		{
+			"a device that went away",
+			t.Context(),
+			&headDevice{at: time.Minute, known: true},
+			recovery.Attempt{},
+			recovery.Evidence{
+				Reached:    health.Playing,
+				EncodeErr:  encoderFailed,
+				DeviceGone: &media.Gone{Device: "salon"},
+			},
+			false,
+			0,
+		},
+		{
+			"a cast the viewer stopped",
+			cancelled,
+			&headDevice{at: time.Minute, known: true},
+			recovery.Attempt{},
+			played,
+			false,
+			0,
+		},
+		{
+			"a place a watch already kept",
+			t.Context(),
+			&headDevice{at: time.Minute, known: true},
+			recovery.Attempt{},
+			recovery.Evidence{
+				Reached:   health.Playing,
+				EncodeErr: encoderFailed,
+				Vitals:    health.Vitals{}.WithHead(7 * time.Second),
+			},
+			true,
+			7 * time.Second,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := withPlace(tt.ctx, tt.dev, tt.attempt, tt.e)
@@ -200,13 +277,20 @@ func TestAHardwareEncoderThatCrashesOrHangsIsKeptOutOfLaterCasts(t *testing.T) {
 			c.Encoders = provenPool(t, []encoder.Encoder{hardware}, software.Family{Preset: software.Veryfast})
 			ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 			defer cancel()
-			intent := recovery.Intent{Candidates: []*source.Stream{stream}, Deadline: testReadDeadline, Turns: &revisions{}}
+			intent := recovery.Intent{
+				Candidates: []*source.Stream{stream},
+				Deadline:   testReadDeadline,
+				Turns:      &revisions{},
+			}
 			if err := recovery.Cast(ctx, intent, runnerFunc(c.Run), linkOrigin{t}); err != nil {
 				t.Fatalf("the cast failed instead of going on in software: %v", err)
 			}
 			next, ok := c.Encoders.Best(t.Context(), media.CodecH264, false)
 			if !ok || next.Hardware == tt.retired {
-				t.Errorf("the next cast encodes with %q (hardware %t), want hardware kept out %t", next.Name, next.Hardware, tt.retired)
+				t.Errorf(
+					"the next cast encodes with %q (hardware %t), want hardware kept out %t", next.Name, next.Hardware,
+					tt.retired,
+				)
 			}
 		})
 	}
@@ -300,7 +384,9 @@ func TestFailedCutRetiresOnlyCrashedHardware(t *testing.T) {
 			src := gateFixture(t).reader.first
 			src.spool.CloseWrite(nil)
 			opts := verbatim()
-			opts.Video = codec.Encode(codec.VideoEncode{Encoder: encoder.Encoder{Name: "candidate", Codec: media.CodecH264, Hardware: tt.hardware}})
+			opts.Video = codec.Encode(codec.VideoEncode{
+				Encoder: encoder.Encoder{Name: "candidate", Codec: media.CodecH264, Hardware: tt.hardware},
+			})
 			spec := s.stageSpec(testEncoding(t, opts), dir, src)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

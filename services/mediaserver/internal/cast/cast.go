@@ -6,15 +6,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
+	"google.golang.org/protobuf/proto"
 
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/internal/castid"
 	"github.com/stupside/castor/internal/latest"
 	"github.com/stupside/castor/internal/machine"
-	"google.golang.org/protobuf/proto"
-
+	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
 	"github.com/stupside/castor/services/mediaserver/internal/lend"
 )
 
@@ -48,7 +47,14 @@ type cast struct {
 }
 
 // newCast awaits its device for undriven, and no longer than parent lasts; lending it one starts the cast.
-func newCast(parent context.Context, id string, publisher output.Publisher, caster Caster, src *mediav1.Source, start time.Duration) *cast {
+func newCast(
+	parent context.Context,
+	id string,
+	publisher output.Publisher,
+	caster Caster,
+	src *mediav1.Source,
+	start time.Duration,
+) *cast {
 	ctx, cancel := context.WithCancelCause(castid.With(parent, id))
 	c := &cast{
 		id:        id,
@@ -62,7 +68,9 @@ func newCast(parent context.Context, id string, publisher output.Publisher, cast
 		publisher: publisher,
 	}
 	c.machine = lifecycle()
-	c.now = latest.New(view{status: &castorv1.CastStatus{State: &castorv1.CastStatus_Measuring{Measuring: &castorv1.MeasuringStatus{}}}})
+	c.now = latest.New(view{
+		status: &castorv1.CastStatus{State: &castorv1.CastStatus_Measuring{Measuring: &castorv1.MeasuringStatus{}}},
+	})
 	abandon := time.AfterFunc(undriven, func() { c.end(eventAbandon, errUndriven) })
 	context.AfterFunc(ctx, func() {
 		abandon.Stop()
@@ -77,16 +85,24 @@ type view struct {
 	ended  *castorv1.Ended
 }
 
-// heard shows where the device plays while the cast is casting; a parked one stays where the viewer left it.
-func (c *cast) heard(head *castorv1.Playhead) {
+// heard shows how the device plays while the cast is casting; a parked one stays where the viewer left it.
+func (c *cast) heard(paused bool, head *castorv1.Playhead) {
 	c.now.Update(func(now view) (view, bool) {
-		if !c.machine.Is(stateCasting) || proto.Equal(now.status.GetCasting().GetPlayhead(), head) {
+		if !c.machine.Is(stateCasting) {
 			return now, false
 		}
 		next := view{status: proto.CloneOf(now.status)}
-		next.status.GetCasting().Playhead = head
-		return next, true
+		show(next.status.GetCasting(), paused, head)
+		return next, !proto.Equal(now.status, next.status)
 	})
+}
+
+func show(casting *castorv1.CastingStatus, paused bool, head *castorv1.Playhead) {
+	casting.Paused, casting.Playhead = paused, head
+	if head != nil {
+		//lint:ignore SA1019 released clients read the pause here.
+		head.Paused = paused
+	}
 }
 
 // seek and hold are the viewer's; a cast still awaiting its device plays nothing to steer.

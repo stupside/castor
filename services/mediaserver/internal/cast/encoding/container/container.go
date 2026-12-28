@@ -48,14 +48,22 @@ type Tuning struct {
 var formats = map[string]Format{
 	media.MPEGTS: {
 		Cuts:        mpegts.Framing{},
-		ContentType: media.MPEGTS, Extension: ".ts", Muxer: ffmpeg.FormatMPEGTS, Delivery: DeliverStream, Framing: media.FramingInBand,
+		ContentType: media.MPEGTS,
+		Extension:   ".ts",
+		Muxer:       ffmpeg.FormatMPEGTS,
+		Delivery:    DeliverStream,
+		Framing:     media.FramingInBand,
 		Tuning: Tuning{
 			Args:   ffmpeg.MPEGTSResetArgs,
 			Output: ffmpeg.StdoutPipe,
 		},
 	},
 	media.MP4: {
-		ContentType: media.MP4, Extension: ".mp4", Muxer: ffmpeg.FormatMP4, Delivery: DeliverStream, Framing: media.FramingOutOfBand,
+		ContentType: media.MP4,
+		Extension:   ".mp4",
+		Muxer:       ffmpeg.FormatMP4,
+		Delivery:    DeliverStream,
+		Framing:     media.FramingOutOfBand,
 		Tuning: Tuning{
 			// Pipe needs fragmented mp4; empty_moov disables auto BSF (AAC filter hand-written).
 			MovFlags: []string{"frag_keyframe", "empty_moov", "default_base_moof"},
@@ -63,12 +71,20 @@ var formats = map[string]Format{
 		},
 	},
 	media.ADTS: {
-		ContentType: media.ADTS, Extension: ".aac", Muxer: ffmpeg.FormatADTS, Delivery: DeliverStream, Sound: media.CodecAAC,
-		Tuning: Tuning{Args: []string{"-flush_packets", "1"}, Output: ffmpeg.StdoutPipe},
+		ContentType: media.ADTS,
+		Extension:   ".aac",
+		Muxer:       ffmpeg.FormatADTS,
+		Delivery:    DeliverStream,
+		Sound:       media.CodecAAC,
+		Tuning:      Tuning{Args: []string{"-flush_packets", "1"}, Output: ffmpeg.StdoutPipe},
 	},
 	media.WAV: {
-		ContentType: media.WAV, Extension: ".wav", Muxer: ffmpeg.FormatWAV, Delivery: DeliverStream, Sound: media.CodecPCM,
-		Tuning: Tuning{Args: []string{"-flush_packets", "1"}, Output: ffmpeg.StdoutPipe},
+		ContentType: media.WAV,
+		Extension:   ".wav",
+		Muxer:       ffmpeg.FormatWAV,
+		Delivery:    DeliverStream,
+		Sound:       media.CodecPCM,
+		Tuning:      Tuning{Args: []string{"-flush_packets", "1"}, Output: ffmpeg.StdoutPipe},
 	},
 }
 

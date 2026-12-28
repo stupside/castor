@@ -41,7 +41,9 @@ func floorVideoTrack(ctx context.Context, in Inputs) (Track[VideoEncode], []Reas
 		Maxrate: floorVideo.maxrate,
 		Bufsize: floorVideo.bufsize,
 		// Caps pixel rate where VBV cap cannot; prevents false slowness reports.
-		MaxHeight: in.MaxHeight,
+		MaxHeight:           in.MaxHeight,
+		FrameRate:           cmp.Or(in.Probe.VideoFrameRate, playbackFrameRate),
+		KeyframeIntervalSec: keyframeSeconds,
 	}
 	// Hardware uses bitrate, software uses quality; not interchangeable.
 	if enc.Hardware {
@@ -52,7 +54,7 @@ func floorVideoTrack(ctx context.Context, in Inputs) (Track[VideoEncode], []Reas
 	return Encode(produced), refused, nil
 }
 
-// Audio half: stream copy, else surround kept in the buffer's surround codec and stereo in AAC; cannot fail.
+// Audio half: stream copy, else surround in a codec the device plays it in and anything else in stereo AAC; cannot fail.
 func floorAudioTrack(in Inputs) (Track[AudioEncode], []Reason) {
 	if in.Measured && !in.Probe.HasAudio() {
 		return OmitAudio(), nil
@@ -61,16 +63,20 @@ func floorAudioTrack(in Inputs) (Track[AudioEncode], []Reason) {
 	if len(refused) == 0 {
 		return CopyAudio(), nil
 	}
-	// The device is not known yet, so the buffer keeps what a surround device could still be given.
-	target := floorAudio
+	target, channels := floorAudio, floorAudio.maxChannels
 	if in.Probe.AudioChannels > floorAudio.maxChannels {
-		target = surroundTargets[0]
+		for _, t := range surroundTargets {
+			if n := playedChannels(in.Caps, t, in.Probe.AudioChannels); n > floorAudio.maxChannels {
+				target, channels = t, n
+				break
+			}
+		}
 	}
 	return Encode(AudioEncode{
 		Codec:      target.codec,
 		Bitrate:    target.bitrate,
 		SampleRate: media.PlaybackSampleRate,
-		Channels:   max(min(cmp.Or(in.Probe.AudioChannels, 2), target.maxChannels), 2),
+		Channels:   channels,
 		Resync:     in.Spliced,
 	}), refused
 }

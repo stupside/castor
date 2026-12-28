@@ -52,7 +52,14 @@ func newWithLimits[V any](linger time.Duration, limits limits) *Registry[V] {
 		panic("invalid registry capacity limits")
 	}
 	lifetime, stop := context.WithCancel(context.Background())
-	return &Registry[V]{linger: linger, limits: limits, active: admission.New(lifetime, int64(limits.Active)), byID: map[string]V{}, lifetime: lifetime, stop: stop}
+	return &Registry[V]{
+		linger:   linger,
+		limits:   limits,
+		active:   admission.New(lifetime, int64(limits.Active)),
+		byID:     map[string]V{},
+		lifetime: lifetime,
+		stop:     stop,
+	}
 }
 
 // Add keeps v under id until linger after done closes, unless the registry is draining or the id is taken.

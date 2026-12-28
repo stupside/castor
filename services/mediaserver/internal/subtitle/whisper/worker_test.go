@@ -32,7 +32,9 @@ func TestWorkerHelper(t *testing.T) {
 			_, _ = io.WriteString(os.Stderr, "native failure")
 			os.Exit(7)
 		default:
-			if err := writeFrame(os.Stdout, workerResponse{Words: []subtitle.Word{{Text: "hello", Start: req.Offset, End: req.Offset + 1}}}); err != nil {
+			if err := writeFrame(os.Stdout, workerResponse{
+				Words: []subtitle.Word{{Text: "hello", Start: req.Offset, End: req.Offset + 1}},
+			}); err != nil {
 				os.Exit(8)
 			}
 		}
@@ -112,7 +114,10 @@ func TestWorkerFramesAndRequestsAreBounded(t *testing.T) {
 	if err := readFrame(&frame, &workerRequest{}); err == nil {
 		t.Fatal("oversize frame accepted")
 	}
-	if err := readFrame(strings.NewReader("\x00\x00\x00\x05x"), &workerRequest{}); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if err := readFrame(
+		strings.NewReader("\x00\x00\x00\x05x"),
+		&workerRequest{},
+	); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal(err)
 	}
 	if err := (workerRequest{ModelPath: strings.Repeat("x", 8193)}).validate(); err == nil {

@@ -461,7 +461,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (castor_fsm_machine, castor_fsm_state) (increase(castor_fsm_state_duration_seconds_sum{service_name=~\"$service\",castor_fsm_machine=~\"cast|attempt\"}[$__range])) / sum by (castor_fsm_machine, castor_fsm_state) (increase(castor_fsm_state_duration_seconds_count{service_name=~\"$service\",castor_fsm_machine=~\"cast|attempt\"}[$__range]))",
+          "expr": "sum by (castor_fsm_machine, castor_fsm_state) (increase(castor_fsm_state_duration_seconds_sum{service_name=~\"$service\",castor_fsm_machine=\"cast\"}[$__range])) / sum by (castor_fsm_machine, castor_fsm_state) (increase(castor_fsm_state_duration_seconds_count{service_name=~\"$service\",castor_fsm_machine=\"cast\"}[$__range]))",
           "legendFormat": "{{castor_fsm_machine}} / {{castor_fsm_state}}",
           "refId": "A",
           "instant": true

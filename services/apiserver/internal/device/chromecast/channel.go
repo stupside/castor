@@ -103,7 +103,13 @@ func (ch *channel) end(reason error) { ch.ending.Do(func() { ch.endedBy = reason
 func (ch *channel) why() error { return ch.endedBy }
 
 func newChannel(conn net.Conn, observe func(messageHeader, []byte)) *channel {
-	ch := &channel{conn: conn, observe: observe, writing: make(chan struct{}, 1), waiting: map[int]chan []byte{}, gone: make(chan struct{})}
+	ch := &channel{
+		conn:    conn,
+		observe: observe,
+		writing: make(chan struct{}, 1),
+		waiting: map[int]chan []byte{},
+		gone:    make(chan struct{}),
+	}
 	ch.closeConn = sync.OnceValue(conn.Close)
 	ch.heard.Store(time.Now().UnixNano())
 	go ch.read()
@@ -147,12 +153,20 @@ func (ch *channel) read() {
 		}
 		if msg.GetNamespace() == nsHeartbeat {
 			if h.Type == msgPing {
-				_ = ch.send(context.Background(), msg.GetSourceId(), nsHeartbeat, &castmedia.PayloadHeader{Type: msgPong})
+				_ = ch.send(
+					context.Background(),
+					msg.GetSourceId(),
+					nsHeartbeat,
+					&castmedia.PayloadHeader{Type: msgPong},
+				)
 			}
 			continue
 		}
 		if h.DetailedErrorCode != 0 {
-			slog.Warn("chromecast receiver reported an error", "address", ch.conn.RemoteAddr().String(), "type", h.Type, "detailed_error_code", h.DetailedErrorCode)
+			slog.Warn(
+				"chromecast receiver reported an error", "address",
+				ch.conn.RemoteAddr().String(), "type", h.Type, "detailed_error_code", h.DetailedErrorCode,
+			)
 		}
 		ch.observe(h, payload)
 		ch.answer(h.RequestID, payload)
@@ -196,7 +210,6 @@ func (ch *channel) answer(requestID int, payload []byte) {
 	}
 }
 
-// newRequestID is an id no other request of the connection has.
 func (ch *channel) newRequestID() int {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
@@ -205,14 +218,25 @@ func (ch *channel) newRequestID() int {
 }
 
 // request sends payload under a fresh request id and returns the receiver's answer to it.
-func (ch *channel) request(ctx context.Context, destination, namespace string, payload castmedia.Payload) (replyBody []byte, sent bool, err error) {
+func (ch *channel) request(
+	ctx context.Context,
+	destination, namespace string,
+	payload castmedia.Payload,
+) (replyBody []byte, sent bool, err error) {
 	return ch.requestAs(ctx, ch.newRequestID(), destination, namespace, payload)
 }
 
-// requestAs is request under an id of newRequestID's, for a caller that has to know it before the answer comes.
-// sent distinguishes a command still awaiting its answer from one that never went out.
-func (ch *channel) requestAs(ctx context.Context, id int, destination, namespace string, payload castmedia.Payload) (replyBody []byte, sent bool, err error) {
-	ctx, cancel := context.WithTimeoutCause(ctx, answerWithin, fmt.Errorf("the chromecast did not answer within %s: %w", answerWithin, context.DeadlineExceeded))
+// requestAs is request under an id its caller already knows; sent tells an unanswered command from one that never went out.
+func (ch *channel) requestAs(
+	ctx context.Context,
+	id int,
+	destination, namespace string,
+	payload castmedia.Payload,
+) (replyBody []byte, sent bool, err error) {
+	ctx, cancel := context.WithTimeoutCause(
+		ctx, answerWithin,
+		fmt.Errorf("the chromecast did not answer within %s: %w", answerWithin, context.DeadlineExceeded),
+	)
 	defer cancel()
 	reply := make(chan []byte, 1)
 	ch.mu.Lock()

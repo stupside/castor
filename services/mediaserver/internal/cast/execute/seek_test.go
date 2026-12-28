@@ -38,7 +38,12 @@ func seekableFrom(t *testing.T, caps media.Capabilities, origin fixtureOrigin) (
 	program := programFromStream(t, origin.stream())
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	t.Cleanup(cancel)
-	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Origin: source.Origin{Duration: time.Minute}, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
+	s := testPreparation(ctx, c, recovery.Attempt{
+		Try:     1,
+		Program: program,
+		Origin:  source.Origin{Duration: time.Minute},
+		Fetch:   sourceFetchPlan(t, program, testReadDeadline),
+	})
 	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.present()
 	if err != nil {
@@ -54,7 +59,10 @@ func firstPicture(t *testing.T, ffprobePath string, stream []byte) float64 {
 	if err := os.WriteFile(file, stream, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(ffprobePath, "-v", "error", "-select_streams", "v", "-read_intervals", "%+#1", "-show_entries", "packet=pts_time", "-of", "csv=p=0", file).Output()
+	out, err := exec.Command(
+		ffprobePath, "-v", "error", "-select_streams", "v", "-read_intervals", "%+#1",
+		"-show_entries", "packet=pts_time", "-of", "csv=p=0", file,
+	).Output()
 	if err != nil {
 		t.Fatalf("ffprobe: %v", err)
 	}
@@ -97,11 +105,17 @@ func TestASeekServesTheStreamFromWhereTheDeviceAsked(t *testing.T) {
 			_, head := fetchFrom(t, ctx, p.target.String(), "", 200<<10)
 			resp, body := fetchFrom(t, ctx, p.target.String(), "npt=30-", 200<<10)
 			answer := resp.Header.Get("TimeSeekRange.dlna.org")
-			start, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimPrefix(answer, "npt="), "-60.000/60.000"), 64)
+			start, err := strconv.ParseFloat(
+				strings.TrimSuffix(strings.TrimPrefix(answer, "npt="), "-60.000/60.000"), 64,
+			)
 			if resp.StatusCode != http.StatusOK || err != nil || start < 29 || start > 30 {
-				t.Fatalf("a seek got %s with %q, want 200 and the keyframe at about 30s over the runtime", resp.Status, answer)
+				t.Fatalf(
+					"a seek got %s with %q, want 200 and the keyframe at about 30s over the runtime", resp.Status,
+					answer,
+				)
 			}
-			if from, at := firstPicture(t, ffprobePath, head), firstPicture(t, ffprobePath, body); at-from < 29 || at-from > 31 {
+			if from, at := firstPicture(t, ffprobePath, head), firstPicture(t, ffprobePath, body); at-from < 29 ||
+				at-from > 31 {
 				t.Errorf("the seek served pictures from %.2fs into the source, want about 30s", at-from)
 			}
 		})
@@ -179,7 +193,10 @@ func TestASeekReleasesWhatTheSeekBeforeItStarted(t *testing.T) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("first seek after replacement: stat = %v, timeline released %d times", err, timelines.released[0].Load())
+			t.Fatalf(
+				"first seek after replacement: stat = %v, timeline released %d times", err,
+				timelines.released[0].Load(),
+			)
 		}
 	}
 }
@@ -189,7 +206,8 @@ func TestASeekPastWhereTheSourcesClockStartsOverIsServedFromThere(t *testing.T) 
 	ffmpegPath, _ := requireFFmpegTools(t)
 	dir := filepath.Dir(generateFixture(t, ffmpegPath, "%d.ts", 60, []string{
 		"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-b:v", "2500k", "-g", "15",
-		"-c:a", "aac", "-ac", "2", "-shortest", "-output_ts_offset", "95423", "-f", "segment", "-segment_time", "4", "-segment_format", "mpegts",
+		"-c:a", "aac", "-ac", "2", "-shortest", "-output_ts_offset", "95423", "-f", "segment", "-segment_time", "4",
+		"-segment_format", "mpegts",
 	}))
 	// Written here, since ffmpeg counts the offset into the first segment's duration.
 	playlist := "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-PLAYLIST-TYPE:VOD\n"
@@ -329,7 +347,9 @@ func TestSamsungReusesReadForOpeningAndBufferedSeeks(t *testing.T) {
 	for name, caps := range map[string]media.Capabilities{"relay": dlnaLike(), "transcode": ac3Only()} {
 		t.Run(name, func(t *testing.T) {
 			_, probe := requireFFmpegTools(t)
-			caps.Formats[0].TimeSeek = &media.TimeSeek{Headers: map[string]string{"contentFeatures.dlna.org": "DLNA.ORG_OP=10"}}
+			caps.Formats[0].TimeSeek = &media.TimeSeek{
+				Headers: map[string]string{"contentFeatures.dlna.org": "DLNA.ORG_OP=10"},
+			}
 			p, ctx := seekable(t, caps)
 			a := p.local().seeks
 			original := a.read.current()
@@ -426,7 +446,12 @@ func (h heldTimelines) Republish(ctx context.Context, _ media.Program) (media.Pr
 // heldResolver reads no rung until it is called off.
 type heldResolver struct{ entered chan struct{} }
 
-func (h heldResolver) Resolve(ctx context.Context, _ *source.Stream, _ source.Rendition, _ media.Bitrate) (source.Resolution, error) {
+func (h heldResolver) Resolve(
+	ctx context.Context,
+	_ *source.Stream,
+	_ source.Rendition,
+	_ media.Bitrate,
+) (source.Resolution, error) {
 	close(h.entered)
 	<-ctx.Done()
 	return source.Resolution{}, ctx.Err()

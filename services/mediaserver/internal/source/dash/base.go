@@ -66,7 +66,10 @@ func (a addressed) indexed(b *mpd.SegmentBaseType, fetch indexer) ([]timeline.Se
 	var before time.Duration
 	for i, r := range references {
 		out[i] = timeline.Segment{
-			URI: a.base.String(), Range: timeline.Range{Offset: r.Offset, Length: r.Length}, Duration: ticks(r.Duration, timescale), Map: init,
+			URI: a.base.String(), Range: timeline.Range{
+				Offset: r.Offset,
+				Length: r.Length,
+			}, Duration: ticks(r.Duration, timescale), Map: init,
 			Place: a.place(int64(i), int64(i+1)),
 		}
 		// An index that could not tell its last subsegment's length leaves it to end where the Period does.

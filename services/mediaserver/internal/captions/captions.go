@@ -50,7 +50,12 @@ const (
 
 // Fetch is the first of tracks the source serves whole, its cues timed from origin, the video's first timestamp.
 // A nil origin means no shared clock has been established.
-func Fetch(ctx context.Context, client source.Client, tracks []source.Caption, origin *time.Duration) (source.Caption, string, error) {
+func Fetch(
+	ctx context.Context,
+	client source.Client,
+	tracks []source.Caption,
+	origin *time.Duration,
+) (source.Caption, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, totalDeadline)
 	defer cancel()
 	var failures error
@@ -139,7 +144,9 @@ func (d *download) segments(ctx context.Context, playlist string, from *url.URL)
 	if len(listed.Segments) > maxCaptionSegments {
 		return nil, fmt.Errorf("captions exceed %d segments", maxCaptionSegments)
 	}
-	if slices.ContainsFunc(listed.Segments[min(1, len(listed.Segments)):], func(s timeline.Segment) bool { return s.Seam }) {
+	if slices.ContainsFunc(listed.Segments[min(1, len(listed.Segments)):], func(s timeline.Segment) bool {
+		return s.Seam
+	}) {
 		return nil, errors.New("caption discontinuity requires a new shared media clock")
 	}
 	pieces := make([]string, len(listed.Segments))

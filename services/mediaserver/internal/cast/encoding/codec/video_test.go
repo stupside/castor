@@ -25,7 +25,10 @@ func TestSelectVideoEncoder(t *testing.T) {
 	decodes := func(codecs ...media.Codec) media.Capabilities {
 		var r media.Capabilities
 		for _, c := range codecs {
-			r.Formats = append(r.Formats, media.FormatSupport{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: c}})
+			r.Formats = append(r.Formats, media.FormatSupport{
+				Transport: media.TransportMP4,
+				Video:     media.VideoSupport{Codec: c},
+			})
 		}
 		return r
 	}
@@ -40,13 +43,31 @@ func TestSelectVideoEncoder(t *testing.T) {
 		avail map[media.Codec]encoder.Encoder
 		want  string
 	}{
-		{"hardware HEVC first", decodes(media.CodecHEVC, media.CodecH264), map[media.Codec]encoder.Encoder{media.CodecHEVC: hevcHW, media.CodecH264: h264HW}, "hevc_videotoolbox"},
-		{"software HEVC is never run live", decodes(media.CodecHEVC, media.CodecH264), map[media.Codec]encoder.Encoder{media.CodecHEVC: hevcSW, media.CodecH264: h264HW}, "h264_videotoolbox"},
-		{"only what the device decodes", decodes(media.CodecH264), map[media.Codec]encoder.Encoder{media.CodecHEVC: hevcHW, media.CodecH264: h264SW}, "libx264"},
+		{
+			"hardware HEVC first",
+			decodes(media.CodecHEVC, media.CodecH264),
+			map[media.Codec]encoder.Encoder{media.CodecHEVC: hevcHW, media.CodecH264: h264HW},
+			"hevc_videotoolbox",
+		},
+		{
+			"software HEVC is never run live",
+			decodes(media.CodecHEVC, media.CodecH264),
+			map[media.Codec]encoder.Encoder{media.CodecHEVC: hevcSW, media.CodecH264: h264HW},
+			"h264_videotoolbox",
+		},
+		{
+			"only what the device decodes",
+			decodes(media.CodecH264),
+			map[media.Codec]encoder.Encoder{media.CodecHEVC: hevcHW, media.CodecH264: h264SW},
+			"libx264",
+		},
 		{"nothing in common", decodes(media.CodecVP8), map[media.Codec]encoder.Encoder{media.CodecH264: h264SW}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, _, _ := selectVideoEncoder(tt.caps, func(c media.Codec) (encoder.Encoder, bool) { e, ok := tt.avail[c]; return e, ok })
+			got, _, _ := selectVideoEncoder(tt.caps, func(c media.Codec) (encoder.Encoder, bool) {
+				e, ok := tt.avail[c]
+				return e, ok
+			})
 			if got.Name != tt.want {
 				t.Errorf("selectVideoEncoder = %q, want %q", got.Name, tt.want)
 			}
@@ -55,11 +76,33 @@ func TestSelectVideoEncoder(t *testing.T) {
 }
 
 func TestWhatForcesAVideoReEncode(t *testing.T) {
-	h264 := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
-	hdrCapable := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecHEVC, Profiles: []media.Profile{"Main 10"}, BitDepths: []int{8, 10}}}, {Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
+	h264 := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
+	hdrCapable := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportMP4,
+				Video: media.VideoSupport{
+					Codec:     media.CodecHEVC,
+					Profiles:  []media.Profile{"Main 10"},
+					BitDepths: []int{8, 10},
+				},
+			},
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
 	sdr := media.ProbeInfo{VideoCodec: media.CodecH264, VideoHeight: 720, VideoBitDepth: 8}
 	tall := media.ProbeInfo{VideoCodec: media.CodecH264, VideoHeight: 2160, VideoBitDepth: 8}
-	hdr := media.ProbeInfo{VideoCodec: media.CodecHEVC, VideoProfile: "Main 10", VideoHeight: 720, VideoBitDepth: 10, VideoHDR: true}
+	hdr := media.ProbeInfo{
+		VideoCodec:    media.CodecHEVC,
+		VideoProfile:  "Main 10",
+		VideoHeight:   720,
+		VideoBitDepth: 10,
+		VideoHDR:      true,
+	}
 
 	for _, tt := range []struct {
 		name   string
@@ -71,10 +114,23 @@ func TestWhatForcesAVideoReEncode(t *testing.T) {
 		{name: "nothing against it copies", caps: h264, probe: sdr},
 		{name: "a source above the ceiling", caps: h264, probe: tall, want: []Reason{reasonHeightLimit}},
 		{name: "HDR even on a device that decodes it", caps: hdrCapable, probe: hdr, want: []Reason{reasonHDRPolicy}},
-		{name: "a burn-in needs decoded frames", caps: h264, probe: sdr, burnIn: "/tmp/cue.txt", want: []Reason{reasonSubtitleBurnIn}},
+		{
+			name:   "a burn-in needs decoded frames",
+			caps:   h264,
+			probe:  sdr,
+			burnIn: "/tmp/cue.txt",
+			want:   []Reason{reasonSubtitleBurnIn},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			in := Inputs{Caps: tt.caps, Probe: tt.probe, Into: testFormat(t, media.MPEGTS), MaxHeight: 1080, BurnIn: tt.burnIn, Encoders: hostEncoders}
+			in := Inputs{
+				Caps:      tt.caps,
+				Probe:     tt.probe,
+				Into:      testFormat(t, media.MPEGTS),
+				MaxHeight: 1080,
+				BurnIn:    tt.burnIn,
+				Encoders:  hostEncoders,
+			}
 			track, refused, err := decideVideo(t.Context(), in, 0)
 			if err != nil {
 				t.Fatalf("decideVideo: %v", err)
@@ -83,14 +139,21 @@ func TestWhatForcesAVideoReEncode(t *testing.T) {
 				t.Errorf("reasons = %v, want %v", refused, tt.want)
 			}
 			if enc, ok := track.Encode(); ok && (enc.MaxHeight != in.MaxHeight || enc.SubtitleTextFile != tt.burnIn) {
-				t.Errorf("re-encode carries ceiling %d and burn-in %q, want %d and %q", enc.MaxHeight, enc.SubtitleTextFile, in.MaxHeight, tt.burnIn)
+				t.Errorf(
+					"re-encode carries ceiling %d and burn-in %q, want %d and %q", enc.MaxHeight, enc.SubtitleTextFile,
+					in.MaxHeight, tt.burnIn,
+				)
 			}
 		})
 	}
 }
 
 func TestARateCeilingForcesAnEncodeOnlyWhereACopyIsNotProvenUnderIt(t *testing.T) {
-	h264 := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
+	h264 := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
 	sdr := media.ProbeInfo{VideoCodec: media.CodecH264, VideoHeight: 720, VideoBitDepth: 8}
 
 	for _, tt := range []struct {
@@ -100,11 +163,28 @@ func TestARateCeilingForcesAnEncodeOnlyWhereACopyIsNotProvenUnderIt(t *testing.T
 	}{
 		{name: "no ceiling copies whatever it weighs", rate: 20_000_000},
 		{name: "a copy under the ceiling is kept", ceiling: 4_000_000, rate: 3_000_000},
-		{name: "a copy over the ceiling is encoded", ceiling: 4_000_000, rate: 6_500_000, want: []Reason{reasonBitrateLimit}},
-		{name: "a copy nobody weighed proves nothing under a ceiling", ceiling: 4_000_000, want: []Reason{reasonBitrateLimit}},
+		{
+			name:    "a copy over the ceiling is encoded",
+			ceiling: 4_000_000,
+			rate:    6_500_000,
+			want:    []Reason{reasonBitrateLimit},
+		},
+		{
+			name:    "a copy nobody weighed proves nothing under a ceiling",
+			ceiling: 4_000_000,
+			want:    []Reason{reasonBitrateLimit},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			in := Inputs{Caps: h264, Probe: sdr, Into: testFormat(t, media.MPEGTS), MaxHeight: 1080, MaxBitrate: tt.ceiling, Rate: tt.rate, Encoders: hostEncoders}
+			in := Inputs{
+				Caps:       h264,
+				Probe:      sdr,
+				Into:       testFormat(t, media.MPEGTS),
+				MaxHeight:  1080,
+				MaxBitrate: tt.ceiling,
+				Rate:       tt.rate,
+				Encoders:   hostEncoders,
+			}
 			_, refused, err := decideVideo(t.Context(), in, 0)
 			if err != nil {
 				t.Fatalf("decideVideo: %v", err)
@@ -117,9 +197,21 @@ func TestARateCeilingForcesAnEncodeOnlyWhereACopyIsNotProvenUnderIt(t *testing.T
 }
 
 func TestAnEncodeUnderARateCeilingWeighsLessThanItsCeilingLessTheSound(t *testing.T) {
-	h264 := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
+	h264 := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
 	sdr := media.ProbeInfo{VideoCodec: media.CodecH264, VideoHeight: 720, VideoBitDepth: 8}
-	in := Inputs{Caps: h264, Probe: sdr, Into: testFormat(t, media.MPEGTS), MaxHeight: 1080, MaxBitrate: 2_700_000, Rate: 6_500_000, Encoders: hostEncoders}
+	in := Inputs{
+		Caps:       h264,
+		Probe:      sdr,
+		Into:       testFormat(t, media.MPEGTS),
+		MaxHeight:  1080,
+		MaxBitrate: 2_700_000,
+		Rate:       6_500_000,
+		Encoders:   hostEncoders,
+	}
 
 	track, _, err := decideVideo(t.Context(), in, 448_000)
 	if err != nil {
@@ -144,10 +236,34 @@ func TestAnEncodeUnderARateCeilingWeighsLessThanItsCeilingLessTheSound(t *testin
 
 func TestADeliveryRunningKeepsItsAudioCodecWhenItsRateChanges(t *testing.T) {
 	caps := media.Capabilities{Formats: []media.FormatSupport{
-		{Transport: media.TransportMPEGTS, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAC3}},
-		{Transport: media.TransportMPEGTS, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC}},
+		{
+			Transport: media.TransportMPEGTS,
+			Video:     media.VideoSupport{Codec: media.CodecH264},
+			Audio:     media.AudioSupport{Codec: media.CodecAC3},
+		},
+		{
+			Transport: media.TransportMPEGTS,
+			Video:     media.VideoSupport{Codec: media.CodecH264},
+			Audio:     media.AudioSupport{Codec: media.CodecAAC},
+		},
 	}}
-	in := Inputs{Caps: caps, Probe: media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoHeight: 1080, AudioCodec: media.CodecAAC, AudioChannels: 2, AudioBitrate: 128_000}, Measured: true, MaxHeight: 1080, MaxBitrate: 3_000_000, Rate: 6_500_000, Into: testFormat(t, media.MPEGTS), Encoders: hostEncoders}
+	in := Inputs{
+		Caps: caps,
+		Probe: media.ProbeInfo{
+			VideoCodec:    media.CodecH264,
+			VideoBitDepth: 8,
+			VideoHeight:   1080,
+			AudioCodec:    media.CodecAAC,
+			AudioChannels: 2,
+			AudioBitrate:  128_000,
+		},
+		Measured:   true,
+		MaxHeight:  1080,
+		MaxBitrate: 3_000_000,
+		Rate:       6_500_000,
+		Into:       testFormat(t, media.MPEGTS),
+		Encoders:   hostEncoders,
+	}
 	plan, err := Served(t.Context(), in)
 	if err != nil || plan.Audio.Action() != CopyTrack {
 		t.Fatalf("audio = %s, %v; want the cheapest, a copy", plan.Audio.Name(), err)
@@ -163,8 +279,17 @@ func TestADeliveryRunningKeepsItsAudioCodecWhenItsRateChanges(t *testing.T) {
 }
 
 func TestAThinRateIsSpentOnASmallerPicture(t *testing.T) {
-	h264 := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
-	sdr := media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoHeight: 1080, VideoProfile: media.ProfileHigh}
+	h264 := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
+	sdr := media.ProbeInfo{
+		VideoCodec:    media.CodecH264,
+		VideoBitDepth: 8,
+		VideoHeight:   1080,
+		VideoProfile:  media.ProfileHigh,
+	}
 	for _, tt := range []struct {
 		ceiling    media.Bitrate
 		wantHeight media.HeightCap
@@ -175,26 +300,49 @@ func TestAThinRateIsSpentOnASmallerPicture(t *testing.T) {
 		{1_500_000, 540, 30},
 		{1_000_000, 432, 30},
 	} {
-		in := Inputs{Caps: h264, Probe: sdr, Into: testFormat(t, media.MPEGTS), MaxHeight: 1080, MaxBitrate: tt.ceiling, Rate: 8_000_000, Encoders: hostEncoders}
+		in := Inputs{
+			Caps:       h264,
+			Probe:      sdr,
+			Into:       testFormat(t, media.MPEGTS),
+			MaxHeight:  1080,
+			MaxBitrate: tt.ceiling,
+			Rate:       8_000_000,
+			Encoders:   hostEncoders,
+		}
 		track, _, err := decideVideo(t.Context(), in, 448_000)
 		if err != nil {
 			t.Fatal(err)
 		}
 		v, _ := track.Encode()
 		if v.MaxHeight != tt.wantHeight || v.MaxFrameRate != tt.wantFPS {
-			t.Errorf("under %s: %dp at %v fps, want %dp at %v", tt.ceiling, v.MaxHeight, v.MaxFrameRate, tt.wantHeight, tt.wantFPS)
+			t.Errorf(
+				"under %s: %dp at %v fps, want %dp at %v", tt.ceiling, v.MaxHeight, v.MaxFrameRate, tt.wantHeight,
+				tt.wantFPS,
+			)
 		}
 	}
 }
 
 func TestAnAttemptInSoftwarePlansThePictureWithoutHardware(t *testing.T) {
-	both := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecHEVC}}, {Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
+	both := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecHEVC}},
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
 	tall := media.ProbeInfo{VideoCodec: media.CodecH264, VideoHeight: 2160, VideoBitDepth: 8}
 	for _, tt := range []struct {
 		software bool
 		want     string
 	}{{false, "hevc_videotoolbox"}, {true, "libx264"}} {
-		in := Inputs{Caps: both, Probe: tall, Into: testFormat(t, media.MPEGTS), MaxHeight: 1080, Encoders: hostEncoders, Software: tt.software}
+		in := Inputs{
+			Caps:      both,
+			Probe:     tall,
+			Into:      testFormat(t, media.MPEGTS),
+			MaxHeight: 1080,
+			Encoders:  hostEncoders,
+			Software:  tt.software,
+		}
 		track, _, err := decideVideo(t.Context(), in, 0)
 		if err != nil {
 			t.Fatalf("decideVideo: %v", err)
@@ -209,7 +357,18 @@ func TestTheEncoderIsToldTheRateFramesReachItAt(t *testing.T) {
 	for _, tt := range []struct {
 		source, want float64
 	}{{23.976, 23.976}, {120, 60}, {0, 60}} {
-		in := Inputs{Caps: h264OnlyCaps(), Probe: media.ProbeInfo{VideoCodec: media.CodecHEVC, VideoHeight: 1080, VideoBitDepth: 8, VideoFrameRate: tt.source}, Into: testFormat(t, media.MPEGTS), MaxHeight: 1080, Encoders: hostEncoders}
+		in := Inputs{
+			Caps: h264OnlyCaps(),
+			Probe: media.ProbeInfo{
+				VideoCodec:     media.CodecHEVC,
+				VideoHeight:    1080,
+				VideoBitDepth:  8,
+				VideoFrameRate: tt.source,
+			},
+			Into:      testFormat(t, media.MPEGTS),
+			MaxHeight: 1080,
+			Encoders:  hostEncoders,
+		}
 		track, _, err := decideVideo(t.Context(), in, 0)
 		if err != nil {
 			t.Fatalf("decideVideo: %v", err)
@@ -223,7 +382,12 @@ func TestTheEncoderIsToldTheRateFramesReachItAt(t *testing.T) {
 // A hardware encoder is passed over for software where a segment it encodes would not start on an IDR.
 func TestSoftwareEncodesWhereAHardwareSegmentWouldNotStartOnAnIDR(t *testing.T) {
 	singleIDR := encoder.Encoder{Name: "single-idr", Codec: media.CodecH264, Hardware: true, SingleIDROutOfBand: true}
-	segmented := container.Format{ContentType: media.HLS, Muxer: ffmpeg.FormatHLS, Delivery: container.DeliverSegmented, Framing: media.FramingOutOfBand}
+	segmented := container.Format{
+		ContentType: media.HLS,
+		Muxer:       ffmpeg.FormatHLS,
+		Delivery:    container.DeliverSegmented,
+		Framing:     media.FramingOutOfBand,
+	}
 	inBandSegments := segmented
 	inBandSegments.Framing = media.FramingInBand
 	for _, tt := range []struct {
@@ -235,7 +399,12 @@ func TestSoftwareEncodesWhereAHardwareSegmentWouldNotStartOnAnIDR(t *testing.T) 
 		{"a single IDR on segments with the config out of band", singleIDR, segmented, "libx264"},
 		{"a single IDR on segments that carry the config", singleIDR, inBandSegments, "single-idr"},
 		{"a single IDR on a stream with the config out of band", singleIDR, testFormat(t, media.MP4), "single-idr"},
-		{"an encoder that keys anywhere on segments with the config out of band", encoder.Encoder{Name: "keys-anywhere", Codec: media.CodecH264, Hardware: true}, segmented, "keys-anywhere"},
+		{
+			"an encoder that keys anywhere on segments with the config out of band",
+			encoder.Encoder{Name: "keys-anywhere", Codec: media.CodecH264, Hardware: true},
+			segmented,
+			"keys-anywhere",
+		},
 	} {
 		host := func(_ context.Context, c media.Codec, software bool) (encoder.Encoder, bool) {
 			if software {
@@ -243,7 +412,13 @@ func TestSoftwareEncodesWhereAHardwareSegmentWouldNotStartOnAnIDR(t *testing.T) 
 			}
 			return tt.hardware, true
 		}
-		in := Inputs{Caps: h264OnlyCaps(), Probe: media.ProbeInfo{VideoCodec: media.CodecHEVC, VideoHeight: 1080, VideoBitDepth: 8}, Into: tt.into, MaxHeight: 1080, Encoders: host}
+		in := Inputs{
+			Caps:      h264OnlyCaps(),
+			Probe:     media.ProbeInfo{VideoCodec: media.CodecHEVC, VideoHeight: 1080, VideoBitDepth: 8},
+			Into:      tt.into,
+			MaxHeight: 1080,
+			Encoders:  host,
+		}
 		track, _, err := decideVideo(t.Context(), in, 0)
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
@@ -255,5 +430,9 @@ func TestSoftwareEncodesWhereAHardwareSegmentWouldNotStartOnAnIDR(t *testing.T) 
 }
 
 func h264OnlyCaps() media.Capabilities {
-	return media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMPEGTS, Video: media.VideoSupport{Codec: media.CodecH264}}}}
+	return media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMPEGTS, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
 }

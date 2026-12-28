@@ -42,7 +42,10 @@ func TestTimeRunsOnWhereTheClockStartsOver(t *testing.T) {
 	at, _ := x.At(int64(len(data)))
 	sound, _ := x.SoundAfter(int64(len(data) * 2 / 3))
 	if !close(x.Extent(), 29*time.Second) || !close(at-first, 29*time.Second) || !close(sound-first, 20*time.Second) {
-		t.Errorf("extent %v, last frame %v in, sound two thirds through %v in; want 29s, 29s and 20s", x.Extent(), at-first, sound-first)
+		t.Errorf(
+			"extent %v, last frame %v in, sound two thirds through %v in; want 29s, 29s and 20s", x.Extent(), at-first,
+			sound-first,
+		)
 	}
 }
 

@@ -16,13 +16,23 @@ type ceilingsSeen struct {
 	asked []media.Bitrate
 }
 
-func (r *ceilingsSeen) Resolve(ctx context.Context, s *source.Stream, chosen source.Rendition, ceiling media.Bitrate) (source.Resolution, error) {
+func (r *ceilingsSeen) Resolve(
+	ctx context.Context,
+	s *source.Stream,
+	chosen source.Rendition,
+	ceiling media.Bitrate,
+) (source.Resolution, error) {
 	r.asked = append(r.asked, ceiling)
 	return r.fakeProgram.Resolve(ctx, s, chosen, ceiling)
 }
 
 func TestEveryLinkOfACastIsReadUnderTheCeilingItStartedWith(t *testing.T) {
-	in := Intent{Turns: unheard{}, Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"), Deadline: 30 * time.Second, Ceiling: 4_000_000}
+	in := Intent{
+		Turns:      unheard{},
+		Candidates: candidates(t, "https://cdn.example/one.m3u8", "https://other.example/two.m3u8"),
+		Deadline:   30 * time.Second,
+		Ceiling:    4_000_000,
+	}
 	resolver := &ceilingsSeen{}
 	run := &scriptedRunner{outcomes: []Outcome{judged(health.Dead, health.Reading, health.Vitals{}), delivered}}
 

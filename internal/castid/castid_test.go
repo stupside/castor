@@ -36,12 +36,19 @@ func seen(t *testing.T) (client *http.Client, url string, got chan string) {
 	t.Helper()
 	got = make(chan string, 2)
 	mux := http.NewServeMux()
-	mux.Handle("/unary", connect.NewUnaryHandler("/unary", func(ctx context.Context, _ *connect.Request[emptypb.Empty]) (*connect.Response[emptypb.Empty], error) {
+	mux.Handle("/unary", connect.NewUnaryHandler("/unary", func(
+		ctx context.Context,
+		_ *connect.Request[emptypb.Empty],
+	) (*connect.Response[emptypb.Empty], error) {
 		id, _ := From(ctx)
 		got <- id
 		return connect.NewResponse(&emptypb.Empty{}), nil
 	}, connect.WithInterceptors(Interceptor())))
-	mux.Handle("/stream", connect.NewServerStreamHandler("/stream", func(ctx context.Context, _ *connect.Request[emptypb.Empty], out *connect.ServerStream[emptypb.Empty]) error {
+	mux.Handle("/stream", connect.NewServerStreamHandler("/stream", func(
+		ctx context.Context,
+		_ *connect.Request[emptypb.Empty],
+		out *connect.ServerStream[emptypb.Empty],
+	) error {
 		id, _ := From(ctx)
 		got <- id
 		return out.Send(&emptypb.Empty{})
@@ -56,11 +63,15 @@ func TestACastsIDTravelsOnUnaryAndStreamingCalls(t *testing.T) {
 	ctx := With(t.Context(), id)
 	req := connect.NewRequest(&emptypb.Empty{})
 
-	unary := connect.NewClient[emptypb.Empty, emptypb.Empty](client, url+"/unary", connect.WithInterceptors(Interceptor()))
+	unary := connect.NewClient[emptypb.Empty, emptypb.Empty](
+		client, url+"/unary", connect.WithInterceptors(Interceptor()),
+	)
 	if _, err := unary.CallUnary(ctx, req); err != nil {
 		t.Fatal(err)
 	}
-	stream := connect.NewClient[emptypb.Empty, emptypb.Empty](client, url+"/stream", connect.WithInterceptors(Interceptor()))
+	stream := connect.NewClient[emptypb.Empty, emptypb.Empty](
+		client, url+"/stream", connect.WithInterceptors(Interceptor()),
+	)
 	s, err := stream.CallServerStream(ctx, connect.NewRequest(&emptypb.Empty{}))
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +90,9 @@ func TestACastsIDTravelsOnUnaryAndStreamingCalls(t *testing.T) {
 
 func TestACallMadeUnderNoCastCarriesNone(t *testing.T) {
 	client, url, got := seen(t)
-	unary := connect.NewClient[emptypb.Empty, emptypb.Empty](client, url+"/unary", connect.WithInterceptors(Interceptor()))
+	unary := connect.NewClient[emptypb.Empty, emptypb.Empty](
+		client, url+"/unary", connect.WithInterceptors(Interceptor()),
+	)
 	if _, err := unary.CallUnary(t.Context(), connect.NewRequest(&emptypb.Empty{})); err != nil {
 		t.Fatal(err)
 	}

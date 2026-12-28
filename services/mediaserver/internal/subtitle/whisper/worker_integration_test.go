@@ -17,7 +17,10 @@ func TestNativeWorkerRealRecognition(t *testing.T) {
 	if model == "" || vad == "" {
 		t.Fatal("set TEST_CASTOR_WHISPER_MODEL and TEST_CASTOR_WHISPER_VAD to existing model files for native integration")
 	}
-	pcm, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-i", "../../../../../third_party/whisper.cpp/samples/jfk.wav", "-f", "f32le", "-ar", "16000", "-ac", "1", "pipe:1").Output()
+	pcm, err := exec.CommandContext(
+		t.Context(), "ffmpeg", "-v", "error", "-i", "../../../../../third_party/whisper.cpp/samples/jfk.wav",
+		"-f", "f32le", "-ar", "16000", "-ac", "1", "pipe:1",
+	).Output()
 	if err != nil {
 		t.Fatal(err)
 	}

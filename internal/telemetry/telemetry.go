@@ -119,11 +119,15 @@ func Setup(ctx context.Context, c Config, service, version string) (func(context
 		_ = provider.Shutdown(ctx)
 		return nil, err
 	}
-	metrics := sdkmetric.NewMeterProvider(sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExp)), sdkmetric.WithResource(res))
+	metrics := sdkmetric.NewMeterProvider(
+		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExp)), sdkmetric.WithResource(res),
+	)
 	previousTraces, previousMetrics := otel.GetTracerProvider(), otel.GetMeterProvider()
 	otel.SetTracerProvider(traces)
 	otel.SetMeterProvider(metrics)
-	d := &destination{handler: castid.Tagged(otelslog.NewHandler(service, otelslog.WithLoggerProvider(provider)), keyCastID)}
+	d := &destination{
+		handler: castid.Tagged(otelslog.NewHandler(service, otelslog.WithLoggerProvider(provider)), keyCastID),
+	}
 	active.Store(d)
 	var once sync.Once
 	var shutdownErr error

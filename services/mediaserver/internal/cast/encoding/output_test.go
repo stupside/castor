@@ -18,8 +18,27 @@ func (p outputProbe) Probe(context.Context) (media.ProbeInfo, media.Reach, error
 }
 
 func TestEncodedOutputMustMatchTheReceiverEnvelope(t *testing.T) {
-	caps := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264, Profiles: []media.Profile{media.ProfileBaseline}, MaxLevel: 31}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}
-	p := media.ProbeInfo{VideoCodec: media.CodecH264, VideoProfile: media.ProfileHigh, VideoBitDepth: 8, VideoLevel: 31, AudioCodec: media.CodecAAC, AudioChannels: 2}
+	caps := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportMP4,
+				Video: media.VideoSupport{
+					Codec:    media.CodecH264,
+					Profiles: []media.Profile{media.ProfileBaseline},
+					MaxLevel: 31,
+				},
+				Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+			},
+		},
+	}
+	p := media.ProbeInfo{
+		VideoCodec:    media.CodecH264,
+		VideoProfile:  media.ProfileHigh,
+		VideoBitDepth: 8,
+		VideoLevel:    31,
+		AudioCodec:    media.CodecAAC,
+		AudioChannels: 2,
+	}
 	if err := ValidateOutput(t.Context(), outputProbe{info: p}, caps, media.MP4, p.RequiredTracks(), nil); err == nil {
 		t.Fatal("encoder produced incompatible High profile without refusal")
 	}
@@ -37,12 +56,26 @@ func TestEncodedOutputValidationEndsOnCancellationOrCompletedBadOutput(t *testin
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	probeErr := errors.New("no readable streams")
-	if err := ValidateOutput(ctx, outputProbe{err: probeErr}, media.Capabilities{}, media.MP4, media.TrackRequirements{}, nil); !errors.Is(err, context.Canceled) {
+	if err := ValidateOutput(
+		ctx,
+		outputProbe{err: probeErr},
+		media.Capabilities{},
+		media.MP4,
+		media.TrackRequirements{},
+		nil,
+	); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
 	done := make(chan struct{})
 	close(done)
-	if err := ValidateOutput(t.Context(), outputProbe{err: probeErr}, media.Capabilities{}, media.MP4, media.TrackRequirements{}, done); !errors.Is(err, probeErr) {
+	if err := ValidateOutput(
+		t.Context(),
+		outputProbe{err: probeErr},
+		media.Capabilities{},
+		media.MP4,
+		media.TrackRequirements{},
+		done,
+	); !errors.Is(err, probeErr) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -62,8 +95,15 @@ func (p *finishingOutputProbe) Probe(context.Context) (media.ProbeInfo, media.Re
 	return p.info, media.ReachOpened, nil
 }
 func TestOutputValidationProbesCompletedArtifactAfterStartupRace(t *testing.T) {
-	caps := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
-	p := &finishingOutputProbe{done: make(chan struct{}), info: media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoProfile: media.ProfileHigh}}
+	caps := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
+	p := &finishingOutputProbe{
+		done: make(chan struct{}),
+		info: media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoProfile: media.ProfileHigh},
+	}
 	if err := ValidateOutput(t.Context(), p, caps, media.MP4, p.info.RequiredTracks(), p.done); err != nil {
 		t.Fatal(err)
 	}
@@ -72,17 +112,38 @@ func TestOutputValidationProbesCompletedArtifactAfterStartupRace(t *testing.T) {
 	}
 }
 func TestCanceledValidationCannotAcceptSuccessfulProbe(t *testing.T) {
-	caps := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
+	caps := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
 	info := media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoProfile: media.ProfileHigh}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := ValidateOutput(ctx, outputProbe{info: info}, caps, media.MP4, info.RequiredTracks(), nil); !errors.Is(err, context.Canceled) {
+	if err := ValidateOutput(
+		ctx,
+		outputProbe{info: info},
+		caps,
+		media.MP4,
+		info.RequiredTracks(),
+		nil,
+	); !errors.Is(err, context.Canceled) {
 		t.Fatalf("validation=%v", err)
 	}
 }
 func TestCompletedOutputMismatchStillFailsAfterStartupRace(t *testing.T) {
-	caps := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264, Profiles: []media.Profile{media.ProfileBaseline}}}}}
-	p := &finishingOutputProbe{done: make(chan struct{}), info: media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoProfile: media.ProfileHigh}}
+	caps := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportMP4,
+				Video:     media.VideoSupport{Codec: media.CodecH264, Profiles: []media.Profile{media.ProfileBaseline}},
+			},
+		},
+	}
+	p := &finishingOutputProbe{
+		done: make(chan struct{}),
+		info: media.ProbeInfo{VideoCodec: media.CodecH264, VideoBitDepth: 8, VideoProfile: media.ProfileHigh},
+	}
 	if err := ValidateOutput(t.Context(), p, caps, media.MP4, p.info.RequiredTracks(), p.done); err == nil {
 		t.Fatal("final incompatible profile accepted")
 	}
@@ -107,8 +168,26 @@ func (p *headerOutputProbe) Probe(context.Context) (media.ProbeInfo, media.Reach
 }
 func TestOutputValidationWaitsForCodecParameters(t *testing.T) {
 	p := &headerOutputProbe{done: make(chan struct{})}
-	caps := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264, Profiles: []media.Profile{media.ProfileHigh}, MaxLevel: 31}}}}
-	if err := ValidateOutput(t.Context(), p, caps, media.MP4, media.TrackRequirements{Video: true}, p.done); err != nil {
+	caps := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportMP4,
+				Video: media.VideoSupport{
+					Codec:    media.CodecH264,
+					Profiles: []media.Profile{media.ProfileHigh},
+					MaxLevel: 31,
+				},
+			},
+		},
+	}
+	if err := ValidateOutput(
+		t.Context(),
+		p,
+		caps,
+		media.MP4,
+		media.TrackRequirements{Video: true},
+		p.done,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if p.calls != 2 {
@@ -117,9 +196,20 @@ func TestOutputValidationWaitsForCodecParameters(t *testing.T) {
 }
 
 func TestOutputValidationDoesNotRequireH264ParametersForVP8(t *testing.T) {
-	caps := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportWebM, Video: media.VideoSupport{Codec: media.CodecVP8}}}}
+	caps := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportWebM, Video: media.VideoSupport{Codec: media.CodecVP8}},
+		},
+	}
 	info := media.ProbeInfo{VideoCodec: media.CodecVP8, VideoBitDepth: 8, VideoLevel: -99}
-	if err := ValidateOutput(t.Context(), outputProbe{info: info}, caps, media.WebM, info.RequiredTracks(), nil); err != nil {
+	if err := ValidateOutput(
+		t.Context(),
+		outputProbe{info: info},
+		caps,
+		media.WebM,
+		info.RequiredTracks(),
+		nil,
+	); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -128,8 +218,19 @@ func TestCompletedHeaderWithoutVideoParametersIsRejected(t *testing.T) {
 	done := make(chan struct{})
 	close(done)
 	info := media.ProbeInfo{VideoCodec: media.CodecH264, VideoHeight: 360, VideoLevel: -99}
-	caps := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}}}}
-	if err := ValidateOutput(t.Context(), outputProbe{info: info}, caps, media.MP4, info.RequiredTracks(), done); err == nil {
+	caps := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}},
+		},
+	}
+	if err := ValidateOutput(
+		t.Context(),
+		outputProbe{info: info},
+		caps,
+		media.MP4,
+		info.RequiredTracks(),
+		done,
+	); err == nil {
 		t.Fatal("header-only output was accepted")
 	}
 }
@@ -142,7 +243,12 @@ func TestBufferedReadMustRetainTheSourcesVideo(t *testing.T) {
 	if err := ValidateTracks(t.Context(), outputProbe{info: spool}, expected, done); err == nil {
 		t.Fatal("audio-only spool accepted after source video disappeared")
 	}
-	if err := ValidateTracks(t.Context(), outputProbe{info: spool}, media.TrackRequirements{Audio: true}, done); err != nil {
+	if err := ValidateTracks(
+		t.Context(),
+		outputProbe{info: spool},
+		media.TrackRequirements{Audio: true},
+		done,
+	); err != nil {
 		t.Fatalf("valid audio-only spool rejected: %v", err)
 	}
 }
@@ -161,9 +267,24 @@ func TestBufferedReadRejectsUnidentifiedExtraTracks(t *testing.T) {
 }
 
 func TestAnOutputTheReceiverCannotPlayNamesTheHalvesItRefuses(t *testing.T) {
-	caps := media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMP4, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2}}}}
+	caps := media.Capabilities{
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportMP4,
+				Video:     media.VideoSupport{Codec: media.CodecH264},
+				Audio:     media.AudioSupport{Codec: media.CodecAAC, MaxChannels: 2},
+			},
+		},
+	}
 	p := media.ProbeInfo{VideoCodec: media.CodecVP8, VideoBitDepth: 8, AudioCodec: media.CodecAAC, AudioChannels: 2}
-	mismatch, ok := errors.AsType[*Mismatch](ValidateOutput(t.Context(), outputProbe{info: p}, caps, media.MP4, p.RequiredTracks(), nil))
+	mismatch, ok := errors.AsType[*Mismatch](ValidateOutput(
+		t.Context(),
+		outputProbe{info: p},
+		caps,
+		media.MP4,
+		p.RequiredTracks(),
+		nil,
+	))
 	if !ok || mismatch.Refused != (media.Axes{Video: true}) {
 		t.Fatalf("mismatch = %+v, want the picture named as what the receiver refuses", mismatch)
 	}

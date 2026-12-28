@@ -19,11 +19,14 @@ func Authorized(h http.Handler, token string) http.Handler {
 	health := "/" + grpchealth.HealthV1ServiceName + "/"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scheme, got, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-		if strings.HasPrefix(r.URL.Path, health) || (strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1) {
+		if strings.HasPrefix(r.URL.Path, health) ||
+			(strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1) {
 			h.ServeHTTP(w, r)
 			return
 		}
-		_ = refusal.Write(w, r, connect.NewError(connect.CodeUnauthenticated, errors.New("this server asks for its bearer token")))
+		_ = refusal.Write(
+			w, r, connect.NewError(connect.CodeUnauthenticated, errors.New("this server asks for its bearer token")),
+		)
 	})
 }
 

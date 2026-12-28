@@ -42,7 +42,11 @@ func TestAnUnselectedDASHPresentationUsesTheDirectReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	followed, stop, err := New(&sourcetest.Document{}, source.Formats{dash.Format{}}, nil).Republish(t.Context(), program)
+	followed, stop, err := New(
+		&sourcetest.Document{},
+		source.Formats{dash.Format{}},
+		nil,
+	).Republish(t.Context(), program)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,12 +58,21 @@ func TestAnUnselectedDASHPresentationUsesTheDirectReader(t *testing.T) {
 }
 
 func TestAnHLSPlaylistCastorCannotFollowIsNotReadDirectly(t *testing.T) {
-	refused := &scripted{replies: []reply{{err: &timeline.Failure{Status: http.StatusForbidden, Err: errors.New("expired")}}}}
-	program, err := source.ProgramFor(&source.Stream{URL: sourcetest.URL(t, "https://cdn.example/live/index.m3u8"), ContentType: media.HLS})
+	refused := &scripted{
+		replies: []reply{{err: &timeline.Failure{Status: http.StatusForbidden, Err: errors.New("expired")}}},
+	}
+	program, err := source.ProgramFor(&source.Stream{
+		URL:         sourcetest.URL(t, "https://cdn.example/live/index.m3u8"),
+		ContentType: media.HLS,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := New(&sourcetest.Document{}, source.Formats{shape{timeline: refused}}, nil).Republish(t.Context(), program); err == nil {
+	if _, _, err := New(
+		&sourcetest.Document{},
+		source.Formats{shape{timeline: refused}},
+		nil,
+	).Republish(t.Context(), program); err == nil {
 		t.Fatal("unreadable HLS playlist fell back to direct FFmpeg access")
 	}
 }
@@ -71,12 +84,19 @@ func (s missingDecoder) Timeline(source.Client, media.Input, media.TrackKind) ti
 }
 
 func TestAFormatWithoutDecoderIsRejectedBeforeReading(t *testing.T) {
-	program, err := source.ProgramFor(&source.Stream{URL: sourcetest.URL(t, "https://cdn.example/live/index.m3u8"), ContentType: media.HLS})
+	program, err := source.ProgramFor(&source.Stream{
+		URL:         sourcetest.URL(t, "https://cdn.example/live/index.m3u8"),
+		ContentType: media.HLS,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	stream := &scripted{replies: []reply{{window: listed("a", 0, 3)}}}
-	_, _, err = New(&sourcetest.Document{}, source.Formats{missingDecoder{shape{timeline: stream}}}, nil).Republish(t.Context(), program)
+	_, _, err = New(
+		&sourcetest.Document{},
+		source.Formats{missingDecoder{shape{timeline: stream}}},
+		nil,
+	).Republish(t.Context(), program)
 	if err == nil || !strings.Contains(err.Error(), "no resource decoder") || stream.asked != 0 {
 		t.Fatalf("missing decoder: error = %v, window reads = %d", err, stream.asked)
 	}
@@ -89,7 +109,10 @@ type closingOrigin struct {
 }
 
 func (o *closingOrigin) Window(context.Context) (timeline.Window, error) {
-	return timeline.Window{Segments: []timeline.Segment{{URI: "https://origin.example/0.ts", Duration: time.Second}}, Closed: true}, nil
+	return timeline.Window{
+		Segments: []timeline.Segment{{URI: "https://origin.example/0.ts", Duration: time.Second}},
+		Closed:   true,
+	}, nil
 }
 
 func (o *closingOrigin) Read(ctx context.Context, _ string, _ timeline.Range) (io.ReadCloser, error) {
@@ -103,14 +126,24 @@ func (o *closingOrigin) Read(ctx context.Context, _ string, _ timeline.Range) (i
 func TestRepublisherStopJoinsOriginCleanup(t *testing.T) {
 	origin := &closingOrigin{started: make(chan struct{}), cancelled: make(chan struct{}), release: make(chan struct{})}
 	program, err := media.NewProgram(media.Program{
-		Inputs:     []media.Input{{ID: media.PrimaryInputID, URL: sourcetest.URL(t, "https://origin.example/index.m3u8"), ContentType: media.HLS}},
+		Inputs: []media.Input{
+			{
+				ID:          media.PrimaryInputID,
+				URL:         sourcetest.URL(t, "https://origin.example/index.m3u8"),
+				ContentType: media.HLS,
+			},
+		},
 		Tracks:     []media.TrackRef{{Input: media.PrimaryInputID, Kind: media.TrackVideo}},
 		ClockInput: media.PrimaryInputID, EndPolicy: media.EndAtLongest,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	followed, stop, err := New(&sourcetest.Document{}, source.Formats{shape{timeline: origin}}, nil).Republish(t.Context(), program)
+	followed, stop, err := New(
+		&sourcetest.Document{},
+		source.Formats{shape{timeline: origin}},
+		nil,
+	).Republish(t.Context(), program)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +191,9 @@ func (o *closingWindow) Window(ctx context.Context) (timeline.Window, error) {
 }
 
 func TestServerCloseJoinsPlaylistHandler(t *testing.T) {
-	origin := &closingWindow{closingOrigin{started: make(chan struct{}), cancelled: make(chan struct{}), release: make(chan struct{})}}
+	origin := &closingWindow{
+		closingOrigin{started: make(chan struct{}), cancelled: make(chan struct{}), release: make(chan struct{})},
+	}
 	server := serving(t, origin, nil)
 	release := sync.OnceFunc(func() { close(origin.release) })
 	t.Cleanup(release)
@@ -196,17 +231,36 @@ func TestRepublisherRetainsPlaylistRefusalUntilRecovery(t *testing.T) {
 		for _, recover := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%d/recover=%t", status, recover), func(t *testing.T) {
 				refused := &timeline.Failure{Status: status, Err: errors.New("playlist refused")}
-				window := timeline.Window{Segments: []timeline.Segment{{URI: "https://origin.example/0.ts", Duration: time.Second}}}
-				origin := &scripted{replies: []reply{{window: window}, {err: refused}, {err: errors.New("temporary failure")}, {window: window}}}
+				window := timeline.Window{
+					Segments: []timeline.Segment{{URI: "https://origin.example/0.ts", Duration: time.Second}},
+				}
+				origin := &scripted{
+					replies: []reply{
+						{window: window},
+						{err: refused},
+						{err: errors.New("temporary failure")},
+						{window: window},
+					},
+				}
 				program, err := media.NewProgram(media.Program{
-					Inputs:     []media.Input{{ID: media.PrimaryInputID, URL: sourcetest.URL(t, "https://origin.example/index.m3u8"), ContentType: media.HLS}},
+					Inputs: []media.Input{
+						{
+							ID:          media.PrimaryInputID,
+							URL:         sourcetest.URL(t, "https://origin.example/index.m3u8"),
+							ContentType: media.HLS,
+						},
+					},
 					Tracks:     []media.TrackRef{{Input: media.PrimaryInputID, Kind: media.TrackVideo}},
 					ClockInput: media.PrimaryInputID, EndPolicy: media.EndAtLongest,
 				})
 				if err != nil {
 					t.Fatal(err)
 				}
-				followed, stop, err := New(&sourcetest.Document{}, source.Formats{shape{timeline: origin}}, nil).Republish(t.Context(), program)
+				followed, stop, err := New(
+					&sourcetest.Document{},
+					source.Formats{shape{timeline: origin}},
+					nil,
+				).Republish(t.Context(), program)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -246,7 +300,10 @@ func TestInspectionCancellationJoinsOriginBeforeReturning(t *testing.T) {
 	origin := &closingOrigin{started: make(chan struct{}), cancelled: make(chan struct{}), release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(origin.release) })
 	t.Cleanup(release)
-	program, err := source.ProgramFor(&source.Stream{URL: sourcetest.URL(t, "https://origin.example/index.m3u8"), ContentType: media.HLS})
+	program, err := source.ProgramFor(&source.Stream{
+		URL:         sourcetest.URL(t, "https://origin.example/index.m3u8"),
+		ContentType: media.HLS,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,10 +311,19 @@ func TestInspectionCancellationJoinsOriginBeforeReturning(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := New(&sourcetest.Document{}, source.Formats{shape{timeline: origin}}, nil).Probe(ctx, program, func(p media.Program) media.Prober {
+		_, _, err := New(
+			&sourcetest.Document{},
+			source.Formats{shape{timeline: origin}},
+			nil,
+		).Probe(ctx, program, func(p media.Program) media.Prober {
 			return inspectionFunc(func(ctx context.Context) (media.ProbeInfo, media.Reach, error) {
 				in, _ := p.PrimaryInput()
-				req, err := http.NewRequestWithContext(ctx, http.MethodGet, in.URL.ResolveReference(&url.URL{Path: "primary/0"}).String(), nil)
+				req, err := http.NewRequestWithContext(
+					ctx,
+					http.MethodGet,
+					in.URL.ResolveReference(&url.URL{Path: "primary/0"}).String(),
+					nil,
+				)
 				if err != nil {
 					return media.ProbeInfo{}, media.ReachUnproven, err
 				}

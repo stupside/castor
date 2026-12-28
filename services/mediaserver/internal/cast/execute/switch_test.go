@@ -26,27 +26,42 @@ import (
 // heavy serves a minute of constant-bitrate H.264/AAC, a keyframe every second, which a lighter cast must weigh well under.
 func serveHeavy(t *testing.T, ffmpegPath string) fixtureOrigin {
 	t.Helper()
-	// Noise keeps the picture heavy after a re-encode too: padded bits alone leave a lighter encode nothing to hold it back from reading the whole source.
+	// Noise keeps the picture heavy after a re-encode too; padding alone would let a lighter encode read the whole source.
 	path := generateFixture(t, ffmpegPath, "heavy.mp4", 60, []string{
-		"-vf", "noise=alls=40:allf=t", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-profile:v", "baseline",
-		"-b:v", "2500k", "-minrate", "2500k", "-maxrate", "2500k", "-bufsize", "1000k", "-x264-params", "nal-hrd=cbr:force-cfr=1",
+		"-vf", "noise=alls=40:allf=t", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-profile:v",
+		"baseline",
+		"-b:v", "2500k", "-minrate", "2500k", "-maxrate", "2500k", "-bufsize", "1000k", "-x264-params",
+		"nal-hrd=cbr:force-cfr=1",
 		"-g", "15", "-keyint_min", "15", "-sc_threshold", "0",
 		"-c:a", "aac", "-ac", "2", "-shortest", "-movflags", "+faststart",
 	})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, path) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, path)
+	}))
 	t.Cleanup(server.Close)
 	return fixtureOrigin{server: server, path: "/heavy.mp4", contentType: media.MP4}
 }
 
 // ac3Only is a device that takes MPEG-TS with sound only as AC-3, so the cast re-encodes the sound and an encoder is always at work.
 func ac3Only() media.Capabilities {
-	return media.Capabilities{Formats: []media.FormatSupport{{Transport: media.TransportMPEGTS, Video: media.VideoSupport{Codec: media.CodecH264}, Audio: media.AudioSupport{Codec: media.CodecAC3, MaxChannels: 2}}}}
+	return media.Capabilities{
+		Formats: []media.FormatSupport{
+			{
+				Transport: media.TransportMPEGTS,
+				Video:     media.VideoSupport{Codec: media.CodecH264},
+				Audio:     media.AudioSupport{Codec: media.CodecAC3, MaxChannels: 2},
+			},
+		},
+	}
 }
 
-// bitrates is the video bytes a second of a transport stream carries, by second of presentation time, and the biggest jump its timestamps make.
+// bitrates is a transport stream's video bytes by second of presentation time, and the biggest jump its timestamps make.
 func bitrates(t *testing.T, ffprobePath, file string) (perSecond map[int]float64, jump float64) {
 	t.Helper()
-	out, err := exec.Command(ffprobePath, "-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time,size", "-of", "csv=p=0", file).Output()
+	out, err := exec.Command(
+		ffprobePath, "-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time,size", "-of", "csv=p=0",
+		file,
+	).Output()
 	if err != nil {
 		t.Fatalf("ffprobe: %v", err)
 	}
@@ -71,7 +86,7 @@ func bitrates(t *testing.T, ffprobePath, file string) (perSecond map[int]float64
 	return perSecond, jump
 }
 
-// switched runs a cast on a device that reads slowly at first, switches the cast to ceiling a little into it, and returns what the device was served.
+// switched switches a cast on a device that reads slowly at first to ceiling, and returns what the device was served.
 func switched(t *testing.T, caps media.Capabilities, ceiling media.Bitrate) (served []byte, from int64) {
 	t.Helper()
 	ffmpegPath, ffprobePath := requireFFmpegTools(t)
@@ -82,7 +97,11 @@ func switched(t *testing.T, caps media.Capabilities, ceiling media.Bitrate) (ser
 
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
-	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
+	s := testPreparation(ctx, c, recovery.Attempt{
+		Try:     1,
+		Program: program,
+		Fetch:   sourceFetchPlan(t, program, testReadDeadline),
+	})
 	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.present()
 	if err != nil {
@@ -153,13 +172,18 @@ func checkSwitchedStream(t *testing.T, served []byte, ceiling media.Bitrate) {
 	}
 	early, late = early/float64(earlyN), late/float64(lateN)
 	if !(late < early*0.7) {
-		t.Errorf("the video weighed %.0f bit/s at the start and %.0f at the end, want the end well under the start after a switch to %s", early, late, ceiling)
+		t.Errorf(
+			"the video weighed %.0f bit/s at the start and %.0f at the end, want the end well under the start after a switch to %s",
+			early, late, ceiling,
+		)
 	}
 	if late > float64(ceiling) {
 		t.Errorf("the video weighed %.0f bit/s at the end, over the %s asked", late, ceiling)
 	}
 	// Whatever is served decodes from end to end.
-	out, err := exec.Command(strings.TrimSuffix(ffprobePath, "ffprobe")+"ffmpeg", "-v", "error", "-i", file, "-f", "null", "-").CombinedOutput()
+	out, err := exec.Command(
+		strings.TrimSuffix(ffprobePath, "ffprobe")+"ffmpeg", "-v", "error", "-i", file, "-f", "null", "-",
+	).CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "" {
 		t.Errorf("decoding what was served: %v\n%s", err, out)
 	}
@@ -189,7 +213,10 @@ func TestAStreamServedAsItIsCarriesOnAtALighterRate(t *testing.T) {
 func TestADeliveryFromAnEncoderIsCutToALighterOne(t *testing.T) {
 	served, from := switched(t, ac3Only(), 1_200_000)
 	if from != 0 {
-		t.Errorf("the switch of a delivery made by encoders took effect after byte %d, want the chain to carry the bytes", from)
+		t.Errorf(
+			"the switch of a delivery made by encoders took effect after byte %d, want the chain to carry the bytes",
+			from,
+		)
 	}
 	checkSwitchedStream(t, served, 1_200_000)
 }
@@ -203,7 +230,11 @@ func prepared(t *testing.T, caps media.Capabilities) (presentation, context.Cont
 	program := programFromStream(t, origin.stream())
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	t.Cleanup(cancel)
-	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
+	s := testPreparation(ctx, c, recovery.Attempt{
+		Try:     1,
+		Program: program,
+		Fetch:   sourceFetchPlan(t, program, testReadDeadline),
+	})
 	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.present()
 	if err != nil {
@@ -258,7 +289,11 @@ func TestACastLightenedThenLiftedIsOneStream(t *testing.T) {
 	program := programFromStream(t, origin.stream())
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
-	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
+	s := testPreparation(ctx, c, recovery.Attempt{
+		Try:     1,
+		Program: program,
+		Fetch:   sourceFetchPlan(t, program, testReadDeadline),
+	})
 	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.present()
 	if err != nil {
@@ -299,7 +334,9 @@ func TestACastLightenedThenLiftedIsOneStream(t *testing.T) {
 	if _, jump := bitrates(t, ffprobe, file); jump > 0.5 {
 		t.Errorf("the timestamps jump %.2fs somewhere across two switches", jump)
 	}
-	out, err := exec.Command(strings.TrimSuffix(ffprobe, "ffprobe")+"ffmpeg", "-v", "error", "-i", file, "-f", "null", "-").CombinedOutput()
+	out, err := exec.Command(
+		strings.TrimSuffix(ffprobe, "ffprobe")+"ffmpeg", "-v", "error", "-i", file, "-f", "null", "-",
+	).CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "" {
 		t.Errorf("decoding what was served: %v\n%s", err, out)
 	}
@@ -380,7 +417,10 @@ func TestAnAskForWhatIsMadeWithdrawsTheCutWaiting(t *testing.T) {
 	pending := chain.next
 	chain.mu.Unlock()
 	if pending != nil {
-		t.Errorf("a cut is still waiting after an ask for what the stage makes, the one asked before being withdrawn: %t", pending != waiting)
+		t.Errorf(
+			"a cut is still waiting after an ask for what the stage makes, the one asked before being withdrawn: %t",
+			pending != waiting,
+		)
 	}
 	if !reaped(waiting) {
 		t.Error("the withdrawn encoder still runs")
@@ -395,7 +435,11 @@ func TestAnAskBeforeTheLastCutReachedTheDeviceReplacesIt(t *testing.T) {
 	program := programFromStream(t, origin.stream())
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
-	s := testPreparation(ctx, c, recovery.Attempt{Try: 1, Program: program, Fetch: sourceFetchPlan(t, program, testReadDeadline)})
+	s := testPreparation(ctx, c, recovery.Attempt{
+		Try:     1,
+		Program: program,
+		Fetch:   sourceFetchPlan(t, program, testReadDeadline),
+	})
 	t.Cleanup(func() { _ = s.scope.Release() })
 	p, err := s.present()
 	if err != nil {
@@ -472,6 +516,9 @@ func TestADeliveryRunsAheadOfASlowDeviceByWhatItTakesNotWhatTheStreamWeighs(t *t
 		t.Skipf("the stream is too light (%d bytes of lead) for the floor to tell the two apart", weighed)
 	}
 	if got := chain.lead.Allowance(made, chain.from, chain.handed()); got != production.MinLead {
-		t.Errorf("allowance = %d, want only the floor of %d for a device taking 20 kB/s, not the %d the stream weighs", got, production.MinLead, weighed)
+		t.Errorf(
+			"allowance = %d, want only the floor of %d for a device taking 20 kB/s, not the %d the stream weighs", got,
+			production.MinLead, weighed,
+		)
 	}
 }

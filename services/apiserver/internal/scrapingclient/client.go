@@ -16,7 +16,10 @@ type Client struct {
 }
 
 func New(client *http.Client, url string) *Client {
-	valid, named := transport.Options(), transport.Peering(transport.Peer{Name: "the scraping server", TokenKey: "servers.scraping.token"})
+	valid, named := transport.Options(), transport.Peering(transport.Peer{
+		Name:     "the scraping server",
+		TokenKey: "servers.scraping.token",
+	})
 	return &Client{service: scrapingv1connect.NewScrapingServiceClient(client, url, valid, named)}
 }
 func (c *Client) ResolvePages(ctx context.Context, urls []string) ([]*castorv1.StreamCandidate, error) {

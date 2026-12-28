@@ -7,7 +7,6 @@ import (
 	"github.com/stupside/castor/services/mediaserver/internal/cast/playback"
 )
 
-// handed is the stream the device was last handed.
 type handed struct {
 	// begins is where in the whole media the stream begins, and runtime how long it lasts, zero where that is not known.
 	begins, runtime time.Duration
@@ -22,12 +21,10 @@ type handed struct {
 type readings struct {
 	// Readings overlap: a newer one accepted makes the earlier ones worthless.
 	requested, accepted uint64
-	// askedAt is the last time anyone asked where the device plays.
-	askedAt time.Time
-	said    health.Playback
+	askedAt             time.Time
+	said                health.Playback
 }
 
-// ask is a new reading, to be given back to accept.
 func (r *readings) ask(now time.Time) uint64 {
 	r.requested++
 	r.askedAt = now
@@ -48,5 +45,4 @@ func (r *readings) drop() { r.accepted = r.requested }
 // place notes that the device was at at, counted from the start of its stream, when it was asked.
 func (r *readings) place(at time.Duration, asked time.Time) { r.said.At, r.said.Asked = at, asked }
 
-// known is whether the device ever said where it plays.
 func (r *readings) known() bool { return !r.said.Asked.IsZero() }

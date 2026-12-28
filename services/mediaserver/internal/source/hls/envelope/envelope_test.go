@@ -121,16 +121,22 @@ func TestHLSSegmentEnvelopes(t *testing.T) {
 	binary.LittleEndian.PutUint32(badWebP[26:], ^uint32(0))
 	badLen := pngChunk("kwLn", []byte{0xff, 0xff, 0xff, 0xff})
 	for name, input := range map[string][]byte{
-		"checksum":                       beforeIEND(img, corruptCRC),
-		"bad RIFF length":                badWebP,
-		"duplicate":                      beforeIEND(img, part0, part0),
-		"missing zero":                   beforeIEND(img, part1),
-		"bad base64":                     beforeIEND(img, itxt(t, "payload-0", []byte("%%%"), false)),
-		"bad KWP1 length":                pixelPNG(t, []byte("KWP1\xff\xff\xff\xff"), 255),
-		"bad kwLn":                       beforeIEND(img, badLen),
-		"bad MPEG-TS in labeled payload": beforeIEND(img, itxt(t, "payload-0", []byte(base64.StdEncoding.EncodeToString(broken)), true)),
-		"bad gzip TS":                    append([]byte("TIKTIKTSGZ"), compressed(t, broken)...),
-		"cumulative text expansion":      beforeIEND(img, itxt(t, "payload-0", bytes.Repeat([]byte{'A'}, base64.StdEncoding.EncodedLen(pixelLimit)/2+1), true), itxt(t, "payload-1", bytes.Repeat([]byte{'A'}, base64.StdEncoding.EncodedLen(pixelLimit)/2+1), true)),
+		"checksum":        beforeIEND(img, corruptCRC),
+		"bad RIFF length": badWebP,
+		"duplicate":       beforeIEND(img, part0, part0),
+		"missing zero":    beforeIEND(img, part1),
+		"bad base64":      beforeIEND(img, itxt(t, "payload-0", []byte("%%%"), false)),
+		"bad KWP1 length": pixelPNG(t, []byte("KWP1\xff\xff\xff\xff"), 255),
+		"bad kwLn":        beforeIEND(img, badLen),
+		"bad MPEG-TS in labeled payload": beforeIEND(
+			img, itxt(t, "payload-0", []byte(base64.StdEncoding.EncodeToString(broken)), true),
+		),
+		"bad gzip TS": append([]byte("TIKTIKTSGZ"), compressed(t, broken)...),
+		"cumulative text expansion": beforeIEND(
+			img,
+			itxt(t, "payload-0", bytes.Repeat([]byte{'A'}, base64.StdEncoding.EncodedLen(pixelLimit)/2+1), true),
+			itxt(t, "payload-1", bytes.Repeat([]byte{'A'}, base64.StdEncoding.EncodedLen(pixelLimit)/2+1), true),
+		),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, kind, err := Unwrap(input); err == nil || kind != "" {

@@ -38,7 +38,12 @@ func NewResolver(client Client, maxHeight media.HeightCap, audioLanguages []stri
 }
 
 // Resolve reads a link, narrowed to chosen and to rungs within ceiling, each zero for none; it fails where chosen is no longer offered.
-func (r *Resolver) Resolve(ctx context.Context, stream *Stream, chosen Rendition, ceiling media.Bitrate) (Resolution, error) {
+func (r *Resolver) Resolve(
+	ctx context.Context,
+	stream *Stream,
+	chosen Rendition,
+	ceiling media.Bitrate,
+) (Resolution, error) {
 	if stream == nil || stream.URL == nil {
 		return Resolution{}, errors.New("source has no URL")
 	}
@@ -48,7 +53,12 @@ func (r *Resolver) Resolve(ctx context.Context, stream *Stream, chosen Rendition
 		origin.Live = probe.Duration == 0
 	}
 	origin.Segmented = media.IsSegmented(stream.ContentType)
-	resolved, err := r.formats.Claiming(stream.ContentType).Resolve(ctx, r.env, Subject{Stream: *stream, Origin: origin, Chosen: chosen, Ceiling: ceiling})
+	resolved, err := r.formats.Claiming(stream.ContentType).Resolve(ctx, r.env, Subject{
+		Stream:  *stream,
+		Origin:  origin,
+		Chosen:  chosen,
+		Ceiling: ceiling,
+	})
 	if err != nil {
 		return resolved, err
 	}
@@ -77,7 +87,10 @@ func (r *Resolver) Resolve(ctx context.Context, stream *Stream, chosen Rendition
 			}
 		}
 		if !matched {
-			slog.WarnContext(ctx, "the selected audio is not in the preferred languages", "selected", selected, "languages", r.env.AudioLanguages)
+			slog.WarnContext(
+				ctx, "the selected audio is not in the preferred languages",
+				"selected", selected, "languages", r.env.AudioLanguages,
+			)
 		}
 	}
 	slog.InfoContext(ctx, "source resolved", "content_type", stream.ContentType)

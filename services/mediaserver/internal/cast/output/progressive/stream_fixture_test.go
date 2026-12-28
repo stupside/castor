@@ -68,7 +68,12 @@ func serveStreamFixture(ctx context.Context, o testOpening, dir string, reader i
 	})
 	return s, nil
 }
-func serveSpoolFixture(ctx context.Context, o testOpening, sp *storage.Spool, done <-chan struct{}) (*testStream, error) {
+func serveSpoolFixture(
+	ctx context.Context,
+	o testOpening,
+	sp *storage.Spool,
+	done <-chan struct{},
+) (*testStream, error) {
 	stream := ServeSpool(o.Opening, sp)
 	pub, err := o.Publisher.Publish(ctx, stream.Handler())
 	if err != nil {
@@ -97,7 +102,11 @@ func device(o testOpening) *http.Client { return o.Publisher.(*lan).client }
 
 func (l *lan) Publish(ctx context.Context, h http.Handler) (output.Publication, error) {
 	l.mu.Lock()
-	ln := &lanListener{addr: lanAddr(fmt.Sprintf("10.0.0.%d:80", len(l.open)+1)), conns: make(chan net.Conn), closed: make(chan struct{})}
+	ln := &lanListener{
+		addr:   lanAddr(fmt.Sprintf("10.0.0.%d:80", len(l.open)+1)),
+		conns:  make(chan net.Conn),
+		closed: make(chan struct{}),
+	}
 	l.open[ln.addr.String()] = ln
 	l.mu.Unlock()
 	return testhttp.Publish(ctx, ln, h), nil

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+
 	mediav1 "github.com/stupside/castor/gen/castor/media/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"github.com/stupside/castor/services/mediaserver/internal/cast/output"
@@ -35,7 +36,11 @@ func TestDrainCancelsAndJoinsResolutionRequests(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := drainingResolver{entered: make(chan struct{}), release: make(chan struct{})}
 		s := New(func(*mediav1.PlaybackSettings) Caster { return r }, nil)
-		req := &mediav1.RankRequest{Source: &mediav1.Source{Source: &mediav1.Source_Stream{Stream: &castorv1.Stream{Url: "https://example.com/video"}}}}
+		req := &mediav1.RankRequest{
+			Source: &mediav1.Source{
+				Source: &mediav1.Source_Stream{Stream: &castorv1.Stream{Url: "https://example.com/video"}},
+			},
+		}
 		result := make(chan error, 1)
 		go func() { _, err := s.Rank(t.Context(), req); result <- err }()
 		<-r.entered
@@ -66,7 +71,15 @@ type recoveringCaster struct {
 	attempts    int
 }
 
-func (r *recoveringCaster) Play(ctx context.Context, _ playback.Device, _ output.Publisher, streams []*source.Stream, _ time.Duration, turns recovery.Turns, _ *recovery.Helm) error {
+func (r *recoveringCaster) Play(
+	ctx context.Context,
+	_ playback.Device,
+	_ output.Publisher,
+	streams []*source.Stream,
+	_ time.Duration,
+	turns recovery.Turns,
+	_ *recovery.Helm,
+) error {
 	backup := *streams[0]
 	u := *backup.URL
 	u.Path = "/backup.mp4"
@@ -74,7 +87,12 @@ func (r *recoveringCaster) Play(ctx context.Context, _ playback.Device, _ output
 	return recovery.Cast(ctx, recovery.Intent{Candidates: []*source.Stream{streams[0], &backup}, Turns: turns}, r, r)
 }
 
-func (r *recoveringCaster) Resolve(ctx context.Context, s *source.Stream, _ source.Rendition, _ media.Bitrate) (source.Resolution, error) {
+func (r *recoveringCaster) Resolve(
+	ctx context.Context,
+	s *source.Stream,
+	_ source.Rendition,
+	_ media.Bitrate,
+) (source.Resolution, error) {
 	r.resolutions++
 	if r.resolutions == 2 {
 		close(r.resolving)
@@ -98,7 +116,12 @@ func TestDrainJoinsRecoveryResolutionBeforePublishingCompletion(t *testing.T) {
 		s := New(func(*mediav1.PlaybackSettings) Caster { return r }, nil)
 		unblock := sync.OnceFunc(func() { close(r.release) })
 		defer unblock()
-		_, err := s.Start(t.Context(), &mediav1.StartRequest{CastId: "recovering", Source: &mediav1.Source{Source: &mediav1.Source_Stream{Stream: &castorv1.Stream{Url: "https://example.com/first.mp4"}}}})
+		_, err := s.Start(t.Context(), &mediav1.StartRequest{
+			CastId: "recovering",
+			Source: &mediav1.Source{
+				Source: &mediav1.Source_Stream{Stream: &castorv1.Stream{Url: "https://example.com/first.mp4"}},
+			},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +153,10 @@ func TestDrainJoinsRecoveryResolutionBeforePublishingCompletion(t *testing.T) {
 		if v.ended.GetFailed().GetCode() != castorv1.FailureCode_FAILURE_CODE_SERVER_SHUTDOWN {
 			t.Fatalf("shutdown outcome %v", v.ended)
 		}
-		if _, err := s.Start(t.Context(), &mediav1.StartRequest{CastId: "too-late"}); connect.CodeOf(err) != connect.CodeUnavailable {
+		if _, err := s.Start(
+			t.Context(),
+			&mediav1.StartRequest{CastId: "too-late"},
+		); connect.CodeOf(err) != connect.CodeUnavailable {
 			t.Fatalf("cast admitted after shutdown: %v", err)
 		}
 	})

@@ -64,7 +64,9 @@ func (p *workerProcess) exchange(ctx context.Context, req workerRequest) (worker
 	}
 	if err != nil {
 		p.stop()
-		return workerResponse{}, fmt.Errorf("native worker failed: %w: %s\n...\n%s", err, p.diagnostics.head, p.diagnostics.tail)
+		return workerResponse{}, fmt.Errorf(
+			"native worker failed: %w: %s\n...\n%s", err, p.diagnostics.head, p.diagnostics.tail,
+		)
 	}
 	p.completed++
 	return response, nil

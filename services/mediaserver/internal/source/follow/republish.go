@@ -1,4 +1,4 @@
-// Package follow serves ffmpeg the timelines castor keeps: each followed input republished on loopback, every resource it lists read by castor.
+// Package follow republishes on loopback, for ffmpeg, the timelines castor keeps, and reads all they list itself.
 package follow
 
 import (
@@ -61,7 +61,9 @@ func (r Republisher) republish(parent context.Context, program media.Program) (r
 		}
 		if formatReading.Decoder == nil {
 			stop()
-			return reading{}, fmt.Errorf("reading the %s input's presentation: format supplied no resource decoder", in.ID)
+			return reading{}, fmt.Errorf(
+				"reading the %s input's presentation: format supplied no resource decoder", in.ID,
+			)
 		}
 		// Only a timeline that restarts at its seams needs its fragments made MPEG-TS; others are relayed as the origin sent them.
 		repackage := r.repackage
@@ -89,8 +91,13 @@ func (r Republisher) republish(parent context.Context, program media.Program) (r
 	for i, in := range out.Inputs {
 		if followed[in.ID] {
 			// The republished playlist is the representation, so the input names nothing inside it any more.
-			out.Inputs[i].URL, out.Inputs[i].ContentType, out.Inputs[i].Representation = server.URL(string(in.ID)), media.HLS, ""
-			slog.InfoContext(ctx, "castor follows this input's timeline", "input", in.ID, "origin", in.URL.Redacted(), "republished", out.Inputs[i].URL)
+			out.Inputs[i].URL = server.URL(string(in.ID))
+			out.Inputs[i].ContentType = media.HLS
+			out.Inputs[i].Representation = ""
+			slog.InfoContext(
+				ctx, "castor follows this input's timeline",
+				"input", in.ID, "origin", in.URL.Redacted(), "republished", out.Inputs[i].URL,
+			)
 		}
 	}
 	return reading{program: out, feeds: feeds, close: func() error {

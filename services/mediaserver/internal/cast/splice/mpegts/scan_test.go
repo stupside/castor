@@ -171,7 +171,9 @@ func TestTheCutAtATimeIsFoundWithinATolerance(t *testing.T) {
 	if err != nil || cut.Offset != keys[1] {
 		t.Fatalf("cut = %+v, %v, want the keyframe at 1.5s (offset %d)", cut, err, keys[1])
 	}
-	if _, err := x.Matching(t.Context(), 1000*time.Millisecond, 20*time.Millisecond); !errors.Is(err, splice.ErrNoMatch) {
+	if _, err := x.Matching(
+		t.Context(), 1000*time.Millisecond, 20*time.Millisecond,
+	); !errors.Is(err, splice.ErrNoMatch) {
 		t.Errorf("a time between keyframes found %v, want splice.ErrNoMatch", err)
 	}
 	x.Close()

@@ -51,9 +51,15 @@ func TestConnectingAnUnresponsiveDeviceUsesTheNetworkBudget(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		start := time.Now()
-		_, err := (Registry{Families: []Family{unresponsive{}}, Timeout: time.Second}).Connect(ctx, Info{Type: "push", Address: "10.0.0.9"})
+		_, err := (Registry{
+			Families: []Family{unresponsive{}},
+			Timeout:  time.Second,
+		}).Connect(ctx, Info{Type: "push", Address: "10.0.0.9"})
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Second {
-			t.Fatalf("Connect = %v after %s, want deadline exceeded within the one-second network budget", err, time.Since(start))
+			t.Fatalf(
+				"Connect = %v after %s, want deadline exceeded within the one-second network budget", err,
+				time.Since(start),
+			)
 		}
 	})
 }

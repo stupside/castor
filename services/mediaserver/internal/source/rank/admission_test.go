@@ -33,11 +33,36 @@ func TestAdmissions(t *testing.T) {
 		{"the origin refused it", probed(hlsAt("http://a.example/spent.m3u8"), media.ReachRefused, nil), false, false},
 		{"unmeasured and unrefused is a last resort", hls("http://a.example/unset.m3u8"), true, true},
 		{"a browser handle", hls("blob:https://play.example/17147e13"), false, false},
-		{"a slideshow is not a program", probed(hlsAt("http://a.example/s.m3u8"), media.ReachOpened, slideshow), false, false},
-		{"a short runtime is a last resort", probed(hlsAt("http://a.example/ad.m3u8"), media.ReachOpened, playable(9_000_000, 720, 90*time.Second)), true, true},
-		{"an unstated runtime is not a short one", probed(hlsAt("http://a.example/live.m3u8"), media.ReachOpened, playable(3_000_000, 1080, 0)), true, false},
-		{"an MP4 with no runtime is a fragment header", probed(hlsAt("http://a.example/init.mp4"), media.ReachOpened, initSegment), true, true},
-		{"measured and castable", probed(hlsAt("http://a.example/f.m3u8"), media.ReachOpened, playable(3_000_000, 1080, 2*time.Hour)), true, false},
+		{
+			"a slideshow is not a program",
+			probed(hlsAt("http://a.example/s.m3u8"), media.ReachOpened, slideshow),
+			false,
+			false,
+		},
+		{
+			"a short runtime is a last resort",
+			probed(hlsAt("http://a.example/ad.m3u8"), media.ReachOpened, playable(9_000_000, 720, 90*time.Second)),
+			true,
+			true,
+		},
+		{
+			"an unstated runtime is not a short one",
+			probed(hlsAt("http://a.example/live.m3u8"), media.ReachOpened, playable(3_000_000, 1080, 0)),
+			true,
+			false,
+		},
+		{
+			"an MP4 with no runtime is a fragment header",
+			probed(hlsAt("http://a.example/init.mp4"), media.ReachOpened, initSegment),
+			true,
+			true,
+		},
+		{
+			"measured and castable",
+			probed(hlsAt("http://a.example/f.m3u8"), media.ReachOpened, playable(3_000_000, 1080, 2*time.Hour)),
+			true,
+			false,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := admit(tc.c)
