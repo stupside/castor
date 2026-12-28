@@ -43,7 +43,7 @@ flowchart LR
 4. While the TV plays, a health watch follows its progress and asks for a lighter or heavier stream.
 5. When an attempt fails, media cleans it up completely before trying a cheaper fix or the next link.
 
-Media makes the decisions; the API carries them out on the TV, over the `Drive` and `Answer` streams. A cast keeps running if the client disconnects, and each service finishes its own work when it shuts down.
+Media makes the decisions; the API carries them out on the TV, over the `Drive` and `Answer` streams. A cast keeps running if the client disconnects, and each service finishes its own work when it shuts down. The CLI stops the cast it started: when you quit it, or when it has tried to watch the cast again for 30 seconds without success.
 
 ```mermaid
 flowchart LR
@@ -110,7 +110,7 @@ Language beats picture: a worse picture in your language wins over a better one 
 
 ### Following the TV's speed
 
-A TV handed a continuous stream is followed this way. A TV handed a playlist is fetched by fragment, so castor does not measure its speed or hold it.
+A TV handed a continuous stream is followed this way. A TV handed a playlist is fetched by fragment, so castor does not measure its speed or hold it. Nor does it hold a TV whose stream is made straight from the source, with no buffer to get ahead in.
 
 - Castor reads the source once into a buffer on disk. Encoders run about 10 seconds ahead of the TV, so a change reaches it within seconds.
 - Every 5 seconds it asks the TV where it is, and measures how fast it played over the last 30 seconds. A TV that reports no position is judged by how many bytes it takes.
@@ -205,7 +205,7 @@ The API is all a client needs, through [Connect contracts](proto/castor/v1):
 
 1. `ListDevices` finds the TVs, or `WatchDevices` follows them as they come and go.
 2. `Cast` plays a source on one. A TV plays one cast, so casting to a busy one replaces its cast.
-3. `Watch` follows the cast: its state, then where the TV plays, then how it ended.
+3. `Watch` follows the cast: its state, then where the TV plays and whether it is paused, then how it ended.
 4. `Pause`, `Resume` and `Seek` act as the TV's remote would.
 5. `Stop` ends it.
 
@@ -217,6 +217,6 @@ curl -X POST http://localhost:8411/castor.v1.DeviceService/ListDevices \
 
 A stream can carry its own text tracks (`Stream.captions`); castor shows one in a language the cast asks for, as it shows an HLS source's.
 
-The [Compose stack](docker-compose.yml) runs all three with host networking ([how to start it](README.md#the-whole-stack)). A media container on a bridged network needs `-p 8410:8410` and a TV-reachable `servers.media.advertise`. Image tags are `latest` (stable), `canary` (preview) or a pinned `vX.Y.Z`.
+The [Compose stack](docker-compose.yml) runs media and API with host networking, and scraping on a bridge network published only to `localhost` ([how to start it](README.md#the-whole-stack)). A media container on a bridged network needs `-p 8410:8410` and a TV-reachable `servers.media.advertise`. Image tags are `latest` (stable), `canary` (preview) or a pinned `vX.Y.Z`.
 
 Each service has its own bearer token. Health checks and the TV-facing `/media` routes are open; published streams use random paths. Replay headers reach media but never appear in public cast listings. See [SECURITY.md](SECURITY.md).

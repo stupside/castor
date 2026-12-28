@@ -41,3 +41,4 @@ jobs:
       id-token: write
     with:
       version: ${{ needs.version.outputs.version }}
+      ref: ${{ github.sha }}

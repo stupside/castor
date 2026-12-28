@@ -13,7 +13,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ci:
+    uses: ./.github/workflows/continuous-integration.yml
+    permissions:
+      contents: read
+
   please:
+    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -22,6 +28,7 @@ jobs:
     outputs:
       version: ${{ steps.release.outputs.tag_name }}
       released: ${{ steps.release.outputs.releases_created }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release
@@ -41,3 +48,5 @@ jobs:
       id-token: write
     with:
       version: ${{ needs.please.outputs.version }}
+      # A later push can be the run that tags the release.
+      ref: ${{ needs.please.outputs.sha }}
