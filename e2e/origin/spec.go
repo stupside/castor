@@ -74,14 +74,17 @@ func (c Catalog) Resolve(spec Spec) (Stream, error) {
 	if err != nil {
 		return Stream{}, fmt.Errorf("stream.video.transfer: %w", err)
 	}
-	heights := slices.DeleteFunc(slices.Concat(spec.Video.Ladder, []int{spec.Video.Height}), func(h int) bool { return h == 0 })
+	heights := slices.DeleteFunc(slices.Concat(spec.Video.Ladder, []int{spec.Video.Height}), func(h int) bool {
+		return h == 0
+	})
 	slices.Sort(heights)
 	if len(heights) == 0 || (spec.Video.Height != 0 && len(spec.Video.Ladder) > 0) || heights[0] < 2 {
 		return Stream{}, fmt.Errorf("stream.video: want a height, or a ladder of heights, not both")
 	}
 	depth := cmp.Or(spec.Video.Depth, 8)
 	if _, ok := pixelFormats[depth]; !ok {
-		return Stream{}, fmt.Errorf("stream.video.depth %d: want one of %v", depth, slices.Sorted(maps.Keys(pixelFormats)))
+		known := slices.Sorted(maps.Keys(pixelFormats))
+		return Stream{}, fmt.Errorf("stream.video.depth %d: want one of %v", depth, known)
 	}
 	s := Stream{Packager: packager, Video: video, Heights: slices.Compact(heights), Depth: depth, Transfer: transfer,
 		Segments: spec.Segments, Seconds: cmp.Or(spec.Seconds, 6)}

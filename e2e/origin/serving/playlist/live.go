@@ -39,7 +39,10 @@ func (Live) Build(settings yaml.Node) (origin.Behaviour, error) {
 		return nil, fmt.Errorf("live: %w", err)
 	}
 	if l.Start < 1 || l.Every <= 0 || (l.End != Endlist && l.End != Silence) || l.Window < 0 {
-		return nil, fmt.Errorf("live: want start >= 1, a positive every, end one of %s, %s, and window 0 (keep every segment) or >= 1", Endlist, Silence)
+		return nil, fmt.Errorf(
+			"live: want start >= 1, a positive every, end one of %s, %s, and window 0 (keep every segment) or >= 1",
+			Endlist, Silence,
+		)
 	}
 	return l, nil
 }
@@ -186,7 +189,8 @@ func (l live) edge(playlist string, revealed int) string {
 					if span.at == seen && span.ranged {
 						var explicit strings.Builder
 						for tag := range strings.Lines(text) {
-							if value, ok := strings.CutPrefix(strings.TrimSpace(tag), "#EXT-X-BYTERANGE:"); ok && !strings.Contains(value, "@") {
+							if value, ok := strings.CutPrefix(strings.TrimSpace(tag), "#EXT-X-BYTERANGE:"); ok &&
+								!strings.Contains(value, "@") {
 								fmt.Fprintf(&explicit, "#EXT-X-BYTERANGE:%s@%d\n", value, span.start)
 							} else {
 								explicit.WriteString(tag)

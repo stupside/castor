@@ -29,7 +29,10 @@ func (PlayedOut) Judge(e judge.Evidence) []string {
 		start = p.Source.First
 		edge := e.Origin.LiveEdgeAt(e.Received.HandedAt)
 		if start >= duration || start > edge+judge.DurationSlack {
-			failures = append(failures, fmt.Sprintf("live playback started at %v, edge at join %v, duration %v", start, edge, duration))
+			failures = append(
+				failures,
+				fmt.Sprintf("live playback started at %v, edge at join %v, duration %v", start, edge, duration),
+			)
 		}
 		if p.AudioPackets > 0 && p.VideoEnd-p.AudioEnd > freezeSlack {
 			failures = append(failures, fmt.Sprintf("live audio ended at %v, video ends at %v", p.AudioEnd, p.VideoEnd))
@@ -38,13 +41,19 @@ func (PlayedOut) Judge(e judge.Evidence) []string {
 			failures = append(failures, fmt.Sprintf("live picture sequence jumped by %v", p.Source.MaxStep))
 		}
 		if duration-p.Source.Last > freezeSlack {
-			failures = append(failures, fmt.Sprintf("last live picture at %v, source ends at %v", p.Source.Last, duration))
+			failures = append(
+				failures, fmt.Sprintf("last live picture at %v, source ends at %v", p.Source.Last, duration),
+			)
 		}
 	}
 
 	want := duration - start
 	return slices.Concat(failures,
-		judge.FailIf((p.Duration-want).Abs() > judge.DurationSlack, fmt.Sprintf("played %v from %v, want %v", p.Duration, start, want)),
+		judge.FailIf(stopped, "castor stopped the device before the media had played out"),
+		judge.FailIf(
+			(p.Duration-want).Abs() > judge.DurationSlack,
+			fmt.Sprintf("played %v from %v, want %v", p.Duration, start, want),
+		),
 		judge.FailIf(len(p.DecodeErrors) > 0, fmt.Sprintf("the tape does not decode cleanly: %v", p.DecodeErrors)),
 	)
 }

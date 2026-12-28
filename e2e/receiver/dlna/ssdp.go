@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// answerSearches answers unicast M-SEARCHes on SSDP's own port with the description's LOCATION, as a device's SSDP stack does, and pins its HTTP host:port.
+// answerSearches answers unicast M-SEARCHes on SSDP's own port with the description's LOCATION, and pins its host:port.
 func answerSearches(t *testing.T, description string) (string, error) {
 	u, err := url.Parse(description)
 	if err != nil {

@@ -24,9 +24,6 @@ import (
 type Request struct {
 	Path      string
 	UserAgent string
-	Referer   string
-	Status    int
-	Completed time.Time
 }
 
 type Origin struct {
@@ -67,7 +64,8 @@ func Start(t *testing.T, ffmpeg string, s Stream, behaviours []Behaviour) *Origi
 			t.Fatalf("packaging the origin: %v", err)
 		}
 	}
-	if log, err := exec.CommandContext(t.Context(), ffmpeg, slices.Concat(s.encodeArgs(), out.Args)...).CombinedOutput(); err != nil {
+	encode := exec.CommandContext(t.Context(), ffmpeg, slices.Concat(s.encodeArgs(), out.Args)...)
+	if log, err := encode.CombinedOutput(); err != nil {
 		t.Fatalf("encoding the origin: %v\n%s", err, log)
 	}
 	for _, step := range out.Then {
@@ -118,25 +116,22 @@ func (o *Origin) LiveEdgeAt(handoff time.Time) time.Duration {
 	return handoff.Sub(o.LiveSince)
 }
 
-// record reserves the trace entry on arrival, then fills completion separately.
+// record keeps every request on arrival, and when the first media fetch that succeeded came in.
 func (o *Origin) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		o.mu.Lock()
 		arrived := time.Now()
-		index := len(o.requests)
-		o.requests = append(o.requests, Request{Path: r.URL.Path, UserAgent: r.UserAgent(), Referer: r.Referer()})
+		o.requests = append(o.requests, Request{Path: r.URL.Path, UserAgent: r.UserAgent()})
 		o.mu.Unlock()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		defer func() {
 			o.mu.Lock()
+			defer o.mu.Unlock()
 			if !o.LiveSince.IsZero() && r.Method == http.MethodGet && rec.status/100 == 2 && o.published.IsSegment(r) {
 				if o.firstMedia.IsZero() || arrived.Before(o.firstMedia) {
 					o.firstMedia = arrived
 				}
 			}
-			o.requests[index].Status = rec.status
-			o.requests[index].Completed = time.Now()
-			o.mu.Unlock()
 		}()
 		next.ServeHTTP(rec, r)
 	})

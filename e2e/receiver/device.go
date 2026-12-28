@@ -21,11 +21,9 @@ type Device interface {
 type Endpoint struct {
 	Host  string
 	Plays Plays
-	// EndsWithin is how long castor may take to notice playback ended, as far as this protocol lets it.
-	EndsWithin time.Duration
 }
 
-// Reported is EndsWithin for a protocol that tells castor about the end: polled every 2s, so anything longer is a hang.
+// Reported is how long castor may take to notice playback ended: a device says so or is asked every 2s, so more is a hang.
 const Reported = 15 * time.Second
 
 // Plays is what a receiver decodes, codecs named as ffprobe names them.

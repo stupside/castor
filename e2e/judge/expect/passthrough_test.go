@@ -27,7 +27,12 @@ func TestPassthroughOfALadderIsOneOfItsRenditions(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// The judge reads who fetched what, never the media, so nothing is encoded.
-			src := origin.Start(t, "true", origin.Stream{Packager: hls.TS{}, Video: codec.H264{}, Heights: tt.heights, Transfer: colour.SDR{}}, nil)
+			src := origin.Start(
+				t,
+				"true",
+				origin.Stream{Packager: hls.TS{}, Video: codec.H264{}, Heights: tt.heights, Transfer: colour.SDR{}},
+				nil,
+			)
 			handed := src.URL
 			if tt.rendition != "" {
 				handed = handed[:strings.LastIndex(handed, "/")] + tt.rendition

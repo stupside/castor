@@ -15,9 +15,10 @@ import (
 
 // upnp is the device's UPnP side: its description, ConnectionManager and AVTransport.
 type upnp struct {
-	session *receiver.Session
-	sink    string
-	fetch   func(s *receiver.Session, uri, declared, features string)
+	session            *receiver.Session
+	sink, manufacturer string
+	fetch              func(s *receiver.Session, uri, declared, features string)
+	refusesPause       bool
 
 	mu sync.Mutex
 	// locked is how many more SetAVTransportURI the transport refuses.
@@ -45,24 +46,37 @@ func (u *upnp) description(w http.ResponseWriter, _ *http.Request) {
   <device>
     <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
     <friendlyName>castor e2e</friendlyName>
+    <manufacturer>%s</manufacturer>
     <UDN>uuid:castor-e2e</UDN>
     <serviceList>
       <service><serviceType>%s</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId><SCPDURL>/cm.xml</SCPDURL><controlURL>/control/cm</controlURL><eventSubURL>/event/cm</eventSubURL></service>
       <service><serviceType>%s</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId><SCPDURL>/avt.xml</SCPDURL><controlURL>/control/avt</controlURL><eventSubURL>/event/avt</eventSubURL></service>
     </serviceList>
   </device>
-</root>`, connectionManager, avTransport)
+</root>`, html.EscapeString(u.manufacturer), connectionManager, avTransport)
 }
 
 // envelope is a SOAP request body, read by local name as a device's stack does.
 type envelope struct {
 	CurrentURI         string `xml:"Body>SetAVTransportURI>CurrentURI"`
 	CurrentURIMetaData string `xml:"Body>SetAVTransportURI>CurrentURIMetaData"`
+	SeekUnit           string `xml:"Body>Seek>Unit"`
+	SeekTarget         string `xml:"Body>Seek>Target"`
 }
 
-// transportLocked is UPnP AVTransport's fault for a transport that cannot take a new URI yet.
-const invalidAction = 401
-const transportLocked = 705
+const (
+	invalidAction         = 401
+	transitionUnavailable = 701
+	transportLocked       = 705
+	seekModeNotSupported  = 710
+)
+
+var faultDescriptions = map[int]string{
+	invalidAction:         "Invalid Action",
+	transitionUnavailable: "Transition not available",
+	transportLocked:       "Transport is locked",
+	seekModeNotSupported:  "Seek mode not supported",
+}
 
 // action returns the SOAP body or an AVTransport fault code.
 func (u *upnp) action(name string, in envelope) (string, int) {
@@ -80,6 +94,9 @@ func (u *upnp) action(name string, in envelope) (string, int) {
 	case "Play":
 		u.play()
 	case "Pause":
+		if u.refusesPause {
+			return "", invalidAction
+		}
 		if u.session.State() != receiver.Playing {
 			u.session.Problem("Pause while %s", u.transportState())
 		} else {
@@ -87,6 +104,8 @@ func (u *upnp) action(name string, in envelope) (string, int) {
 		}
 	case "Stop":
 		u.session.Stop()
+	case "Seek":
+		return "", u.seek(in.SeekUnit, in.SeekTarget)
 	case "GetPositionInfo":
 		played := u.session.Played().Round(time.Second)
 		return fmt.Sprintf("<Track>1</Track><RelTime>%d:%02d:%02d</RelTime>",
@@ -100,9 +119,26 @@ func (u *upnp) action(name string, in envelope) (string, int) {
 		return "<CurrentTransportState>" + u.transportState() +
 			"</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>", 0
 	default:
+		u.session.Problem("unexpected SOAP action %s", name)
 		return "", invalidAction
 	}
 	return "", 0
+}
+
+// seek has the device ask for its stream from target, and is the fault it answers with where it cannot.
+func (u *upnp) seek(unit, target string) int {
+	at, ok := clockPosition(target)
+	if unit != "REL_TIME" || !ok {
+		u.session.Problem("Seek to %s %q, want REL_TIME H:MM:SS", unit, target)
+		return seekModeNotSupported
+	}
+	if u.session.State() != receiver.Playing {
+		return transitionUnavailable
+	}
+	if !u.session.Jump(at) {
+		return seekModeNotSupported
+	}
+	return 0
 }
 
 func (u *upnp) play() {
@@ -144,16 +180,15 @@ func (u *upnp) control(w http.ResponseWriter, req *http.Request) {
 	}
 
 	body, fault := u.action(name, in)
-	if fault == invalidAction {
-		u.session.Problem("unexpected SOAP action %s#%s", service, name)
-		http.Error(w, "unimplemented action", http.StatusInternalServerError)
-		return
-	}
 
 	w.Header().Set("Content-Type", `text/xml; charset="utf-8"`)
 	if fault != 0 {
 		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Fprintf(w, `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>%d</errorCode><errorDescription>Transport is locked</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`, fault)
+		fmt.Fprintf(
+			w,
+			`<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>%d</errorCode><errorDescription>%s</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>`,
+			fault, faultDescriptions[fault],
+		)
 		return
 	}
 	fmt.Fprintf(w, `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:%sResponse xmlns:u="%s">%s</u:%sResponse></s:Body></s:Envelope>`,

@@ -1,5 +1,5 @@
 # The viewer stops a relayed cast: the receiver goes IDLE/CANCELLED and castor exits cleanly at once (#41).
-# Disguised segments force the relay, since a hand-off leaves castor nothing to stop.
+# Disguised segments force the relay, so castor has a delivery of its own to stop as well as the device.
 stream:
   packaging: hls-ts
   video: {codec: h264, height: 360}

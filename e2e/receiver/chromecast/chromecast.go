@@ -97,5 +97,5 @@ func (d device) Start(t *testing.T, s *receiver.Session) (receiver.Endpoint, err
 		mu.Unlock()
 		wg.Wait()
 	})
-	return receiver.Endpoint{Host: ln.Addr().String(), Plays: plays, EndsWithin: receiver.Reported}, nil
+	return receiver.Endpoint{Host: ln.Addr().String(), Plays: plays}, nil
 }

@@ -1,4 +1,4 @@
-# An origin that stalls for good after the hand-off: the device is held while castor waits, then the cast ends with an error rather than hanging.
+# An origin that stalls for good after the hand-off: the device plays out what it holds, then the cast ends with an error rather than hanging.
 stream:
   packaging: hls-ts
   video: {codec: h264, height: 360}

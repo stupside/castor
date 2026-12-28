@@ -12,7 +12,11 @@ import (
 
 func TestLiveRefusesUnpublishedSegments(t *testing.T) {
 	const body = "#EXTM3U\n#EXTINF:1,\nseg_000.ts\n#EXTINF:1,\nseg_001.ts\n#EXTINF:1,\nseg_002.ts\n#EXT-X-ENDLIST\n"
-	h := (live{Start: 1, Every: time.Hour, End: Endlist}).Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := (live{
+		Start: 1,
+		Every: time.Hour,
+		End:   Endlist,
+	}).Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, ".m3u8") {
 			fmt.Fprint(w, body)
 		} else {
@@ -37,7 +41,14 @@ func TestLiveSingleFileOnlyExposesPublishedRanges(t *testing.T) {
 	const body = "#EXTM3U\n#EXTINF:1,\n#EXT-X-BYTERANGE:20@100\nstream.m4s\n#EXTINF:1,\n#EXT-X-BYTERANGE:20\nstream.m4s\n"
 	spans := placed(body)["stream.m4s"]
 	live := live{Start: 1}
-	for header, want := range map[string]bool{"bytes=0-99": true, "bytes=100-119": true, "bytes=120-139": false, "bytes=100-139": false, "bytes=100-": false, "": false} {
+	for header, want := range map[string]bool{
+		"bytes=0-99":    true,
+		"bytes=100-119": true,
+		"bytes=120-139": false,
+		"bytes=100-139": false,
+		"bytes=100-":    false,
+		"":              false,
+	} {
 		if got := live.available(spans, 1, header); got != want {
 			t.Errorf("%s: %v", header, got)
 		}

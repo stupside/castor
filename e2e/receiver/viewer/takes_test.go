@@ -24,7 +24,9 @@ func TestTemporaryLimitEndsEvenDuringASlowRead(t *testing.T) {
 		} {
 			n, err := stream.Read(make([]byte, step.size))
 			if err != nil || n != step.size || time.Since(start) != step.elapsed {
-				t.Fatalf("read %d bytes in %s, want %d in %s, err %v", n, time.Since(start), step.size, step.elapsed, err)
+				t.Fatalf(
+					"read %d bytes in %s, want %d in %s, err %v", n, time.Since(start), step.size, step.elapsed, err,
+				)
 			}
 		}
 	})

@@ -12,7 +12,7 @@ import (
 	"github.com/stupside/castor/e2e/origin/serving"
 )
 
-// StallsFor builds a behaviour that holds the nth segment for a while from its first request, then serves it, as in `stalls-for: {at: 40, seconds: 45}`.
+// StallsFor holds the nth segment for a while from its first request, as in `stalls-for: {at: 40, seconds: 45}`.
 type StallsFor struct{}
 
 func (StallsFor) Name() string { return "stalls-for" }
@@ -23,7 +23,9 @@ func (StallsFor) Build(settings yaml.Node) (origin.Behaviour, error) {
 		Seconds int `yaml:"seconds"`
 	}
 	if err := settings.Decode(&in); err != nil || in.At < 1 || in.Seconds < 1 {
-		return nil, fmt.Errorf("stalls-for: want the 1-based index of the segment that stalls and for how many seconds (%v)", err)
+		return nil, fmt.Errorf(
+			"stalls-for: want the 1-based index of the segment that stalls and for how many seconds (%v)", err,
+		)
 	}
 	return &outage{at: in.At, lasts: time.Duration(in.Seconds) * time.Second}, nil
 }

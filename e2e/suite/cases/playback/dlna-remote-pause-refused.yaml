@@ -1,0 +1,21 @@
+# The viewer pauses from an app a device that has no Pause: castor stops it, waits for the viewer, and hands it the stream again from where it was.
+stream:
+  packaging: hls-ts
+  video: {codec: h264, height: 360}
+  audio: {codec: aac, channels: 2}
+  seconds: 40
+topology: [split]
+receiver:
+  device:
+    dlna:
+      sink: "http-get:*:video/mp2t:DLNA.ORG_PN=AVC_TS_HD_AAC_ISO,http-get:*:audio/mp4:DLNA.ORG_PN=AAC_ISO"
+      decodes:
+        video: {h264: 8}
+        audio: {aac: 2}
+      refuses_pause: true
+  viewer:
+    remote: {after: 12s, pause: 5s}
+expect:
+  delivery: served
+  video: copied
+  resumed: {}

@@ -28,7 +28,9 @@ type Evidence struct {
 
 // ReceiverFetchedOrigin reports whether the receiver reached the origin itself rather than through castor.
 func (e Evidence) ReceiverFetchedOrigin() bool {
-	return slices.ContainsFunc(e.Origin.Requests(), func(r origin.Request) bool { return r.UserAgent == receiver.UserAgent })
+	return slices.ContainsFunc(e.Origin.Requests(), func(r origin.Request) bool {
+		return r.UserAgent == receiver.UserAgent
+	})
 }
 
 // HandedOrigin reports whether the receiver was handed a URL on the origin rather than castor's relay.

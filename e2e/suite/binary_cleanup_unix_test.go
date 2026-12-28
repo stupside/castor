@@ -17,7 +17,9 @@ import (
 
 func TestAnExitedCastDoesNotLeaveItsDetachedWorkersRunning(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "castor")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nsleep 30 </dev/null >/dev/null 2>&1 &\necho $!\n"), 0o700); err != nil {
+	if err := os.WriteFile(
+		path, []byte("#!/bin/sh\nsleep 30 </dev/null >/dev/null 2>&1 &\necho $!\n"), 0o700,
+	); err != nil {
 		t.Fatal(err)
 	}
 	out, err := binary(path).Cast(t.Context(), settings.Launch{}, nil)

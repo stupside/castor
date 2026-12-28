@@ -21,5 +21,8 @@ func (InSync) Judge(e judge.Evidence) []string {
 		return nil
 	}
 	gap := p.AudioStart - p.VideoStart
-	return judge.FailIf((gap-delay).Abs() > syncSlack, fmt.Sprintf("audio opens %v after video, the source opens it %v after", gap, delay))
+	return judge.FailIf(
+		(gap-delay).Abs() > syncSlack,
+		fmt.Sprintf("audio opens %v after video, the source opens it %v after", gap, delay),
+	)
 }

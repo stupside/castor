@@ -43,7 +43,8 @@ func (i interlaced) Bend(s *origin.Stream) error {
 	s.Rate = strconv.FormatFloat(2*fps, 'f', -1, 64)
 	s.Filters = append(s.Filters, "tinterlace=mode="+weaves[i.order], "setfield="+i.order)
 	// x264 codes top field first whatever the frames say, so the order is told to it outright.
-	s.VideoOut = append(s.VideoOut, "-flags", "+ildct+ilme", "-x264-params", i.order+"=1", "-g", strconv.Itoa(int(math.Round(fps))))
+	s.VideoOut = append(s.VideoOut, "-flags", "+ildct+ilme", "-x264-params", i.order+
+		"=1", "-g", strconv.Itoa(int(math.Round(fps))))
 	s.Interlaced = true
 	return nil
 }

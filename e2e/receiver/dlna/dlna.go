@@ -34,9 +34,13 @@ type Settings struct {
 	Sink    string         `yaml:"sink"`
 	Decodes receiver.Plays `yaml:"decodes"`
 	Pin     Pin            `yaml:"pin"`
+	// Manufacturer is what the description names, by which castor knows a Samsung.
+	Manufacturer string `yaml:"manufacturer"`
 	// LockedFor answers the first n SetAVTransportURI with UPnP fault 705, as a transport still releasing its last media.
-	LockedFor int     `yaml:"locked_for"`
-	Fetches   Fetches `yaml:"fetches"`
+	LockedFor int `yaml:"locked_for"`
+	// RefusesPause answers Pause with UPnP fault 401, as a renderer that never implemented the optional action.
+	RefusesPause bool    `yaml:"refuses_pause"`
+	Fetches      Fetches `yaml:"fetches"`
 }
 
 // pinners serve each pin and return the device.host castor is given.
@@ -73,7 +77,14 @@ func (device) Type() string { return "dlna" }
 func (d device) Start(t *testing.T, s *receiver.Session) (receiver.Endpoint, error) {
 	// A renderer's end is polled from its transport state, so it plays for as long as its media lasts, as a real one does.
 	s.PlayInRealtime()
-	u := &upnp{session: s, sink: d.Sink, locked: d.LockedFor, fetch: fetchers[d.Fetches]}
+	u := &upnp{
+		session:      s,
+		sink:         d.Sink,
+		manufacturer: d.Manufacturer,
+		locked:       d.LockedFor,
+		refusesPause: d.RefusesPause,
+		fetch:        fetchers[d.Fetches],
+	}
 	s.Check(func(declared string, h http.Header) []string {
 		u.mu.Lock()
 		meta := u.meta
@@ -90,5 +101,5 @@ func (d device) Start(t *testing.T, s *receiver.Session) (receiver.Endpoint, err
 	if err != nil {
 		return receiver.Endpoint{}, err
 	}
-	return receiver.Endpoint{Host: host, Plays: d.Decodes, EndsWithin: receiver.Reported}, nil
+	return receiver.Endpoint{Host: host, Plays: d.Decodes}, nil
 }

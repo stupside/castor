@@ -9,7 +9,7 @@ import (
 	"github.com/stupside/castor/e2e/origin"
 )
 
-// RotatesCookie is a CDN that renews its session cookie on every playlist it serves and refuses segments read with one more than two renewals old.
+// RotatesCookie is a CDN that renews its cookie on every playlist and refuses segments read with one over two renewals old.
 type RotatesCookie struct{}
 
 func (RotatesCookie) Name() string { return "rotates-cookie" }

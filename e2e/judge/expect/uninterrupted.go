@@ -14,5 +14,8 @@ func (Uninterrupted) Name() string { return "uninterrupted" }
 
 func (Uninterrupted) Judge(e judge.Evidence) []string {
 	return judge.FailIf(e.Received.Holds > 0,
-		fmt.Sprintf("castor paused the receiver %d times for %v, want it never paused", e.Received.Holds, e.Received.Held.Round(time.Second)))
+		fmt.Sprintf(
+			"castor paused the receiver %d times for %v, want it never paused", e.Received.Holds,
+			e.Received.Held.Round(time.Second),
+		))
 }

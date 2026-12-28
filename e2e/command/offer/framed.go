@@ -57,7 +57,10 @@ func (f framed) Mount(t *testing.T, _ *http.ServeMux, src *origin.Origin) (templ
 			_, _ = io.WriteString(w, "This video can only be watched on its site")
 			return
 		}
-		fmt.Fprintf(w, "<!doctype html>\n<html><body><video autoplay muted></video>\n<script>%s</script>\n</body></html>", command.Fetch(src.URL))
+		fmt.Fprintf(
+			w, "<!doctype html>\n<html><body><video autoplay muted></video>\n<script>%s</script>\n</body></html>",
+			command.Fetch(src.URL),
+		)
 	})
 	server := httptest.NewServer(embed)
 	t.Cleanup(server.Close)

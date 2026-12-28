@@ -55,6 +55,7 @@ func (c *castSession) reply(msg *pb.CastMessage, req request) map[string]any {
 			c.launched = false
 		case "GET_STATUS":
 		default:
+			c.session.Problem("unexpected receiver message %q", req.Type)
 			return nil
 		}
 		return c.receiverStatus()
@@ -72,6 +73,8 @@ func (c *castSession) reply(msg *pb.CastMessage, req request) map[string]any {
 			return c.load(msg.GetSourceId(), req)
 		case "PAUSE", "PLAY":
 			return c.transport(req, req.Type == "PAUSE")
+		default:
+			c.session.Problem("unexpected media message %q", req.Type)
 		}
 	}
 	return nil
@@ -79,7 +82,8 @@ func (c *castSession) reply(msg *pb.CastMessage, req request) map[string]any {
 
 func (c *castSession) load(sender string, req request) map[string]any {
 	content := req.Media.ContentID
-	if c.cors.refuses(c.session.Context(), content, req.Media.ContentType) || !c.session.Hand(content, req.Media.ContentType) {
+	if c.cors.refuses(c.session.Context(), content, req.Media.ContentType) ||
+		!c.session.Hand(content, req.Media.ContentType) {
 		c.send(mediaTransportID, sender, nsMedia, c.mediaStatus(content, "IDLE", "ERROR"))
 		return map[string]any{"type": "LOAD_FAILED"}
 	}
@@ -169,11 +173,14 @@ func (c *castSession) receiverStatus() map[string]any {
 	}}
 }
 
-// mediaStatus carries currentTime as a receiver does: the media played so far.
+// mediaStatus carries currentTime, the media played so far, where the session can tell.
 func (c *castSession) mediaStatus(content, state, idleReason string) map[string]any {
 	status := map[string]any{
 		"mediaSessionId": mediaSessionID, "playerState": state, "idleReason": idleReason,
-		"currentTime": c.session.Played().Seconds(), "media": map[string]any{"contentId": content},
+		"media": map[string]any{"contentId": content},
+	}
+	if c.session.Timed() {
+		status["currentTime"] = c.session.Played().Seconds()
 	}
 	return map[string]any{"type": "MEDIA_STATUS", "status": []any{status}}
 }

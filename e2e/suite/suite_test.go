@@ -52,8 +52,8 @@ func TestEveryCaseCastsWhatItsReceiverCanPlay(t *testing.T) {
 const (
 	// castTimeout bounds one cast, well past the longest verdict castor waits for (two stall windows).
 	castTimeout = 8 * time.Minute
-	// handOff is how long a hand-off may land after castor exits: a detached Cast LOAD is still in flight.
-	handOff = 10 * time.Second
+	// handOff is how long a hand-off already on the wire may take to be read once castor has exited.
+	handOff = time.Second
 )
 
 // A cast runs several processes. Bound the total independently of -parallel.
@@ -81,7 +81,16 @@ func cast(t *testing.T, castor binary, tools receiver.Tools, p plan, layout topo
 
 	ctx, cancel := context.WithTimeout(t.Context(), castTimeout)
 	defer cancel()
-	launch := layout.Launch(t, installation{binary: castor, carrier: p.carrier}, doc)
+	launch, api := layout.Launch(t, installation{binary: castor, carrier: p.carrier}, doc)
+	driven := make(chan error, 1)
+	if remote, ok := p.viewer.(receiver.Remote); ok {
+		if api.URL == "" {
+			t.Fatalf("viewer %s drives castor's API, which topology %s does not serve", remote.Name(), layout.Name())
+		}
+		go func() { driven <- remote.Drive(ctx, session, api) }()
+	} else {
+		close(driven)
+	}
 	out, castErr := castor.Cast(ctx, launch, invocation.Args)
 	// Read now: waiting on the receiver below can outlast the deadline castor itself met.
 	exited, killed := time.Now(), ctx.Err() != nil
@@ -92,16 +101,25 @@ func cast(t *testing.T, castor binary, tools receiver.Tools, p plan, layout topo
 	})
 
 	got, handed := session.Received(t, handOff)
+	// Ended first, so a command castor never answered fails the case rather than hold it.
+	cancel()
+	if err := <-driven; err != nil {
+		t.Errorf("driving the cast through castor's API: %v", err)
+	}
 	e := judge.Evidence{
 		Origin: src, Endpoint: endpoint, Viewer: p.viewer, Received: got, Handed: handed,
 		CastErr: castErr, Exited: exited, Killed: killed, Ceiling: p.ceiling,
 	}
 	played := got.Played
 	t.Logf("castor exited %v; handed %q (%s): %s %dp %d-bit %s, %s %dch, %v",
-		castErr, got.URL, got.ContentType, played.Video, played.Height, played.Depth, cmp.Or(played.Transfer, "untagged"),
+		castErr, got.URL, got.ContentType, played.Video, played.Height, played.Depth,
+		cmp.Or(played.Transfer, "untagged"),
 		played.Audio, played.Channels, played.Duration)
 	if !src.LiveSince.IsZero() && !p.viewer.WillStop() && handed {
-		t.Logf("live source from %v to %v, largest step %v", played.Source.First, played.Source.Last, played.Source.MaxStep)
+		t.Logf(
+			"live source from %v to %v, largest step %v", played.Source.First, played.Source.Last,
+			played.Source.MaxStep,
+		)
 	}
 
 	for _, check := range slices.Concat([]judge.Check{p.outcome}, p.checks, invocation.Checks) {

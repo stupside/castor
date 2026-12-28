@@ -17,5 +17,6 @@ func (Level) Judge(e judge.Evidence) []string {
 		return nil
 	}
 	ceiling := e.Endpoint.Plays.Levels[p.Video]
-	return judge.FailIf(ceiling > 0 && p.Level > ceiling, fmt.Sprintf("%s level %d landed, the receiver decodes up to %d", p.Video, p.Level, ceiling))
+	return judge.FailIf(ceiling > 0 &&
+		p.Level > ceiling, fmt.Sprintf("%s level %d landed, the receiver decodes up to %d", p.Video, p.Level, ceiling))
 }

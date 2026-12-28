@@ -53,7 +53,7 @@ func (c CORS) refuses(ctx context.Context, content, contentType string) bool {
 	return allowed != "*" && allowed != receiverOrigin
 }
 
-// fetchCaption reads a text track as the web player does, from its own origin, and records it; a server that does not allow that origin is a problem.
+// fetchCaption records a text track read from the web player's origin; a server that refuses that origin is a problem.
 func (c *castSession) fetchCaption(url string) {
 	ctx, cancel := context.WithTimeout(c.session.Context(), 10*time.Second)
 	defer cancel()

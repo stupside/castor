@@ -87,7 +87,12 @@ var (
 				strategy.Fixed[command.Offer]{Strategy: offer.Withheld{}},
 				offer.Delayed{}, offer.Logged{}, offer.Framed{},
 			},
-			Decoys: strategy.Registry[command.Decoy]{decoy.AdClip{}, decoy.EmptyPlaylist{}, decoy.Blob{}, decoy.Image{}},
+			Decoys: strategy.Registry[command.Decoy]{
+				decoy.AdClip{},
+				decoy.EmptyPlaylist{},
+				decoy.Blob{},
+				decoy.Image{},
+			},
 		},
 		command.Movie{},
 		command.Episode{},
@@ -102,16 +107,30 @@ var (
 		viewer.StopsAfter{},
 		viewer.Takes{},
 		viewer.Seeks{},
+		viewer.Remote{},
 	}
 	outcomes     = strategy.Registry[judge.Outcome]{outcome.Plays{}, outcome.Refused{}, outcome.Aborted{}}
 	expectations = strategy.Registry[strategy.Factory[judge.Check]]{
-		strategy.OneOf[judge.Check]{Called: "delivery", Of: strategy.Registry[judge.Check]{expect.Served{}, expect.Passthrough{}}},
-		strategy.OneOf[judge.Check]{Called: "video", Of: strategy.Registry[judge.Check]{expect.Copied{}, expect.Encoded{}, expect.Smallest{}, expect.Smaller{}}},
+		strategy.OneOf[judge.Check]{
+			Called: "delivery",
+			Of:     strategy.Registry[judge.Check]{expect.Served{}, expect.Passthrough{}},
+		},
+		strategy.OneOf[judge.Check]{
+			Called: "video",
+			Of: strategy.Registry[judge.Check]{
+				expect.Copied{},
+				expect.Encoded{},
+				expect.Smallest{},
+				expect.Smaller{},
+			},
+		},
 		expect.Channels{},
 		expect.Captioned{},
 		expect.AudioIn{},
 		strategy.Fixed[judge.Check]{Strategy: expect.Uninterrupted{}},
 		strategy.Fixed[judge.Check]{Strategy: expect.Seeked{}},
+		strategy.Fixed[judge.Check]{Strategy: expect.Resumed{}},
+		strategy.Fixed[judge.Check]{Strategy: expect.HeldOnce{}},
 		strategy.OneOf[judge.Check]{Called: "frames", Of: strategy.Registry[judge.Check]{expect.Complete{}}},
 	}
 	invariants = []judge.Check{

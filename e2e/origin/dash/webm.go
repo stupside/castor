@@ -20,10 +20,15 @@ func (WebM) Supports(l origin.Layout) error {
 }
 
 func (WebM) Package(dir string, l origin.Layout) origin.Output {
-	muxed, video, audio := filepath.Join(dir, "muxed.webm"), filepath.Join(dir, "video.webm"), filepath.Join(dir, "audio.webm")
+	muxed := filepath.Join(dir, "muxed.webm")
+	video := filepath.Join(dir, "video.webm")
+	audio := filepath.Join(dir, "audio.webm")
 	const entry = "manifest.mpd"
 	split := func(track, to string) []string {
-		return []string{"-hide_banner", "-loglevel", "error", "-y", "-i", muxed, "-map", track, "-c", "copy", "-f", "webm", "-dash", "1", "-cluster_time_limit", "1000", to}
+		return []string{
+			"-hide_banner", "-loglevel", "error", "-y", "-i", muxed, "-map", track, "-c", "copy", "-f", "webm",
+			"-dash", "1", "-cluster_time_limit", "1000", to,
+		}
 	}
 	return origin.Output{
 		Entry:      entry,
@@ -33,8 +38,10 @@ func (WebM) Package(dir string, l origin.Layout) origin.Output {
 		Then: [][]string{
 			split("0:v", video),
 			split("0:a", audio),
-			{"-hide_banner", "-loglevel", "error", "-y", "-f", "webm_dash_manifest", "-i", video, "-f", "webm_dash_manifest", "-i", audio,
-				"-c", "copy", "-map", "0", "-map", "1", "-f", "webm_dash_manifest", "-adaptation_sets", "id=0,streams=0 id=1,streams=1",
+			{"-hide_banner", "-loglevel", "error", "-y", "-f", "webm_dash_manifest", "-i", video, "-f",
+				"webm_dash_manifest", "-i", audio,
+				"-c", "copy", "-map", "0", "-map", "1", "-f", "webm_dash_manifest", "-adaptation_sets",
+				"id=0,streams=0 id=1,streams=1",
 				filepath.Join(dir, entry)},
 		},
 	}

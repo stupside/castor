@@ -7,7 +7,8 @@ import (
 
 func TestResponseFeaturesMatchDIDLWithoutInventingAProfile(t *testing.T) {
 	for _, features := range []string{"*", "DLNA.ORG_PN=AVC_TS_HD_50_AC3_ISO"} {
-		meta := `<DIDL-Lite><item><res protocolInfo="http-get:*:video/mp2t:` + features + `">http://example.test/video</res></item></DIDL-Lite>`
+		meta := `<DIDL-Lite><item><res protocolInfo="http-get:*:video/mp2t:` + features +
+			`">http://example.test/video</res></item></DIDL-Lite>`
 		h := http.Header{"Content-Type": {"video/mp2t"}}
 		h.Set("transferMode.dlna.org", "Streaming")
 		if features != "*" {

@@ -21,5 +21,11 @@ func (Copied) Name() string { return "copied" }
 
 func (Copied) Judge(e judge.Evidence) []string {
 	p, s := e.Received.Played, e.Origin.Stream
-	return judge.FailIf(!copied(e), fmt.Sprintf("video was re-encoded (%s %dp %d-bit from %s %v %d-bit), want it copied", p.Video, p.Height, p.Depth, s.Video.Name(), s.Heights, s.Depth))
+	return judge.FailIf(
+		!copied(e),
+		fmt.Sprintf(
+			"video was re-encoded (%s %dp %d-bit from %s %v %d-bit), want it copied", p.Video, p.Height, p.Depth,
+			s.Video.Name(), s.Heights, s.Depth,
+		),
+	)
 }

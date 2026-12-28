@@ -13,7 +13,10 @@ import (
 )
 
 // sourceTemplates are the routes a catalog source maps a title onto.
-var sourceTemplates = map[string]any{"movie": "/embed/movie/{itemID}", "episode": "/embed/tv/{itemID}/{season}-{episode}"}
+var sourceTemplates = map[string]any{
+	"movie":   "/embed/movie/{itemID}",
+	"episode": "/embed/tv/{itemID}/{season}-{episode}",
+}
 
 // Movie builds a title cast through a configured source, as in `movie: tt0111161`.
 type Movie struct{}
@@ -61,8 +64,10 @@ func (c title) Name() string { return c.name }
 func (c title) Invoke(t *testing.T, src *origin.Origin) Invocation {
 	site := serveSite(t, src, Page{Offer: Fetched})
 	return Invocation{
-		Args:   c.args,
-		Config: map[string]any{"sources": []any{map[string]any{"proxies": []any{site.url}, "templates": sourceTemplates}}},
+		Args: c.args,
+		Config: map[string]any{
+			"sources": []any{map[string]any{"proxies": []any{site.url}, "templates": sourceTemplates}},
+		},
 		Checks: []judge.Check{visited{site: site, route: c.route}},
 	}
 }

@@ -14,7 +14,9 @@ func (Upright) Judge(e judge.Evidence) []string {
 	}
 	// The source is coded 16:9, so only a quarter turn of its display matrix stands it up.
 	source, landed := quarterTurn(e.Origin.Stream.Rotation), (p.Width < p.Height) != quarterTurn(p.Rotation)
-	return judge.FailIf(source != landed, "the picture lands "+orientation(landed)+", the source displays "+orientation(source))
+	return judge.FailIf(
+		source != landed, "the picture lands "+orientation(landed)+", the source displays "+orientation(source),
+	)
 }
 
 func quarterTurn(rotation int) bool { return rotation%180 != 0 }

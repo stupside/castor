@@ -19,7 +19,7 @@ import (
 	"github.com/stupside/castor/e2e/strategy"
 )
 
-// SplicesAd builds a server-side ad pod stitched into the media playlist from another host, as in `splices-ad: {after: 4, segments: 3, height: 720}`.
+// SplicesAd stitches another host's ads into the media playlist: `splices-ad: {after: 4, segments: 3, height: 720}`.
 type SplicesAd struct{}
 
 func (SplicesAd) Name() string { return "splices-ad" }
@@ -143,7 +143,9 @@ func encodeCreative(offset, segments, height int) (creative, error) {
 	}
 	defer os.RemoveAll(dir)
 	encode := func(ext string, framing ...string) ([][]byte, error) {
-		mux := slices.Concat([]string{"-f", "hls", "-hls_time", "1", "-hls_list_size", "0", "-hls_playlist_type", "vod"}, framing,
+		mux := slices.Concat([]string{
+			"-f", "hls", "-hls_time", "1", "-hls_list_size", "0", "-hls_playlist_type", "vod",
+		}, framing,
 			[]string{"-hls_segment_filename", filepath.Join(dir, "ad_%03d"+ext), filepath.Join(dir, "ad"+ext+".m3u8")})
 		if err := origin.Creative(offset, segments, height, mux...); err != nil {
 			return nil, err

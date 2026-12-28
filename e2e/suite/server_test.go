@@ -144,7 +144,9 @@ var probe = http.Client{Timeout: 2 * time.Second}
 
 // healthy is why the server at base did not answer its health check with token, if it did not.
 func healthy(t *testing.T, base, token string) error {
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/grpc.health.v1.Health/Check", strings.NewReader("{}"))
+	req, err := http.NewRequestWithContext(
+		t.Context(), http.MethodPost, base+"/grpc.health.v1.Health/Check", strings.NewReader("{}"),
+	)
 	if err != nil {
 		return err
 	}

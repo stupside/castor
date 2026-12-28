@@ -16,7 +16,7 @@ import (
 	"github.com/stupside/castor/e2e/strategy"
 )
 
-// DashAdPeriod builds a DASH ad break: the film's segments from after on are replaced by a Period of another host's creative on its own init, as in `dash-ad-period: {after: 4, segments: 2, height: 720}`.
+// DashAdPeriod replaces segments by another host's Period: `dash-ad-period: {after: 4, segments: 2, height: 720}`.
 type DashAdPeriod struct{}
 
 func (DashAdPeriod) Name() string { return "dash-ad-period" }

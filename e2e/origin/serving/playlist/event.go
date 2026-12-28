@@ -14,7 +14,7 @@ import (
 	"github.com/stupside/castor/e2e/strategy"
 )
 
-// Event builds a behaviour typing media playlists as an EVENT that starts at an offset, as in `event: {offset: 0}`; list it before live, which strips the type.
+// Event types media playlists as an EVENT starting at an offset: `event: {offset: 0}`; list it before live, which strips the type.
 type Event struct{}
 
 func (Event) Name() string { return "event" }
@@ -48,7 +48,10 @@ func (e event) Wrap(next http.Handler, _ origin.Published) http.Handler {
 			}
 			out.WriteString(line)
 			if strings.HasPrefix(line, "#EXTM3U") {
-				fmt.Fprintf(&out, "#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-START:TIME-OFFSET=%s,PRECISE=YES\n", strconv.FormatFloat(e.Offset, 'f', -1, 64))
+				fmt.Fprintf(
+					&out, "#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-START:TIME-OFFSET=%s,PRECISE=YES\n",
+					strconv.FormatFloat(e.Offset, 'f', -1, 64),
+				)
 			}
 		}
 		return out.String(), true

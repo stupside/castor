@@ -50,13 +50,16 @@ func (d dashLive) Wrap(next http.Handler, p origin.Published) http.Handler {
 	var numbered atomic.Bool
 	presentations := rewrites(next, func(m *mpd.MPD) error {
 		numbered.Store(slices.ContainsFunc(m.Periods, func(p *mpd.Period) bool {
-			return slices.ContainsFunc(templates(p), func(t *mpd.SegmentTemplateType) bool { return strings.Contains(t.Media, "$Number") })
+			return slices.ContainsFunc(templates(p), func(t *mpd.SegmentTemplateType) bool {
+				return strings.Contains(t.Media, "$Number")
+			})
 		}))
 		return d.edge(m, p.Since, time.Now())
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// An encoder has not written what its clock says is still to come; one segment a beat, numbered from 1.
-		if n, ok := serving.SegmentIndex(r.URL.Path); ok && p.IsSegment(r) && numbered.Load() && n > d.revealed(p.Since, time.Now()) {
+		if n, ok := serving.SegmentIndex(r.URL.Path); ok && p.IsSegment(r) && numbered.Load() &&
+			n > d.revealed(p.Since, time.Now()) {
 			http.Error(w, "not published yet", http.StatusNotFound)
 			return
 		}
@@ -132,5 +135,6 @@ func segmentCount(m *mpd.MPD) (int, bool) {
 	if first == nil || first.Duration == nil || *first.Duration == 0 || m.MediaPresentationDuration == nil {
 		return 0, false
 	}
-	return int(math.Ceil(m.MediaPresentationDuration.Seconds() * float64(first.GetTimescale()) / float64(*first.Duration))), true
+	ticks := m.MediaPresentationDuration.Seconds() * float64(first.GetTimescale())
+	return int(math.Ceil(ticks / float64(*first.Duration))), true
 }

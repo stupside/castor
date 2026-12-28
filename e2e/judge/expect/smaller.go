@@ -14,5 +14,8 @@ func (Smaller) Name() string { return "smaller" }
 func (Smaller) Judge(e judge.Evidence) []string {
 	last, source := e.Received.Played.Last, e.Origin.Stream.Height()
 	// A tape with no picture measures 0.
-	return judge.FailIf(last == 0 || last >= source, fmt.Sprintf("the picture ended %dp, want castor to have made it smaller than the source's %dp", last, source))
+	return judge.FailIf(last == 0 ||
+		last >= source, fmt.Sprintf(
+		"the picture ended %dp, want castor to have made it smaller than the source's %dp", last, source,
+	))
 }

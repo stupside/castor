@@ -13,7 +13,7 @@ import (
 	"github.com/stupside/castor/e2e/strategy"
 )
 
-// AlternateAudio builds a behaviour declaring the muxed audio as a URI-less English default beside a URI'd alternate, as in `alternate-audio: {language: es}`.
+// AlternateAudio declares the muxed audio as a URI-less English default beside an alternate: `alternate-audio: {language: es}`.
 type AlternateAudio struct{}
 
 func (AlternateAudio) Name() string { return "alternate-audio" }
@@ -55,7 +55,11 @@ func (a alternateAudio) rewrite(master string) string {
 		}
 		if !declared {
 			out.WriteString(`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",LANGUAGE="en",NAME="English",DEFAULT=YES,AUTOSELECT=YES` + "\n")
-			fmt.Fprintf(&out, `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",LANGUAGE="%s",NAME="%s",DEFAULT=NO,AUTOSELECT=YES,URI="%s"`+"\n", a.Language, a.Language, variant(lines[i+1:]))
+			fmt.Fprintf(
+				&out,
+				`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",LANGUAGE="%s",NAME="%s",DEFAULT=NO,AUTOSELECT=YES,URI="%s"`+"\n",
+				a.Language, a.Language, variant(lines[i+1:]),
+			)
 			declared = true
 		}
 		out.WriteString(strings.TrimRight(line, "\r\n"))

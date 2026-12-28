@@ -36,5 +36,7 @@ type delayed struct{ after time.Duration }
 func (delayed) Name() string { return "delayed" }
 
 func (d delayed) Mount(_ *testing.T, _ *http.ServeMux, src *origin.Origin) (template.HTML, template.JS) {
-	return "", template.JS(fmt.Sprintf("setTimeout(function () { %s }, %d);", command.Fetch(src.URL), d.after.Milliseconds()))
+	return "", template.JS(fmt.Sprintf(
+		"setTimeout(function () { %s }, %d);", command.Fetch(src.URL), d.after.Milliseconds(),
+	))
 }

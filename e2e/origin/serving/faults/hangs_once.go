@@ -10,7 +10,7 @@ import (
 	"github.com/stupside/castor/e2e/origin/serving"
 )
 
-// HangsOnce builds a behaviour that never answers the first request for the nth segment, and answers every retry of it, as in `hangs-once: 12`.
+// HangsOnce never answers the first request for the nth segment, and answers every retry, as in `hangs-once: 12`.
 type HangsOnce struct{}
 
 func (HangsOnce) Name() string { return "hangs-once" }

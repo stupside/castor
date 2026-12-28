@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -21,9 +20,6 @@ var plays = receiver.Plays{
 	Video: map[string]int{"h264": 8},
 	Audio: map[string]int{"aac": 6, "ac3": 0, "eac3": 0},
 }
-
-// unreported is how long castor needs to notice a Roku relay ended: ECP never says, so castor waits out its 30s idle rule.
-const unreported = 30*time.Second + receiver.Reported
 
 // formats maps the channel's format parameter back to the MIME it stands for.
 var formats = map[string]string{"hls": "application/x-mpegURL", "mp4": "video/mp4", "mkv": "video/x-matroska"}
@@ -75,7 +71,18 @@ func (d *device) refused() bool {
 
 func (d *device) Start(t *testing.T, s *receiver.Session) (receiver.Endpoint, error) {
 	s.PlayInRealtime()
+	server := httptest.NewServer(d.ecp(s))
+	t.Cleanup(server.Close)
+	return receiver.Endpoint{Host: strings.TrimPrefix(server.URL, "http://"), Plays: plays}, nil
+}
+
+// ecp is the Roku's External Control Protocol, played through s.
+func (d *device) ecp(s *receiver.Session) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
+		s.Problem("unexpected ECP request %s %s", req.Method, req.URL.Path)
+		http.NotFound(w, req)
+	})
 	mux.HandleFunc("GET /query/apps", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/xml")
 		_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><apps><app id="dev" type="appl" version="1.0.0">Castor</app></apps>`))
@@ -95,16 +102,29 @@ func (d *device) Start(t *testing.T, s *receiver.Session) (receiver.Endpoint, er
 		}
 		s.Hand(req.URL.Query().Get("url"), declared)
 	})
-	mux.HandleFunc("GET /query/media-player", func(w http.ResponseWriter, _ *http.Request) {
-		state, position := playerStates[s.State()], ""
+	mux.HandleFunc("GET /query/active-app", func(w http.ResponseWriter, _ *http.Request) {
+		app := "<app>Roku</app>"
 		if s.State() == receiver.Playing {
-			position = fmt.Sprintf("<position>%d ms</position>", s.Played().Milliseconds())
+			app = `<app id="dev" type="appl" version="1.0.0">Castor</app>`
+		}
+		w.Header().Set("Content-Type", "text/xml")
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><active-app>%s</active-app>`, app)
+	})
+	mux.HandleFunc("GET /query/media-player", func(w http.ResponseWriter, _ *http.Request) {
+		state, playback := playerStates[s.State()], ""
+		if s.State() == receiver.Playing {
+			playback = `<plugin id="dev"/>`
+			if s.Timed() {
+				playback += fmt.Sprintf("<position>%d ms</position>", s.Played().Milliseconds())
+			}
 			if s.Held() {
 				state = "pause"
 			}
 		}
 		w.Header().Set("Content-Type", "text/xml")
-		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><player error="false" state="%s">%s</player>`, state, position)
+		_, _ = fmt.Fprintf(
+			w, `<?xml version="1.0" encoding="UTF-8"?><player error="false" state="%s">%s</player>`, state, playback,
+		)
 	})
 	// ECP has one Play key, which the channel toggles on.
 	mux.HandleFunc("POST /keypress/{key}", func(w http.ResponseWriter, req *http.Request) {
@@ -123,7 +143,5 @@ func (d *device) Start(t *testing.T, s *receiver.Session) (receiver.Endpoint, er
 		}
 		s.Hold(!s.Held())
 	})
-	server := httptest.NewServer(mux)
-	t.Cleanup(server.Close)
-	return receiver.Endpoint{Host: strings.TrimPrefix(server.URL, "http://"), Plays: plays, EndsWithin: unreported}, nil
+	return mux
 }

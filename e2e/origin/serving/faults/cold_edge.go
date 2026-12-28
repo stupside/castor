@@ -17,7 +17,8 @@ func (ColdEdge) Name() string { return "cold-edge" }
 
 func (ColdEdge) Build(settings yaml.Node) (origin.Behaviour, error) {
 	var status int
-	if err := settings.Decode(&status); err != nil || (status != http.StatusTooManyRequests && (status < 500 || status > 599)) {
+	if err := settings.Decode(&status); err != nil ||
+		(status != http.StatusTooManyRequests && (status < 500 || status > 599)) {
 		return nil, fmt.Errorf("cold-edge: want 429 or a 5xx status (%v)", err)
 	}
 	return &coldEdge{status: status}, nil

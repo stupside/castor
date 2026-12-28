@@ -74,3 +74,12 @@ func timeSeeks(features string) bool {
 }
 
 func timeSeekRange(at time.Duration) string { return fmt.Sprintf("npt=%.3f-", at.Seconds()) }
+
+func clockPosition(target string) (time.Duration, bool) {
+	var hours, minutes, seconds int
+	if _, err := fmt.Sscanf(target, "%d:%02d:%02d", &hours, &minutes, &seconds); err != nil {
+		return 0, false
+	}
+	return time.Duration(hours)*time.Hour + time.Duration(minutes)*time.Minute +
+		time.Duration(seconds)*time.Second, true
+}

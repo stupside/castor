@@ -14,7 +14,7 @@ import (
 	"github.com/stupside/castor/e2e/strategy"
 )
 
-// StaleEdge builds a CDN whose edges lag: every nth reload of a media playlist gets the window it served two reloads before, as in `stale-edge: {every: 3}`.
+// StaleEdge is a CDN whose edges lag: every nth reload gets the window of two reloads before: `stale-edge: {every: 3}`.
 type StaleEdge struct{}
 
 func (StaleEdge) Name() string { return "stale-edge" }

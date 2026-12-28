@@ -10,7 +10,7 @@ import (
 	"github.com/stupside/castor/e2e/strategy"
 )
 
-// Weighs builds a quirk that encodes the picture at a constant rate in bits a second, as in `weighs: 3M`; of a ladder, the tallest rung weighs it.
+// Weighs encodes the picture at a constant bitrate, as in `weighs: 3M`; of a ladder, the tallest rung weighs it.
 type Weighs struct{}
 
 func (Weighs) Name() string { return "weighs" }
@@ -40,7 +40,9 @@ func (w weighs) Bend(s *origin.Stream) error {
 	for i, height := range s.Heights {
 		bits := int(float64(w.bits) * float64(height*height) / tallest)
 		rate, at := strconv.Itoa(bits), ":v:"+strconv.Itoa(i)
-		s.VideoOut = append(s.VideoOut, "-b"+at, rate, "-minrate"+at, rate, "-maxrate"+at, rate, "-bufsize"+at, strconv.Itoa(bits/2))
+		s.VideoOut = append(
+			s.VideoOut, "-b"+at, rate, "-minrate"+at, rate, "-maxrate"+at, rate, "-bufsize"+at, strconv.Itoa(bits/2),
+		)
 	}
 	s.VideoOut = append(s.VideoOut, "-x264-params", "nal-hrd=cbr:force-cfr=1")
 	return nil

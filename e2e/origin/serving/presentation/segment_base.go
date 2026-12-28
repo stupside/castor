@@ -14,7 +14,7 @@ import (
 	"github.com/stupside/castor/e2e/origin"
 )
 
-// SegmentBase rewrites a single-file presentation's segment lists into a SegmentBase, so a reader must find the segments in the file's own index.
+// SegmentBase gives a single-file presentation no segment list, so a reader must find them in the file's own index.
 type SegmentBase struct{}
 
 func (SegmentBase) Name() string { return "segment-base" }

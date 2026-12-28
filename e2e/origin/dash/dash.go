@@ -34,7 +34,8 @@ func (Packager) Package(dir string, l origin.Layout) origin.Output {
 		InitPrefix: "init-",
 		Types:      map[string]string{".mpd": "application/dash+xml", ext: "video/mp4"},
 		Args: []string{"-f", "dash", "-seg_duration", "1", "-adaptation_sets", sets,
-			"-init_seg_name", "init-$RepresentationID$" + ext, "-media_seg_name", "chunk-$RepresentationID$-$Number%05d$" + ext,
+			"-init_seg_name", "init-$RepresentationID$" +
+				ext, "-media_seg_name", "chunk-$RepresentationID$-$Number%05d$" + ext,
 			filepath.Join(dir, entry)},
 	}
 }

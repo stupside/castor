@@ -11,6 +11,8 @@ import (
 	pb "github.com/vishen/go-chromecast/cast/proto"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/protoadapt"
+
+	"github.com/stupside/castor/e2e/receiver"
 )
 
 func TestReceiverAnswersHeartbeatOnTheWire(t *testing.T) {
@@ -57,5 +59,25 @@ func TestReceiverAnswersHeartbeatOnTheWire(t *testing.T) {
 	}
 	if body.Type != "PONG" || message.GetNamespace() != namespace || message.GetDestinationId() != from {
 		t.Fatalf("wrong heartbeat response: %s", &message)
+	}
+}
+
+func TestAMessageTheReceiverDoesNotImplementIsAProblem(t *testing.T) {
+	for _, message := range []struct{ namespace, kind string }{
+		{nsReceiver, "SET_VOLUME"},
+		{nsMedia, "EDIT_TRACKS_INFO"},
+	} {
+		t.Run(message.kind, func(t *testing.T) {
+			c := castSession{session: receiver.NewSession(t, receiver.Setup{})}
+			if reply := c.reply(
+				&pb.CastMessage{Namespace: &message.namespace},
+				request{Type: message.kind},
+			); reply != nil {
+				t.Errorf("answered %v", reply)
+			}
+			if got, _ := c.session.Received(t, 0); len(got.Problems) != 1 {
+				t.Errorf("problems %v, want the message reported", got.Problems)
+			}
+		})
 	}
 }

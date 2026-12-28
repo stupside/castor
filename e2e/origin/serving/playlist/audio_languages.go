@@ -13,7 +13,7 @@ import (
 	"github.com/stupside/castor/e2e/strategy"
 )
 
-// AudioLanguages builds a behaviour offering the separate audio twice, as English (the default) and as another language, as in `audio-languages: {other: fr}`.
+// AudioLanguages offers the separate audio in English, the default, and in another language: `audio-languages: {other: fr}`.
 type AudioLanguages struct{}
 
 func (AudioLanguages) Name() string { return "audio-languages" }
@@ -40,7 +40,7 @@ var (
 	audioGroup = regexp.MustCompile(`GROUP-ID="([^"]+)"`)
 )
 
-// A rendition is published under a prefix naming its language, which the origin strips, so a judge reads from the requests which one was fetched.
+// A rendition's prefix names its language and the origin strips it, so the requests tell which one was fetched.
 func (a audioLanguages) Wrap(next http.Handler, _ origin.Published) http.Handler {
 	masters := serving.RewritesPlaylists(next, func(playlist string) (string, bool) {
 		if !strings.Contains(playlist, "#EXT-X-MEDIA:TYPE=AUDIO") {
@@ -68,8 +68,16 @@ func (a audioLanguages) rewrite(master string) string {
 			continue
 		}
 		uri, group := audioURI.FindStringSubmatch(line)[1], audioGroup.FindStringSubmatch(line)[1]
-		fmt.Fprintf(&out, `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="%s",LANGUAGE="en",NAME="en",DEFAULT=YES,AUTOSELECT=YES,URI="lang/en/%s"`+"\n", group, uri)
-		fmt.Fprintf(&out, `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="%s",LANGUAGE="%s",NAME="%s",DEFAULT=NO,AUTOSELECT=YES,URI="lang/%s/%s"`+"\n", group, a.Other, a.Other, a.Other, uri)
+		fmt.Fprintf(
+			&out,
+			`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="%s",LANGUAGE="en",NAME="en",DEFAULT=YES,AUTOSELECT=YES,URI="lang/en/%s"`+"\n",
+			group, uri,
+		)
+		fmt.Fprintf(
+			&out,
+			`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="%s",LANGUAGE="%s",NAME="%s",DEFAULT=NO,AUTOSELECT=YES,URI="lang/%s/%s"`+"\n",
+			group, a.Other, a.Other, a.Other, uri,
+		)
 	}
 	return out.String()
 }

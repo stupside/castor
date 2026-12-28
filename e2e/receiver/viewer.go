@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stupside/castor/e2e/strategy"
+	"github.com/stupside/castor/internal/transport"
 )
 
 // Viewer is how the person in front of the receiver watches: to the end, or until they stop it.
@@ -27,6 +28,15 @@ type Viewer interface {
 type Jumper interface {
 	Viewer
 	Seeks() (after, to time.Duration)
+}
+
+// Remote is a viewer who moves the cast from another client of castor's API while the device plays.
+type Remote interface {
+	Viewer
+	// Pauses is how long they pause the cast for, zero when they do not.
+	Pauses() time.Duration
+	// Drive does what they do to the one cast api runs, once s has played far enough.
+	Drive(ctx context.Context, s *Session, api transport.Endpoint) error
 }
 
 // ToTheEnd watches everything, reading as fast as the stream comes.

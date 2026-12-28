@@ -14,3 +14,5 @@ receiver:
         video: {h264: 8}
         audio: {aac: 2}
 outcome: aborted
+expect:
+  held-once: {}

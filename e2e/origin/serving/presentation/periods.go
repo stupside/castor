@@ -14,7 +14,7 @@ import (
 	"github.com/stupside/castor/e2e/strategy"
 )
 
-// Periods builds a behaviour that cuts a DASH presentation into consecutive Periods of so many segments, as an ad stitcher does, as in `periods: [4, 2, 6]`.
+// Periods cuts a DASH presentation into Periods of so many segments, as an ad stitcher does: `periods: [4, 2, 6]`.
 type Periods struct{}
 
 func (Periods) Name() string { return "periods" }

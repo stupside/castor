@@ -39,7 +39,9 @@ func merge(t *testing.T, path string, doc, over map[string]any) map[string]any {
 		haveSection, ok := have.(map[string]any)
 		section, isSection := value.(map[string]any)
 		if !ok || !isSection {
-			t.Fatalf("%s is set by the suite for the receiver, command or topology: remove it from the castor section", at)
+			t.Fatalf(
+				"%s is set by the suite for the receiver, command or topology: remove it from the castor section", at,
+			)
 		}
 		out[key] = merge(t, at, haveSection, section)
 	}

@@ -48,7 +48,10 @@ func (c sourceCaptions) Wrap(next http.Handler, _ origin.Published) http.Handler
 		switch r.URL.Path {
 		case "/captions.m3u8":
 			w.Header().Set("Content-Type", "application/x-mpegURL")
-			fmt.Fprint(w, "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:60\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:60,\ncaptions.vtt\n#EXT-X-ENDLIST\n")
+			fmt.Fprint(
+				w,
+				"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:60\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:60,\ncaptions.vtt\n#EXT-X-ENDLIST\n",
+			)
 		case "/captions.vtt":
 			w.Header().Set("Content-Type", "text/vtt")
 			fmt.Fprintf(w, "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n%s\n", Cue)
@@ -64,7 +67,11 @@ func (c sourceCaptions) rewrite(master string) string {
 	for line := range strings.Lines(master) {
 		if strings.HasPrefix(line, streamInf) {
 			if !declared {
-				fmt.Fprintf(&out, `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",LANGUAGE="%s",NAME="%s",DEFAULT=YES,AUTOSELECT=YES,URI="captions.m3u8"`+"\n", c.Language, c.Language)
+				fmt.Fprintf(
+					&out,
+					`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",LANGUAGE="%s",NAME="%s",DEFAULT=YES,AUTOSELECT=YES,URI="captions.m3u8"`+"\n",
+					c.Language, c.Language,
+				)
 				declared = true
 			}
 			line = strings.TrimRight(line, "\r\n") + `,SUBTITLES="subs"` + "\n"

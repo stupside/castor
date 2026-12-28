@@ -56,7 +56,9 @@ func (s restart) Wrap(next http.Handler, p origin.Published) http.Handler {
 				return ts, true, rebase(ts, uint64(s.Segment)*90000)
 			})
 		case path.Ext(r.URL.Path) == ".m3u8":
-			serving.Rewrite(next, w, r, func(playlist []byte) ([]byte, bool, error) { return s.restarted(string(playlist)), true, nil })
+			serving.Rewrite(next, w, r, func(playlist []byte) ([]byte, bool, error) {
+				return s.restarted(string(playlist)), true, nil
+			})
 		default:
 			next.ServeHTTP(w, r)
 		}
@@ -74,7 +76,9 @@ func (s restart) restarted(playlist string) []byte {
 	if !slices.Contains(indices, s.Segment) {
 		// Once the restart slides out of a window, the encoder still numbers from where it restarted.
 		if s.Sequence == Reset && len(indices) > 0 && slices.Min(indices) > s.Segment {
-			return []byte(sequencePattern.ReplaceAllString(playlist, fmt.Sprintf("#EXT-X-MEDIA-SEQUENCE:%d", slices.Min(indices)-s.Segment)))
+			return []byte(sequencePattern.ReplaceAllString(
+				playlist, fmt.Sprintf("#EXT-X-MEDIA-SEQUENCE:%d", slices.Min(indices)-s.Segment),
+			))
 		}
 		return []byte(playlist)
 	}

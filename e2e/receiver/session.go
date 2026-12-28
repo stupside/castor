@@ -44,8 +44,9 @@ type Setup struct {
 	Live    bool
 }
 
-// Received is one hand-off and what playing it produced.
 type Received struct {
+	// HandOffs counts every hand-off, refused ones included; what follows is of the last one taken.
+	HandOffs int
 	URL      string
 	HandedAt time.Time
 	// ContentType is what castor declared the handed media to be.
@@ -63,6 +64,14 @@ type Received struct {
 	Held  time.Duration
 	// Seek is the viewer's jump, nil when it meant none or playback ended first.
 	Seek *Seek
+	// Resumed is the hand-off that ended a pause castor made by stopping the device, nil when there was none.
+	Resumed *Resumption
+}
+
+// Resumption is a device handed its stream again after castor stopped it for the viewer's pause.
+type Resumption struct {
+	// From is the position it was stopped at, and Stopped how long it was left so.
+	From, Stopped time.Duration
 }
 
 // Seek is a viewer's jump to another position, and what the device's fetch from there got.
@@ -77,15 +86,18 @@ type Seek struct {
 	Before, After time.Duration
 }
 
-// Begins is where in the media Played begins: where the viewer jumped to, once castor served the jump.
+// Begins is where in the media Played begins: where the viewer resumed, or jumped to once castor served the jump.
 func (r Received) Begins() time.Duration {
+	if r.Resumed != nil {
+		return r.Resumed.From
+	}
 	if r.Seek != nil && r.Seek.Status == http.StatusOK {
 		return r.Seek.To
 	}
 	return 0
 }
 
-// Session takes one hand-off and plays it; families drive it from their protocol handlers.
+// Session takes a hand-off and plays it; families drive it from their protocol handlers.
 type Session struct {
 	setup  Setup
 	dir    string
@@ -98,18 +110,24 @@ type Session struct {
 	wg  sync.WaitGroup
 
 	mu       sync.Mutex
-	handed   int
 	received Received
-	// first closes on the first hand-off, done when its playback ends.
-	first, done chan struct{}
+	first    chan struct{}
+	// playback is of the last hand-off: stopPlayback ends it, and done closes once what it played is measured.
+	playback     context.Context
+	stopPlayback context.CancelCauseFunc
+	done         chan struct{}
+	// stopped is when the sender stopped the playback, and stoppedAt the position it was at.
+	stopped   time.Time
+	stoppedAt time.Duration
 
 	// clock is the handed playback's clock, which the family's transport holds and releases.
-	clock        clock
-	stopPlayback context.CancelCauseFunc
-	realtime     bool
+	clock    clock
+	realtime bool
 	// seekHeader and seekAt are how the device asks for its stream from a position, unset when the hand-off offers no jump.
 	seekHeader string
 	seekAt     func(time.Duration) string
+	// leaveFetch ends the device's fetch of its stream, for one from where the viewer jumps to.
+	leaveFetch context.CancelCauseFunc
 }
 
 var (
@@ -119,7 +137,7 @@ var (
 
 func NewSession(t *testing.T, setup Setup) *Session {
 	// The tape lands in the artifact directory, so `go test -artifacts` keeps what the receiver played.
-	s := &Session{setup: setup, dir: t.ArtifactDir(), ctx: t.Context(), first: make(chan struct{}), done: make(chan struct{})}
+	s := &Session{setup: setup, dir: t.ArtifactDir(), ctx: t.Context(), first: make(chan struct{})}
 	t.Cleanup(s.wg.Wait)
 	return s
 }
@@ -142,7 +160,11 @@ func (s *Session) Context() context.Context { return s.ctx }
 func (s *Session) Go(f func()) { s.wg.Go(f) }
 
 // Done closes when the handed playback ends.
-func (s *Session) Done() <-chan struct{} { return s.done }
+func (s *Session) Done() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.done
+}
 
 // Header puts a request header on the taped fetch, as a device's HTTP stack does.
 func (s *Session) Header(key, value string) {
@@ -171,45 +193,85 @@ func (s *Session) Caption(body string) {
 	s.received.Captions = append(s.received.Captions, body)
 }
 
-// Hand starts playing the first URL and reports whether it took url; any later hand-off is a violation, since a case casts exactly once.
+// Hand starts playing url, false where refused: a cast hands over once, and again only to end a pause made by stopping.
 func (s *Session) Hand(url, declared string) bool {
 	s.mu.Lock()
-	s.handed++
-	first := s.handed == 1
-	if first {
-		s.received.URL, s.received.ContentType = url, declared
-		s.received.HandedAt = time.Now()
-	}
-	playback, stop := context.WithCancelCause(s.ctx)
-	if first {
-		s.stopPlayback = stop
-	}
-	s.mu.Unlock()
-	if !first {
-		stop(nil)
-		s.Problem("handed a second URL %s; a cast hands over once", url)
+	s.received.HandOffs++
+	tape := "tape"
+	switch {
+	case s.received.HandOffs == 1:
+		close(s.first)
+	case s.stoppedToPause():
+		s.received.Resumed = &Resumption{From: s.stoppedAt, Stopped: time.Since(s.stopped)}
+		before := s.done
+		s.mu.Unlock()
+		<-before
+		s.clock.restart(0)
+		s.mu.Lock()
+		tape = "tape-resumed"
+	default:
+		s.mu.Unlock()
+		s.Problem("handed another URL %s; a cast hands over once", url)
 		return false
 	}
-	close(s.first)
+	s.received.URL, s.received.ContentType, s.received.HandedAt = url, declared, time.Now()
+	playback, stop := context.WithCancelCause(s.ctx)
+	done := make(chan struct{})
+	s.playback, s.stopPlayback, s.done = playback, stop, done
+	s.mu.Unlock()
 	s.Go(func() {
 		defer stop(nil)
-		ended := s.play(playback, url)
+		ended := s.play(playback, url, tape)
 		s.mu.Lock()
 		s.received.Playback, s.received.Ended = ended, time.Now()
 		s.mu.Unlock()
-		close(s.done)
+		close(done)
 	})
 	return true
+}
+
+// stoppedToPause is whether the sender stopped the first playback for the viewer's pause; its caller holds mu.
+func (s *Session) stoppedToPause() bool {
+	remote, ok := s.setup.Viewer.(Remote)
+	return ok && remote.Pauses() > 0 && s.received.HandOffs == 2 &&
+		errors.Is(context.Cause(s.playback), errSenderStopped)
 }
 
 // Stop models a receiver obeying a sender's STOP command, including during LOAD.
 func (s *Session) Stop() {
 	s.mu.Lock()
-	stop := s.stopPlayback
-	s.mu.Unlock()
-	if stop != nil {
-		stop(errSenderStopped)
+	defer s.mu.Unlock()
+	if s.stopPlayback == nil {
+		return
 	}
+	if s.stopped.IsZero() {
+		s.stopped = time.Now()
+		s.stoppedAt = s.clock.played(s.stopped)
+	}
+	s.stopPlayback(errSenderStopped)
+}
+
+// Jump has the device fetch its stream again from to, false where the hand-off offered no seek; a playback jumps once.
+func (s *Session) Jump(to time.Duration) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.received.Seek != nil {
+		s.received.Problems = append(
+			s.received.Problems,
+			fmt.Sprintf("told to jump to %v after jumping to %v; a playback jumps once", to, s.received.Seek.To),
+		)
+		return false
+	}
+	offered := s.seekAt != nil && s.leaveFetch != nil
+	s.received.Seek = &Seek{To: to, Offered: offered}
+	if offered {
+		s.leaveFetch(errJumped)
+	}
+	return offered
+}
+
+func (s *Session) Reach(ctx context.Context, position time.Duration) bool {
+	return s.clock.reach(ctx, position)
 }
 
 // Hold pauses or resumes the handed playback, as the device's transport is told to.
@@ -220,25 +282,28 @@ func (s *Session) Held() bool { return s.clock.holding() }
 
 func (s *Session) Played() time.Duration { return s.clock.played(time.Now()) }
 
+// Timed reports whether Played follows the media: only MPEG-TS states its presentation times to the clock.
+func (s *Session) Timed() bool {
+	_, timed := s.clock.buffered(time.Now())
+	return timed
+}
+
 // State is where playback is now.
 func (s *Session) State() Playback {
-	select {
-	case <-s.done:
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.received.Playback
-	default:
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.done == nil {
+		return Idle
 	}
 	select {
-	case <-s.first:
-		return Playing
+	case <-s.done:
+		return s.received.Playback
 	default:
-		return Idle
+		return Playing
 	}
 }
 
 // Received waits up to handOff for a hand-off, then for its playback to end; false when nothing was handed over.
-// A sender that detaches may exit before its last frame lands, so the wait for the hand-off outlives the sender.
 func (s *Session) Received(t *testing.T, handOff time.Duration) (Received, bool) {
 	t.Helper()
 	select {
@@ -249,7 +314,7 @@ func (s *Session) Received(t *testing.T, handOff time.Duration) (Received, bool)
 		return Received{Problems: slices.Clone(s.received.Problems)}, false
 	}
 	select {
-	case <-s.done:
+	case <-s.Done():
 	case <-time.After(3 * time.Minute):
 		t.Fatal("the receiver was still playing after 3 minutes")
 	}
@@ -263,7 +328,7 @@ func (s *Session) Received(t *testing.T, handOff time.Duration) (Received, bool)
 }
 
 // play fetches url, hands the response to the first player that takes it, and measures the tape.
-func (s *Session) play(playback context.Context, url string) Playback {
+func (s *Session) play(playback context.Context, url, name string) Playback {
 	watched, cancel := s.setup.Viewer.Watch(playback)
 	defer cancel()
 	ctx, starve := context.WithCancelCause(watched)
@@ -280,23 +345,19 @@ func (s *Session) play(playback context.Context, url string) Playback {
 		return Ended
 	}
 
-	var after, to time.Duration
-	jumper, jumps := s.setup.Viewer.(Jumper)
-	if jumps {
-		after, to = jumper.Seeks()
-	}
+	run, leave := context.WithCancelCause(ctx)
+	defer leave(nil)
 	s.mu.Lock()
-	if jumps && s.seekAt == nil {
-		s.received.Seek, jumps = &Seek{To: to}, false
-	}
+	s.leaveFetch = leave
 	s.mu.Unlock()
-	run, jump := context.WithCancelCause(ctx)
-	defer jump(nil)
+	jumped := func() bool { return ctx.Err() == nil && errors.Is(context.Cause(run), errJumped) }
+	jumper, jumps := s.setup.Viewer.(Jumper)
+	_, remote := s.setup.Viewer.(Remote)
 	if jumps {
-		// The jump ends this fetch once playback reaches it.
+		after, to := jumper.Seeks()
 		go func() {
 			if s.clock.reach(run, after) {
-				jump(errJumped)
+				s.Jump(to)
 			}
 		}()
 	}
@@ -316,28 +377,29 @@ func (s *Session) play(playback context.Context, url string) Playback {
 	// The device plays what it took in at 1x and gives up on an empty buffer, so a sender late to pause it is caught.
 	go s.clock.starve(ctx, starve)
 	started := time.Now()
-	tape, ok := s.record(run, resp, url, "tape", ended, jumps)
-	jump(nil)
+	tape, ok := s.record(run, resp, url, name, ended, jumps || remote)
 	if !ok {
 		return ended()
 	}
-	if jumps && ctx.Err() == nil && s.clock.reach(ctx, after) {
-		return s.jump(ctx, url, to, tape, ended)
+	if jumped() {
+		return s.playFromJump(ctx, url, tape, ended)
 	}
 	played, ok := s.measure(tape)
 	outcome := ended()
 	if ok && s.realtime && outcome == Ended {
-		s.drain(ctx, started, played.Duration)
+		s.drain(run, started, played.Duration)
+		if jumped() {
+			return s.playFromJump(ctx, url, tape, ended)
+		}
 		outcome = ended()
 	}
 	return outcome
 }
 
-// jump fetches url again from to, as a device whose viewer jumps there does, and plays on to the end of what it serves.
-func (s *Session) jump(ctx context.Context, url string, to time.Duration, before string, ended func() Playback) Playback {
+// playFromJump fetches url again from where the viewer jumped to and plays on to the end.
+func (s *Session) playFromJump(ctx context.Context, url, before string, ended func() Playback) Playback {
 	s.mu.Lock()
-	header, at := s.seekHeader, s.seekAt
-	s.received.Seek = &Seek{To: to, Offered: true}
+	header, at, to := s.seekHeader, s.seekAt, s.received.Seek.To
 	s.mu.Unlock()
 	s.clock.restart(to)
 	resp, err := s.fetch(ctx, url, map[string]string{header: at(to)})
@@ -380,7 +442,10 @@ func (s *Session) jump(ctx context.Context, url string, to time.Duration, before
 }
 
 // link is a device's connection to its media. Its kernel buffer is small, as megabytes of it would pass for media the device took.
-var link = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+var link = &http.Client{Transport: &http.Transport{DialContext: func(
+	ctx context.Context,
+	network, address string,
+) (net.Conn, error) {
 	conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
 	if tcp, ok := conn.(*net.TCPConn); ok {
 		_ = tcp.SetReadBuffer(64 << 10)
@@ -417,7 +482,13 @@ func (s *Session) fetch(ctx context.Context, url string, extra map[string]string
 }
 
 // record plays resp onto the named tape through the first player that takes it; one cut short by a stop or a jump keeps what landed.
-func (s *Session) record(ctx context.Context, resp *http.Response, url, name string, ended func() Playback, paced bool) (string, bool) {
+func (s *Session) record(
+	ctx context.Context,
+	resp *http.Response,
+	url, name string,
+	ended func() Playback,
+	paced bool,
+) (string, bool) {
 	body := bufio.NewReader(resp.Body)
 	head, _ := body.Peek(512)
 	player, ok := s.setup.Players.First(func(p Player) bool { return p.Plays(head) })

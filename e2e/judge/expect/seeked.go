@@ -33,22 +33,28 @@ func (Seeked) Judge(e judge.Evidence) []string {
 	start, ok := nptStart(k.Answer)
 	moved := k.After - k.Before
 	return slices.Concat(
-		judge.FailIf(!ok || (start-k.To).Abs() > keyframeSlack, fmt.Sprintf("the jump to %v was answered with range %q, want it to start about there", k.To, k.Answer)),
-		judge.FailIf((moved-k.To).Abs() > keyframeSlack, fmt.Sprintf("the first picture after the jump is %v past the first before it, want about %v", moved, k.To)),
+		judge.FailIf(!ok ||
+			(start-k.To).Abs() > keyframeSlack, fmt.Sprintf(
+			"the jump to %v was answered with range %q, want it to start about there", k.To, k.Answer,
+		)),
+		judge.FailIf(
+			(moved-k.To).Abs() > keyframeSlack,
+			fmt.Sprintf("the first picture after the jump is %v past the first before it, want about %v", moved, k.To),
+		),
 		played(e),
 	)
 }
 
-// endings say how a playback that did not reach the end of the media ended.
-var endings = map[receiver.Playback]string{receiver.Stopped: "was stopped", receiver.Starved: "ran dry"}
-
 // played holds that the device played on to the end of the media, with castor still there.
 func played(e judge.Evidence) []string {
-	if ending, ok := endings[e.Received.Playback]; ok {
-		return []string{fmt.Sprintf("after the jump the device %s before the end of the media", ending)}
+	if e.Received.Playback == receiver.Starved {
+		return []string{"after the jump the device ran dry before the end of the media"}
 	}
 	return judge.FailIf(e.Exited.Before(e.Received.Ended),
-		fmt.Sprintf("castor exited %v before the device finished playing after the jump", e.Received.Ended.Sub(e.Exited).Round(time.Second)))
+		fmt.Sprintf(
+			"castor exited %v before the device finished playing after the jump",
+			e.Received.Ended.Sub(e.Exited).Round(time.Second),
+		))
 }
 
 // nptStart is where a TimeSeekRange answer's npt range starts.

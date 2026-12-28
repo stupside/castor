@@ -111,7 +111,8 @@ func measure(ffmpeg, ffprobe, tape string) (Measured, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-count_packets",
-		"-show_entries", "stream=codec_type,codec_name,width,height,channels,sample_rate,nb_read_packets,pix_fmt,bits_per_raw_sample,level,field_order,color_transfer,start_time:stream_side_data=rotation:format=duration",
+		"-show_entries",
+		"stream=codec_type,codec_name,width,height,channels,sample_rate,nb_read_packets,pix_fmt,bits_per_raw_sample,level,field_order,color_transfer,start_time:stream_side_data=rotation:format=duration",
 		"-of", "json", tape).Output()
 	if err != nil {
 		return Measured{}, err
@@ -141,7 +142,7 @@ func measure(ffmpeg, ffprobe, tape string) (Measured, error) {
 	return m, nil
 }
 
-// keyframeHeights is the tallest and the last keyframe on the tape; only keyframes are decoded, since a resolution change needs a new sequence header on an IDR.
+// keyframeHeights is the tallest and last keyframe; the others are skipped, as a new resolution needs an IDR.
 func keyframeHeights(ctx context.Context, ffprobe, tape string) (tallest, last int, err error) {
 	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-select_streams", "v", "-skip_frame", "nokey",
 		"-show_entries", "frame=height", "-of", "csv=p=0", tape).Output()
@@ -200,7 +201,10 @@ func decode(ctx context.Context, ffmpeg, tape string, video bool) ([]string, boo
 	idet := tape + ".idet"
 	args := []string{"-v", "error", "-i", tape}
 	if video {
-		args = append(args, "-map", "0:v:0?", "-map", "0:a:0?", "-vf", "idet,metadata=mode=print:key=lavfi.idet.multiple.current_frame:file="+idet)
+		args = append(
+			args, "-map", "0:v:0?", "-map", "0:a:0?",
+			"-vf", "idet,metadata=mode=print:key=lavfi.idet.multiple.current_frame:file="+idet,
+		)
 	}
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, ffmpeg, append(args, "-f", "null", "-")...)

@@ -13,5 +13,8 @@ func (Smallest) Name() string { return "smallest" }
 
 func (Smallest) Judge(e judge.Evidence) []string {
 	p, smallest := e.Received.Played, e.Origin.Stream.Heights[0]
-	return judge.FailIf(p.Last != smallest, fmt.Sprintf("the picture ended %dp, want the origin's smallest rung of %dp", p.Last, smallest))
+	return judge.FailIf(
+		p.Last != smallest,
+		fmt.Sprintf("the picture ended %dp, want the origin's smallest rung of %dp", p.Last, smallest),
+	)
 }
