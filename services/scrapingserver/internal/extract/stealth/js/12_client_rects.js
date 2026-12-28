@@ -17,7 +17,7 @@
     var nx = noise(), ny = noise();
     return new DOMRect(r.x + nx, r.y + ny, r.width + noise(), r.height + noise());
   };
-  if (typeof __cloak !== 'undefined') __cloak(Element.prototype.getBoundingClientRect, origGetBCR, 'getBoundingClientRect');
+  __cloak(Element.prototype.getBoundingClientRect, origGetBCR, 'getBoundingClientRect');
 
   var origGetCR = Element.prototype.getClientRects;
   Element.prototype.getClientRects = function() {
@@ -30,5 +30,5 @@
     Object.defineProperty(result, 'item', { value: function(idx) { return result[idx] || null; } });
     return result;
   };
-  if (typeof __cloak !== 'undefined') __cloak(Element.prototype.getClientRects, origGetCR, 'getClientRects');
+  __cloak(Element.prototype.getClientRects, origGetCR, 'getClientRects');
 })();

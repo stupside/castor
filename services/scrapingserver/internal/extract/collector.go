@@ -33,7 +33,6 @@ type capture struct {
 	reqID       network.RequestID
 	contentType string
 	ladder      castorv1.Ladder
-	runtime     time.Duration
 	hop         *requestHop
 }
 
@@ -253,7 +252,10 @@ func advertisementURL(raw string) bool {
 		case "ad", "ads", "advertisement":
 			namespace = true
 		}
-		tokens := strings.FieldsFunc(part, func(r rune) bool { return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) })
+		tokens := strings.FieldsFunc(part, func(r rune) bool {
+			return !((r >= 'a' && r <= 'z') ||
+				(r >= '0' && r <= '9'))
+		})
 		for i, token := range tokens {
 			switch token {
 			case "preroll", "midroll", "postroll":
@@ -281,7 +283,8 @@ func (c *collector) hasMaster() bool {
 func (c *collector) askForDocument(reqID network.RequestID, size float64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.events.Err() != nil || c.ctx.Err() != nil || len(c.documents) == cap(c.documents) || !c.claimBodyRead(reqID, size) {
+	if c.events.Err() != nil || c.ctx.Err() != nil || len(c.documents) == cap(c.documents) ||
+		!c.claimBodyRead(reqID, size) {
 		return
 	}
 	c.documents <- reqID
@@ -300,7 +303,10 @@ func (c *collector) readDocuments() {
 			}
 			body, err := c.readBody(reqID)
 			if err != nil {
-				slog.DebugContext(c.ctx, "response body unavailable, renditions unknown", "request", reqID, "error", err)
+				slog.DebugContext(
+					c.ctx, "response body unavailable, renditions unknown",
+					"request", reqID, "error", err,
+				)
 				continue
 			}
 			if len(body) <= documentSizeLimit {
@@ -323,7 +329,8 @@ func (c *collector) claimBodyRead(reqID network.RequestID, size float64) bool {
 		return false
 	}
 	i := c.captureFor(reqID)
-	if c.events.Err() != nil || i < 0 || !segmented(c.captures[i].contentType) || c.captures[i].ladder != castorv1.Ladder_LADDER_UNSPECIFIED {
+	if c.events.Err() != nil || i < 0 || !segmented(c.captures[i].contentType) ||
+		c.captures[i].ladder != castorv1.Ladder_LADDER_UNSPECIFIED {
 		return false
 	}
 	req.bodyRead = true
@@ -334,7 +341,10 @@ func (c *collector) claimBodyRead(reqID network.RequestID, size float64) bool {
 func (c *collector) captureFor(reqID network.RequestID) int {
 	if req := c.requests[reqID]; req != nil && req.responseURL != "" {
 		u := req.responseURL
-		if i := slices.IndexFunc(c.captures, func(cp capture) bool { return cp.raw == u && cp.reqID == reqID }); i >= 0 {
+		if i := slices.IndexFunc(c.captures, func(cp capture) bool {
+			return cp.raw == u &&
+				cp.reqID == reqID
+		}); i >= 0 {
 			return i
 		}
 	}
@@ -369,7 +379,6 @@ func (c *collector) noteDocument(reqID network.RequestID, body string) {
 	}
 	doc := inspectDocument(body, base)
 	c.captures[i].ladder = doc.ladder
-	c.captures[i].runtime = doc.runtime
 	for _, u := range doc.references {
 		if name := u.String(); name != c.captures[i].raw && len(c.named) < maxNamedResources {
 			c.named[name] = struct{}{}
@@ -378,10 +387,13 @@ func (c *collector) noteDocument(reqID network.RequestID, body string) {
 	if doc.ladder == castorv1.Ladder_LADDER_MULTIVARIANT && !advertisementURL(c.captures[i].raw) {
 		c.markMastered()
 	}
-	slog.InfoContext(c.ctx, "read captured document", "url", c.captures[i].raw, "renditions", doc.ladder, "names", len(doc.references), "runtime", doc.runtime)
+	slog.InfoContext(
+		c.ctx, "read captured document",
+		"url", c.captures[i].raw, "renditions", doc.ladder, "names", len(doc.references),
+	)
 }
 
-// Wait gives the page its grace, then a window per capture to fetch a master, and while it holds only ads, its pre-roll; a page out of time gives what it held.
+// Wait gives the page its grace, a window per capture to fetch a master, and its pre-roll while it holds only ads.
 func (c *collector) Wait(ctx context.Context) ([]*castorv1.StreamCandidate, error) {
 	preRoll := time.After(c.preRoll)
 	if hits, _, next := c.progress(); !hits {

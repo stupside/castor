@@ -36,13 +36,13 @@
   HTMLCanvasElement.prototype.toDataURL = function(type, quality) {
     return origToDataURL.call(noiseCanvas(this, this.getContext('2d')), type, quality);
   };
-  if (typeof __cloak !== 'undefined') __cloak(HTMLCanvasElement.prototype.toDataURL, origToDataURL, 'toDataURL');
+  __cloak(HTMLCanvasElement.prototype.toDataURL, origToDataURL, 'toDataURL');
 
   var origToBlob = HTMLCanvasElement.prototype.toBlob;
   HTMLCanvasElement.prototype.toBlob = function(callback, type, quality) {
     return origToBlob.call(noiseCanvas(this, this.getContext('2d')), callback, type, quality);
   };
-  if (typeof __cloak !== 'undefined') __cloak(HTMLCanvasElement.prototype.toBlob, origToBlob, 'toBlob');
+  __cloak(HTMLCanvasElement.prototype.toBlob, origToBlob, 'toBlob');
 
   if (typeof OffscreenCanvas !== 'undefined') {
     var origConvertToBlob = OffscreenCanvas.prototype.convertToBlob;
@@ -55,7 +55,7 @@
         } catch(e) {}
         return origConvertToBlob.call(canvas, options);
       };
-      if (typeof __cloak !== 'undefined') __cloak(OffscreenCanvas.prototype.convertToBlob, origConvertToBlob, 'convertToBlob');
+      __cloak(OffscreenCanvas.prototype.convertToBlob, origConvertToBlob, 'convertToBlob');
     }
   }
 })();

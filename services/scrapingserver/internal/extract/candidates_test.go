@@ -5,8 +5,9 @@ import (
 	"testing"
 
 	"github.com/chromedp/cdproto/network"
-	castorv1 "github.com/stupside/castor/gen/castor/v1"
 	"google.golang.org/protobuf/proto"
+
+	castorv1 "github.com/stupside/castor/gen/castor/v1"
 )
 
 func TestCandidatesPreserveCaptureEvidence(t *testing.T) {
@@ -21,7 +22,9 @@ func TestCandidatesPreserveCaptureEvidence(t *testing.T) {
 				"Accept":  {"video/*", "application/x-mpegURL"},
 				"X-Empty": {},
 			}
-			c.requests["req"].hops[0].wireHeaders = toHTTPHeader(network.Headers{cookieKey: "viewer=secret; session=token"})
+			c.requests["req"].hops[0].wireHeaders = toHTTPHeader(network.Headers{
+				cookieKey: "viewer=secret; session=token",
+			})
 			streams := c.entries()
 			want := &castorv1.StreamCandidate{
 				Stream: &castorv1.Stream{
@@ -45,15 +48,25 @@ func TestCandidatesPreserveCaptureEvidence(t *testing.T) {
 
 func TestDeduplicateKeepsDistinctReplayHeaders(t *testing.T) {
 	const url = "https://cdn.example/master.m3u8"
-	first := &castorv1.StreamCandidate{Stream: &castorv1.Stream{Url: url, Headers: map[string]string{"Cookie": "viewer=first"}}, SourcePage: "https://site.example/first"}
-	second := &castorv1.StreamCandidate{Stream: &castorv1.Stream{Url: url, Headers: map[string]string{"Cookie": "viewer=second"}}, SourcePage: "https://site.example/second"}
-	better := &castorv1.StreamCandidate{Stream: &castorv1.Stream{Url: url, Headers: map[string]string{"Cookie": "viewer=first"}, ContentType: hlsMIME}, Ladder: castorv1.Ladder_LADDER_MULTIVARIANT}
+	first := &castorv1.StreamCandidate{
+		Stream:     &castorv1.Stream{Url: url, Headers: map[string]string{"Cookie": "viewer=first"}},
+		SourcePage: "https://site.example/first",
+	}
+	second := &castorv1.StreamCandidate{
+		Stream:     &castorv1.Stream{Url: url, Headers: map[string]string{"Cookie": "viewer=second"}},
+		SourcePage: "https://site.example/second",
+	}
+	better := &castorv1.StreamCandidate{
+		Stream: &castorv1.Stream{Url: url, Headers: map[string]string{"Cookie": "viewer=first"}, ContentType: hlsMIME},
+		Ladder: castorv1.Ladder_LADDER_MULTIVARIANT,
+	}
 
 	got := deduplicate([]*castorv1.StreamCandidate{first, second, better})
 	if len(got) != 2 {
 		t.Fatalf("got %d candidates, want both access paths", len(got))
 	}
-	if got[0].GetStream().GetHeaders()["Cookie"] != "viewer=first" || got[1].GetStream().GetHeaders()["Cookie"] != "viewer=second" {
+	if got[0].GetStream().GetHeaders()["Cookie"] != "viewer=first" ||
+		got[1].GetStream().GetHeaders()["Cookie"] != "viewer=second" {
 		t.Fatalf("lost access paths: %v", got)
 	}
 	if got[0].GetLadder() != castorv1.Ladder_LADDER_MULTIVARIANT || got[0].GetStream().GetContentType() != hlsMIME {
@@ -79,8 +92,14 @@ func TestDeduplicatePrefersMultivariantEvidence(t *testing.T) {
 }
 
 func TestAStreamTheContractRefusesCostsOnlyItself(t *testing.T) {
-	good := &castorv1.StreamCandidate{Stream: &castorv1.Stream{Url: "https://cdn.example/master.m3u8"}, SourcePage: "https://site.example/watch"}
-	raw := &castorv1.StreamCandidate{Stream: &castorv1.Stream{Url: "https://cdn.example/master.m3u8?token=a|b"}, SourcePage: "https://site.example/watch"}
+	good := &castorv1.StreamCandidate{
+		Stream:     &castorv1.Stream{Url: "https://cdn.example/master.m3u8"},
+		SourcePage: "https://site.example/watch",
+	}
+	raw := &castorv1.StreamCandidate{
+		Stream:     &castorv1.Stream{Url: "https://cdn.example/master.m3u8?token=a|b"},
+		SourcePage: "https://site.example/watch",
+	}
 	if got := accepted(t.Context(), []*castorv1.StreamCandidate{raw, good}); len(got) != 1 || got[0] != good {
 		t.Errorf("accepted %v, want only the candidate the contract takes", got)
 	}

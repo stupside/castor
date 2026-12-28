@@ -43,7 +43,8 @@ func contentTypeOf(u *url.URL, contentType string) string {
 	switch strings.ToLower(contentType) {
 	case "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl":
 		return hlsMIME
-	case dashMIME, mp4MIME, "video/x-matroska", "video/webm", "video/x-msvideo", "video/quicktime", "video/mp2t", "video/x-flv":
+	case dashMIME, mp4MIME, "video/x-matroska", "video/webm", "video/x-msvideo", "video/quicktime", "video/mp2t",
+		"video/x-flv":
 		return strings.ToLower(contentType)
 	}
 	return ""

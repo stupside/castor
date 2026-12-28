@@ -29,5 +29,5 @@
     }
     return result;
   };
-  if (typeof __cloak !== 'undefined') __cloak(CanvasRenderingContext2D.prototype.measureText, origMeasureText, 'measureText');
+  __cloak(CanvasRenderingContext2D.prototype.measureText, origMeasureText, 'measureText');
 })();

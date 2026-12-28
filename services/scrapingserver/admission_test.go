@@ -6,6 +6,7 @@ import (
 	"testing/synctest"
 
 	"connectrpc.com/connect"
+
 	scrapingv1 "github.com/stupside/castor/gen/castor/scraping/v1"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 )
@@ -28,7 +29,10 @@ func TestScrapingRejectsExcessRequestsAndReusesCapacity(t *testing.T) {
 		if len(entered) != 16 {
 			t.Fatal("requests did not reach resolver")
 		}
-		if _, err := s.Resolve(t.Context(), &scrapingv1.ResolveRequest{}); connect.CodeOf(err) != connect.CodeResourceExhausted {
+		if _, err := s.Resolve(
+			t.Context(),
+			&scrapingv1.ResolveRequest{},
+		); connect.CodeOf(err) != connect.CodeResourceExhausted {
 			t.Fatalf("excess request = %v", err)
 		}
 		close(finish)
@@ -57,7 +61,10 @@ func TestShutdownTimeoutCanBeRetriedUntilResolverReturns(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		s.Shutdown(ctx)
-		if _, err := s.Resolve(t.Context(), &scrapingv1.ResolveRequest{}); connect.CodeOf(err) != connect.CodeUnavailable {
+		if _, err := s.Resolve(
+			t.Context(),
+			&scrapingv1.ResolveRequest{},
+		); connect.CodeOf(err) != connect.CodeUnavailable {
 			t.Fatal(err)
 		}
 		drained := make(chan struct{})

@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 	"connectrpc.com/grpchealth"
+
 	scrapingv1 "github.com/stupside/castor/gen/castor/scraping/v1"
 	"github.com/stupside/castor/gen/castor/scraping/v1/scrapingv1connect"
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
@@ -34,7 +35,9 @@ func TestScrapingTokenAndHealthAreIndependent(t *testing.T) {
 		token string
 		code  connect.Code
 	}{{"", connect.CodeUnauthenticated}, {"media-secret", connect.CodeUnauthenticated}, {"scraping-secret", 0}} {
-		_, err := scrapingv1connect.NewScrapingServiceClient(transport.Bearer(tc.token), ts.URL).Resolve(t.Context(), &scrapingv1.ResolveRequest{Urls: []string{"https://site.example/watch"}})
+		_, err := scrapingv1connect.NewScrapingServiceClient(
+			transport.Bearer(tc.token), ts.URL,
+		).Resolve(t.Context(), &scrapingv1.ResolveRequest{Urls: []string{"https://site.example/watch"}})
 		if tc.code == 0 {
 			if err != nil {
 				t.Errorf("authenticated extraction failed: %v", err)
@@ -56,7 +59,9 @@ func TestScrapingReportsEmptyExtraction(t *testing.T) {
 	ts := httptest.NewTestServer(t, s)
 	t.Cleanup(func() { s.Shutdown(t.Context()) })
 	c := scrapingv1connect.NewScrapingServiceClient(ts.Client(), ts.URL)
-	if _, err := c.Resolve(t.Context(), &scrapingv1.ResolveRequest{Urls: []string{"https://site.example/watch"}}); connect.CodeOf(err) != connect.CodeNotFound {
+	if _, err := c.Resolve(t.Context(), &scrapingv1.ResolveRequest{
+		Urls: []string{"https://site.example/watch"},
+	}); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("empty extraction: %v, want not found", err)
 	}
 }
@@ -91,7 +96,9 @@ func TestScrapingShutdownCancelsAndWaitsForExtraction(t *testing.T) {
 		if err := <-done; connect.CodeOf(err) != connect.CodeUnavailable {
 			t.Errorf("an extraction the shutdown cut off returned %v, want unavailable, as one after it does", err)
 		}
-		if _, err := c.Resolve(t.Context(), &scrapingv1.ResolveRequest{Urls: []string{"https://site.example/watch"}}); connect.CodeOf(err) != connect.CodeUnavailable {
+		if _, err := c.Resolve(t.Context(), &scrapingv1.ResolveRequest{
+			Urls: []string{"https://site.example/watch"},
+		}); connect.CodeOf(err) != connect.CodeUnavailable {
 			t.Errorf("request after shutdown: %v", err)
 		}
 	})

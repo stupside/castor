@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestContentTypeOfRule048(t *testing.T) {
+func TestContentTypeOf(t *testing.T) {
 	for _, tc := range []struct {
 		name, rawURL, contentType, want string
 	}{
@@ -51,7 +51,7 @@ func TestContentTypeOfRule048(t *testing.T) {
 	}
 }
 
-func TestSegmentedRule048(t *testing.T) {
+func TestSegmented(t *testing.T) {
 	for typ, want := range map[string]bool{hlsMIME: true, dashMIME: true, mp4MIME: false, "": false} {
 		if segmented(typ) != want {
 			t.Errorf("segmented(%q) != %v", typ, want)

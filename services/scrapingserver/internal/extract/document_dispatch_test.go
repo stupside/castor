@@ -4,12 +4,11 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 )
 
-func TestInspectDocumentDispatchRule165(t *testing.T) {
+func TestInspectDocumentDispatch(t *testing.T) {
 	base, _ := url.Parse("https://cdn.example/a/m.m3u8")
 	for _, tc := range []struct {
 		name, body string
@@ -32,21 +31,37 @@ func TestInspectDocumentDispatchRule165(t *testing.T) {
 	}
 }
 
-func TestInspectHLSRule049(t *testing.T) {
+func TestInspectHLS(t *testing.T) {
 	base, _ := url.Parse("https://cdn.example/a/m.m3u8")
 	for _, tc := range []struct {
 		name, body string
 		ladder     castorv1.Ladder
-		runtime    time.Duration
 		refs       []string
 	}{
-		{"iframe playlist is multivariant", "#EXTM3U\n#EXT-X-I-FRAME-STREAM-INF:URI=\"i.m3u8\"\n", castorv1.Ladder_LADDER_MULTIVARIANT, 0, []string{"https://cdn.example/a/i.m3u8"}},
-		{"sums extinf", "#EXTM3U\n#EXTINF:1.5,t\na.ts\n#EXTINF:2,\nb.ts\n#EXT-X-ENDLIST\n", castorv1.Ladder_LADDER_SOLE, 3500 * time.Millisecond, []string{"https://cdn.example/a/a.ts", "https://cdn.example/a/b.ts"}},
-		{"master with endlist has no runtime", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n#EXT-X-ENDLIST\n", castorv1.Ladder_LADDER_MULTIVARIANT, 0, []string{"https://cdn.example/a/v.m3u8"}},
-		{"closed without extinf is zero", "#EXTM3U\n#EXT-X-ENDLIST\n", castorv1.Ladder_LADDER_SOLE, 0, nil},
-		{"negative duration poisons", "#EXTM3U\n#EXTINF:-1,\na.ts\n#EXT-X-ENDLIST\n", castorv1.Ladder_LADDER_SOLE, 0, []string{"https://cdn.example/a/a.ts"}},
-		{"absolute and non-http refs", "#EXTM3U\nhttps://o.example/x.ts\nftp://o.example/y.ts\n//p.example/z.ts\n", castorv1.Ladder_LADDER_SOLE, 0, []string{"https://o.example/x.ts", "https://p.example/z.ts"}},
-		{"key uri attribute", "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n", castorv1.Ladder_LADDER_SOLE, 0, []string{"https://cdn.example/a/k.bin"}},
+		{
+			"iframe playlist is multivariant",
+			"#EXTM3U\n#EXT-X-I-FRAME-STREAM-INF:URI=\"i.m3u8\"\n",
+			castorv1.Ladder_LADDER_MULTIVARIANT,
+			[]string{"https://cdn.example/a/i.m3u8"},
+		},
+		{
+			"closed rendition",
+			"#EXTM3U\n#EXTINF:1.5,t\na.ts\n#EXTINF:2,\nb.ts\n#EXT-X-ENDLIST\n",
+			castorv1.Ladder_LADDER_SOLE,
+			[]string{"https://cdn.example/a/a.ts", "https://cdn.example/a/b.ts"},
+		},
+		{
+			"absolute and non-http refs",
+			"#EXTM3U\nhttps://o.example/x.ts\nftp://o.example/y.ts\n//p.example/z.ts\n",
+			castorv1.Ladder_LADDER_SOLE,
+			[]string{"https://o.example/x.ts", "https://p.example/z.ts"},
+		},
+		{
+			"key uri attribute",
+			"#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n",
+			castorv1.Ladder_LADDER_SOLE,
+			[]string{"https://cdn.example/a/k.bin"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := inspectHLS(tc.body, base)
@@ -54,14 +69,14 @@ func TestInspectHLSRule049(t *testing.T) {
 			for _, r := range d.references {
 				refs = append(refs, r.String())
 			}
-			if d.ladder != tc.ladder || d.runtime != tc.runtime || strings.Join(refs, " ") != strings.Join(tc.refs, " ") {
-				t.Errorf("ladder %v runtime %v refs %v", d.ladder, d.runtime, refs)
+			if d.ladder != tc.ladder || strings.Join(refs, " ") != strings.Join(tc.refs, " ") {
+				t.Errorf("ladder %v refs %v", d.ladder, refs)
 			}
 		})
 	}
 }
 
-func TestInspectDASHClassificationRule149(t *testing.T) {
+func TestInspectDASHClassification(t *testing.T) {
 	base, _ := url.Parse("https://cdn.example/a/m.mpd")
 	for _, tc := range []struct {
 		name, body string
@@ -81,14 +96,14 @@ func TestInspectDASHClassificationRule149(t *testing.T) {
 			if tc.ok {
 				want = castorv1.Ladder_LADDER_MULTIVARIANT
 			}
-			if d := inspectDASH(tc.body, base); d.ladder != want || d.runtime != 0 {
+			if d := inspectDASH(tc.body, base); d.ladder != want {
 				t.Errorf("ladder %v", d.ladder)
 			}
 		})
 	}
 }
 
-func TestDASHTemplatedReferencesAreSkippedRule149(t *testing.T) {
+func TestDASHTemplatedReferencesAreSkipped(t *testing.T) {
 	base, _ := url.Parse("https://cdn.example/a/m.mpd")
 	d := inspectDASH(`<MPD><BaseURL>$x$/</BaseURL><SegmentTemplate media="s-$Number$.m4s" index="i.sidx"/></MPD>`, base)
 	if len(d.references) != 1 || d.references[0].String() != "https://cdn.example/a/i.sidx" {

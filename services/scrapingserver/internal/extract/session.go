@@ -151,7 +151,7 @@ type action struct {
 	do   func() error
 }
 
-// runActions drives the page until it has been driven as far as it can usefully be driven, or for budget, as a page whose script hangs answers nothing.
+// runActions drives the page as far as is useful, within budget since a page whose script hangs answers nothing.
 func (s *session) runActions(budget time.Duration) {
 	ctx, cancel := context.WithTimeout(s.ctx, budget)
 	defer cancel()

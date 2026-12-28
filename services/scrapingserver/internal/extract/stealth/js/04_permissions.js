@@ -14,6 +14,6 @@
       }
       return result;
     };
-    if (typeof __cloak !== 'undefined') __cloak(Permissions.prototype.query, origQuery, 'query');
+    __cloak(Permissions.prototype.query, origQuery, 'query');
   }
 })();

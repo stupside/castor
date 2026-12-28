@@ -5,7 +5,7 @@
     if (param === 37446) return '__WEBGL_RENDERER__';
     return getParameter.call(this, param);
   };
-  if (typeof __cloak !== 'undefined') __cloak(WebGLRenderingContext.prototype.getParameter, getParameter, 'getParameter');
+  __cloak(WebGLRenderingContext.prototype.getParameter, getParameter, 'getParameter');
 
   const getParameter2 = WebGL2RenderingContext.prototype.getParameter;
   WebGL2RenderingContext.prototype.getParameter = function(param) {
@@ -13,5 +13,5 @@
     if (param === 37446) return '__WEBGL_RENDERER__';
     return getParameter2.call(this, param);
   };
-  if (typeof __cloak !== 'undefined') __cloak(WebGL2RenderingContext.prototype.getParameter, getParameter2, 'getParameter');
+  __cloak(WebGL2RenderingContext.prototype.getParameter, getParameter2, 'getParameter');
 })();

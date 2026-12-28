@@ -81,13 +81,21 @@ func TestCapturesKeepTheOrderTheyWereFoundIn(t *testing.T) {
 	if got := urls(entries); !slices.Equal(got, want) {
 		t.Fatalf("entries = %v, want capture order %v", got, want)
 	}
-	for i, ladder := range []castorv1.Ladder{castorv1.Ladder_LADDER_SOLE, castorv1.Ladder_LADDER_MULTIVARIANT, castorv1.Ladder_LADDER_UNSPECIFIED, castorv1.Ladder_LADDER_UNSPECIFIED} {
+	for i, ladder := range []castorv1.Ladder{
+		castorv1.Ladder_LADDER_SOLE,
+		castorv1.Ladder_LADDER_MULTIVARIANT,
+		castorv1.Ladder_LADDER_UNSPECIFIED,
+		castorv1.Ladder_LADDER_UNSPECIFIED,
+	} {
 		if entries[i].Ladder != ladder {
 			t.Errorf("%s ladder = %v, want %v", entries[i].GetStream().GetUrl(), entries[i].Ladder, ladder)
 		}
 	}
 	if entries[3].GetStream().GetContentType() != dashMIME {
-		t.Errorf("%s content type = %q, want the one its MIME type confirmed", entries[3].GetStream().GetUrl(), entries[3].GetStream().GetContentType())
+		t.Errorf(
+			"%s content type = %q, want the one its MIME type confirmed", entries[3].GetStream().GetUrl(),
+			entries[3].GetStream().GetContentType(),
+		)
 	}
 }
 
@@ -96,11 +104,15 @@ func TestACaptureAnotherDocumentNamesIsDropped(t *testing.T) {
 	c := testCollector(t)
 	const document = "https://cdn.example/hls/index.m3u8"
 	c.addByMIME("https://cdn.example/hls/init.mp4", "req-init", "video/mp4")
-	captureWithBody(c, document, "req-doc", "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:6.000,\nseg_00001.m4s\n#EXT-X-ENDLIST\n")
+	captureWithBody(
+		c, document, "req-doc", "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:6.000,\nseg_00001.m4s\n#EXT-X-ENDLIST\n",
+	)
 	c.addByMIME("https://cdn.example/hls/seg_00001.m4s", "req-seg", "video/mp4")
 	c.addByMIME("https://cdn.example/elsewhere/movie.mp4", "req-movie", "video/mp4")
 
-	if got, want := urls(c.entries()), []string{document, "https://cdn.example/elsewhere/movie.mp4"}; !slices.Equal(got, want) {
+	if got, want := urls(c.entries()), []string{
+		document, "https://cdn.example/elsewhere/movie.mp4",
+	}; !slices.Equal(got, want) {
 		t.Errorf("entries = %v, want %v", got, want)
 	}
 }
@@ -114,7 +126,10 @@ func TestARedirectedDocumentIsReadWhereItLanded(t *testing.T) {
 	)
 	c.listen(&network.EventRequestWillBeSent{RequestID: "req-1", Request: &network.Request{URL: asked}})
 	c.listen(&network.EventRequestWillBeSent{RequestID: "req-1", Request: &network.Request{URL: landed}})
-	c.listen(&network.EventResponseReceived{RequestID: "req-1", Response: &network.Response{URL: landed, MimeType: "text/plain"}})
+	c.listen(&network.EventResponseReceived{
+		RequestID: "req-1",
+		Response:  &network.Response{URL: landed, MimeType: "text/plain"},
+	})
 
 	c.noteDocument("req-1", masterDocument)
 	c.addByURL("https://cdn.example/edge/v/1080.m3u8", "req-2")
@@ -123,8 +138,12 @@ func TestARedirectedDocumentIsReadWhereItLanded(t *testing.T) {
 	if got := urls(entries); !slices.Equal(got, []string{asked, landed}) {
 		t.Fatalf("entries = %v, want both hops and not the variant the landed master names", got)
 	}
-	if entries[1].Ladder != castorv1.Ladder_LADDER_MULTIVARIANT || entries[0].Ladder != castorv1.Ladder_LADDER_UNSPECIFIED {
-		t.Errorf("ladders = %v on %s, %v on %s, want the master on %s", entries[0].Ladder, asked, entries[1].Ladder, landed, landed)
+	if entries[1].Ladder != castorv1.Ladder_LADDER_MULTIVARIANT ||
+		entries[0].Ladder != castorv1.Ladder_LADDER_UNSPECIFIED {
+		t.Errorf(
+			"ladders = %v on %s, %v on %s, want the master on %s", entries[0].Ladder, asked, entries[1].Ladder, landed,
+			landed,
+		)
 	}
 }
 
@@ -190,7 +209,11 @@ func TestCollectionStopsForUnlabeledContent(t *testing.T) {
 		want time.Duration
 	}{
 		{"a feature ends it at the window", featureDocument(), 50 * time.Millisecond},
-		{"a playlist of unknown length ends it at the window", "#EXTM3U\n#EXTINF:6.000,\nlive.ts\n", 50 * time.Millisecond},
+		{
+			"a playlist of unknown length ends it at the window",
+			"#EXTM3U\n#EXTINF:6.000,\nlive.ts\n",
+			50 * time.Millisecond,
+		},
 		{"short videos end it at the window", adDocument, 50 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,7 +262,9 @@ func TestLateBrowserHeadersReachTheCaptureWithoutChangingEarlierSnapshots(t *tes
 	if !maps.Equal(after[0].Stream.Headers, want) {
 		t.Errorf("late replay headers: %v, want %v", after[0].Stream.Headers, want)
 	}
-	if before[0].GetStream().GetHeaders()["X-Player"] != "first" || before[0].GetStream().GetHeaders()["Cookie"] != "" || before[0].GetStream().GetHeaders()["Origin"] != "https://site.example" {
+	if before[0].GetStream().GetHeaders()["X-Player"] != "first" ||
+		before[0].GetStream().GetHeaders()["Cookie"] != "" ||
+		before[0].GetStream().GetHeaders()["Origin"] != "https://site.example" {
 		t.Errorf("earlier capture snapshot changed: %v", before[0].Stream.Headers)
 	}
 	after[0].Stream.Headers["Cookie"] = "changed"
@@ -252,15 +277,23 @@ func TestRepeatedURLKeepsEachRequestsReplayHeadersAndDocument(t *testing.T) {
 	c := testCollector(t)
 	const raw = "https://cdn.example/master.m3u8"
 	for _, request := range []struct{ id, cookie string }{{"first", "viewer=first"}, {"second", "viewer=second"}} {
-		c.listen(&network.EventRequestWillBeSent{RequestID: network.RequestID(request.id), Request: &network.Request{URL: raw}})
-		c.listen(&network.EventRequestWillBeSentExtraInfo{RequestID: network.RequestID(request.id), Headers: network.Headers{"Cookie": request.cookie}})
+		c.listen(&network.EventRequestWillBeSent{
+			RequestID: network.RequestID(request.id),
+			Request:   &network.Request{URL: raw},
+		})
+		c.listen(&network.EventRequestWillBeSentExtraInfo{
+			RequestID: network.RequestID(request.id),
+			Headers:   network.Headers{"Cookie": request.cookie},
+		})
 	}
 	c.noteDocument("second", masterDocument)
 	entries := c.entries()
-	if len(entries) != 2 || entries[0].GetStream().GetHeaders()["Cookie"] != "viewer=first" || entries[1].GetStream().GetHeaders()["Cookie"] != "viewer=second" {
+	if len(entries) != 2 || entries[0].GetStream().GetHeaders()["Cookie"] != "viewer=first" ||
+		entries[1].GetStream().GetHeaders()["Cookie"] != "viewer=second" {
 		t.Fatalf("same-URL requests lost separate replay headers: %v", entries)
 	}
-	if entries[0].GetLadder() != castorv1.Ladder_LADDER_UNSPECIFIED || entries[1].GetLadder() != castorv1.Ladder_LADDER_MULTIVARIANT {
+	if entries[0].GetLadder() != castorv1.Ladder_LADDER_UNSPECIFIED ||
+		entries[1].GetLadder() != castorv1.Ladder_LADDER_MULTIVARIANT {
 		t.Fatalf("document evidence went to another request: %v", entries)
 	}
 }
@@ -270,17 +303,41 @@ func TestRedirectHeadersBelongToTheirOwnHop(t *testing.T) {
 		t.Run(fmt.Sprintf("late-extra=%v", late), func(t *testing.T) {
 			c := testCollector(t)
 			const first, last = "https://site.example/master.m3u8", "https://cdn.example/master.m3u8"
-			c.listen(&network.EventRequestWillBeSent{RequestID: "r", Request: &network.Request{URL: first, Headers: network.Headers{"Referer": "https://site.example/watch"}}})
-			extra := &network.EventRequestWillBeSentExtraInfo{RequestID: "r", Headers: network.Headers{"Cookie": "site=secret", "Authorization": "Bearer site-token"}}
+			c.listen(&network.EventRequestWillBeSent{
+				RequestID: "r",
+				Request: &network.Request{
+					URL:     first,
+					Headers: network.Headers{"Referer": "https://site.example/watch"},
+				},
+			})
+			extra := &network.EventRequestWillBeSentExtraInfo{
+				RequestID: "r",
+				Headers:   network.Headers{"Cookie": "site=secret", "Authorization": "Bearer site-token"},
+			}
 			if !late {
 				c.listen(extra)
 			}
-			c.listen(&network.EventRequestWillBeSent{RequestID: "r", Request: &network.Request{URL: last, Headers: network.Headers{"Referer": "https://site.example/"}}, RedirectResponse: &network.Response{URL: first}, RedirectHasExtraInfo: true})
+			c.listen(&network.EventRequestWillBeSent{
+				RequestID: "r",
+				Request: &network.Request{
+					URL:     last,
+					Headers: network.Headers{"Referer": "https://site.example/"},
+				},
+				RedirectResponse:     &network.Response{URL: first},
+				RedirectHasExtraInfo: true,
+			})
 			if late {
 				c.listen(extra)
 			}
-			c.listen(&network.EventRequestWillBeSentExtraInfo{RequestID: "r", Headers: network.Headers{"Cookie": "cdn=token"}})
-			c.listen(&network.EventResponseReceived{RequestID: "r", Response: &network.Response{URL: last, MimeType: hlsMIME}, HasExtraInfo: true})
+			c.listen(&network.EventRequestWillBeSentExtraInfo{
+				RequestID: "r",
+				Headers:   network.Headers{"Cookie": "cdn=token"},
+			})
+			c.listen(&network.EventResponseReceived{
+				RequestID:    "r",
+				Response:     &network.Response{URL: last, MimeType: hlsMIME},
+				HasExtraInfo: true,
+			})
 			entries := c.entries()
 			if len(entries) != 2 {
 				t.Fatalf("captures: %v", entries)
@@ -288,7 +345,8 @@ func TestRedirectHeadersBelongToTheirOwnHop(t *testing.T) {
 			if got := entries[0].GetStream().GetHeaders()["Cookie"]; got != "site=secret" {
 				t.Errorf("first hop cookie = %q", got)
 			}
-			if got := entries[1].GetStream().GetHeaders()["Cookie"]; got != "cdn=token" || entries[1].GetStream().GetHeaders()["Authorization"] != "" {
+			if got := entries[1].GetStream().GetHeaders()["Cookie"]; got != "cdn=token" ||
+				entries[1].GetStream().GetHeaders()["Authorization"] != "" {
 				t.Errorf("redirect leaked first-hop credentials: %v", entries[1].GetStream().GetHeaders())
 			}
 		})
@@ -365,13 +423,29 @@ func TestCollectorRejectsOversizedDecodedDocuments(t *testing.T) {
 func TestCollectorRetainsStreamHeadersAfterRequestFlood(t *testing.T) {
 	c := testCollector(t)
 	for i := range 2 * maxTrackedRequests {
-		c.listen(&network.EventRequestWillBeSent{RequestID: network.RequestID(fmt.Sprintf("noise-%d", i)), Request: &network.Request{URL: "https://site.example/telemetry", Headers: network.Headers{"X-Noise": "ignored"}}})
+		c.listen(&network.EventRequestWillBeSent{
+			RequestID: network.RequestID(fmt.Sprintf("noise-%d", i)),
+			Request: &network.Request{
+				URL:     "https://site.example/telemetry",
+				Headers: network.Headers{"X-Noise": "ignored"},
+			},
+		})
 	}
 	if len(c.requests) > maxTrackedRequests {
 		t.Fatalf("unbounded request bookkeeping: %d records", len(c.requests))
 	}
-	c.listen(&network.EventRequestWillBeSent{RequestID: "stream", Request: &network.Request{URL: "https://cdn.example/master.m3u8"}})
-	headers := network.Headers{"cookie": "viewer=token", "authorization": "Bearer stream-token", "referer": "https://site.example/watch", "If-None-Match": "old-cache", "Connection": "X-Hop", "X-Hop": "connection-private"}
+	c.listen(&network.EventRequestWillBeSent{
+		RequestID: "stream",
+		Request:   &network.Request{URL: "https://cdn.example/master.m3u8"},
+	})
+	headers := network.Headers{
+		"cookie":        "viewer=token",
+		"authorization": "Bearer stream-token",
+		"referer":       "https://site.example/watch",
+		"If-None-Match": "old-cache",
+		"Connection":    "X-Hop",
+		"X-Hop":         "connection-private",
+	}
 	for i := range 100 {
 		headers[fmt.Sprintf("A-Extra-%03d", i)] = "noise"
 	}
@@ -380,10 +454,12 @@ func TestCollectorRetainsStreamHeadersAfterRequestFlood(t *testing.T) {
 	if len(entries) != 1 || entries[0].GetStream().GetHeaders()["Cookie"] != "viewer=token" {
 		t.Fatalf("noise prevented stream replay: %v", entries)
 	}
-	if entries[0].GetStream().GetHeaders()["Authorization"] != "Bearer stream-token" || entries[0].GetStream().GetHeaders()["Referer"] != "https://site.example/watch" {
+	if entries[0].GetStream().GetHeaders()["Authorization"] != "Bearer stream-token" ||
+		entries[0].GetStream().GetHeaders()["Referer"] != "https://site.example/watch" {
 		t.Fatalf("header limits discarded playback credentials: %v", entries[0].Stream.Headers)
 	}
-	if entries[0].GetStream().GetHeaders()["If-None-Match"] != "" || entries[0].GetStream().GetHeaders()["X-Hop"] != "" {
+	if entries[0].GetStream().GetHeaders()["If-None-Match"] != "" ||
+		entries[0].GetStream().GetHeaders()["X-Hop"] != "" {
 		t.Fatalf("replay carries cache/connection headers: %v", entries[0].Stream.Headers)
 	}
 }
@@ -432,7 +508,12 @@ func TestAdvertisementsAreIdentifiedByEvidenceNotDuration(t *testing.T) {
 }
 
 func TestAdLabelsRequireWholePathComponents(t *testing.T) {
-	for _, raw := range []string{"https://ad.example/feature.m3u8", "https://cdn.example/adventure/film.m3u8", "https://cdn.example/film.m3u8?ad=true", "https://cdn.example/preroll-film.m3u8", "https://cdn.example/ad/film.m3u8", "https://cdn.example/tutorial/preroll.m3u8", "https://cdn.example/ads/prerolling.m3u8", "https://cdn.example/ads/preroll7.m3u8"} {
+	for _, raw := range []string{
+		"https://ad.example/feature.m3u8", "https://cdn.example/adventure/film.m3u8",
+		"https://cdn.example/film.m3u8?ad=true", "https://cdn.example/preroll-film.m3u8",
+		"https://cdn.example/ad/film.m3u8", "https://cdn.example/tutorial/preroll.m3u8",
+		"https://cdn.example/ads/prerolling.m3u8", "https://cdn.example/ads/preroll7.m3u8",
+	} {
 		if advertisementURL(raw) {
 			t.Errorf("unlabeled content rejected: %s", raw)
 		}
@@ -499,7 +580,10 @@ func TestCollectorCancellationDiscardsQueuedReads(t *testing.T) {
 }
 
 func TestAdvertisingLabelsCombineNamespaceAndRole(t *testing.T) {
-	for _, path := range []string{"/ads/pre-roll/720p/index.m3u8", "/advertisement/midroll_1080.mpd", "/ad/post-roll_1.mp4", "/ads/clip-preroll-high.m3u8"} {
+	for _, path := range []string{
+		"/ads/pre-roll/720p/index.m3u8", "/advertisement/midroll_1080.mpd", "/ad/post-roll_1.mp4",
+		"/ads/clip-preroll-high.m3u8",
+	} {
 		if !advertisementURL("https://cdn.example" + path) {
 			t.Errorf("explicit role not recognized: %s", path)
 		}
@@ -507,7 +591,9 @@ func TestAdvertisingLabelsCombineNamespaceAndRole(t *testing.T) {
 }
 
 func TestCollectorCloseEndsEventAdmissionAndRetainsAcceptedDocuments(t *testing.T) {
-	c := newCollector(t.Context(), func(network.RequestID) ([]byte, error) { return []byte(masterDocument), nil }, time.Second, time.Second, time.Second)
+	c := newCollector(t.Context(), func(network.RequestID) ([]byte, error) {
+		return []byte(masterDocument), nil
+	}, time.Second, time.Second, time.Second)
 	c.addByURL("https://cdn.example/master.m3u8", "accepted")
 	c.askForDocument("accepted", 100)
 	c.close()

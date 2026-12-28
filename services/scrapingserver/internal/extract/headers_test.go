@@ -8,7 +8,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 )
 
-func TestReplayableRule361(t *testing.T) {
+func TestReplayableDropsTransportHeadersAndKeepsIdentity(t *testing.T) {
 	if replayable(nil) != nil {
 		t.Error("nil header must stay nil")
 	}
@@ -33,7 +33,7 @@ func TestReplayableRule361(t *testing.T) {
 	}
 }
 
-func TestReplayableOriginRule361(t *testing.T) {
+func TestReplayableOrigin(t *testing.T) {
 	for _, tc := range []struct{ name, origin, referer, want string }{
 		{"derived from referer", "", "https://site.example/p/1?x=2", "https://site.example"},
 		{"explicit origin kept", "https://o.example", "https://site.example/p", "https://o.example"},
@@ -56,7 +56,7 @@ func TestReplayableOriginRule361(t *testing.T) {
 	}
 }
 
-func TestReplayableJoinsValuesRule361(t *testing.T) {
+func TestReplayableJoinsValues(t *testing.T) {
 	h := http.Header{"Cookie": {"a=1", "b=2"}, "Accept": {"x", "y"}}
 	got := replayable(h)
 	if got["Cookie"] != "a=1; b=2" || got["Accept"] != "x, y" {
@@ -64,7 +64,7 @@ func TestReplayableJoinsValuesRule361(t *testing.T) {
 	}
 }
 
-func TestReplayableBoundRule405(t *testing.T) {
+func TestReplayableBoundKeepsIdentityHeaders(t *testing.T) {
 	h := http.Header{"Cookie": {"c=1"}, "Authorization": {"Bearer fake"}, "Referer": {"https://r.example/"}}
 	for i := range 100 {
 		h.Set(fmt.Sprintf("X-A%03d", i), "v")
@@ -83,7 +83,7 @@ func TestReplayableBoundRule405(t *testing.T) {
 	}
 }
 
-func TestToHTTPHeaderRule405(t *testing.T) {
+func TestToHTTPHeaderKeepsOnlyValidHeaders(t *testing.T) {
 	got := toHTTPHeader(network.Headers{
 		"cookie": "a=1", ":authority": "h", "X-Num": 5.0, "Bad Name": "v", "X-Bad": "a\nb", "x-ok": "1",
 	})
@@ -95,7 +95,7 @@ func TestToHTTPHeaderRule405(t *testing.T) {
 	}
 }
 
-func TestToHTTPHeaderLimitsRule405(t *testing.T) {
+func TestToHTTPHeaderLimits(t *testing.T) {
 	many := network.Headers{"cookie": "c=1", "AUTHORIZATION": "fake"}
 	for i := range 100 {
 		many[fmt.Sprintf("x-%03d", i)] = "v"
@@ -105,7 +105,11 @@ func TestToHTTPHeaderLimitsRule405(t *testing.T) {
 		t.Errorf("count: len = %d", len(got))
 	}
 	// byte budget: priority headers first, then the rest until 8192 bytes
-	big := network.Headers{"Cookie": string(make([]byte, 0)) + repeat('a', 8000), "X-Big": repeat('b', 300), "X-Small": "s"}
+	big := network.Headers{
+		"Cookie":  string(make([]byte, 0)) + repeat('a', 8000),
+		"X-Big":   repeat('b', 300),
+		"X-Small": "s",
+	}
 	got = toHTTPHeader(big)
 	if got.Get("Cookie") == "" || got.Get("X-Big") != "" || got.Get("X-Small") != "s" {
 		t.Errorf("byte budget: %v", got)
@@ -120,18 +124,21 @@ func repeat(b byte, n int) string {
 	return string(s)
 }
 
-func TestHopHeadersRule405(t *testing.T) {
+func TestHopHeadersPreferTheWire(t *testing.T) {
 	if hopHeaders(nil) != nil {
 		t.Error("nil hop")
 	}
-	hop := &requestHop{headers: http.Header{"Cookie": {"old"}, "A": {"1"}}, wireHeaders: http.Header{"Cookie": {"wire"}}}
+	hop := &requestHop{
+		headers:     http.Header{"Cookie": {"old"}, "A": {"1"}},
+		wireHeaders: http.Header{"Cookie": {"wire"}},
+	}
 	got := hopHeaders(hop)
 	if got.Get("Cookie") != "wire" || got.Get("A") != "1" || hop.headers.Get("Cookie") != "old" {
 		t.Errorf("got %v", got)
 	}
 }
 
-func TestAssignExtrasRule405(t *testing.T) {
+func TestAssignExtrasFollowsHopOrder(t *testing.T) {
 	e1, e2 := http.Header{"N": {"1"}}, http.Header{"N": {"2"}}
 	hops := func(flags ...bool) *requestState {
 		r := &requestState{extras: []http.Header{e1, e2}}
@@ -162,7 +169,7 @@ func TestAssignExtrasRule405(t *testing.T) {
 	}
 }
 
-func TestOriginOfRule361(t *testing.T) {
+func TestOriginOf(t *testing.T) {
 	for in, want := range map[string]string{
 		"https://a.example/p?q=1#f": "https://a.example", "http://a.example:81/x": "http://a.example:81",
 		"": "", "/relative": "", "mailto:a@b": "", "ftp://a.example/": "", "://bad": "",

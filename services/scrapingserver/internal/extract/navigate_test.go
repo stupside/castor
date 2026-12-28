@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -39,7 +40,10 @@ func TestVisibleIframeNavigationWaitsForItsDocumentAndPreservesReferrer(t *testi
 		w.Header().Set("Content-Type", "text/html")
 		switch r.URL.Path {
 		case "/parent":
-			fmt.Fprint(w, `<iframe src="about:blank" style="width:1000px;height:600px"></iframe><iframe src="/hidden" style="visibility:hidden;width:1000px;height:600px"></iframe><iframe src="/child" style="position:fixed;top:0;left:0;width:300px;height:200px"></iframe>`)
+			fmt.Fprint(
+				w,
+				`<iframe src="about:blank" style="width:1000px;height:600px"></iframe><iframe src="/hidden" style="visibility:hidden;width:1000px;height:600px"></iframe><iframe src="/child" style="position:fixed;top:0;left:0;width:300px;height:200px"></iframe>`,
+			)
 		case "/child":
 			requests <- r.Referer()
 			fmt.Fprint(w, `<body id="child">child</body>`)
@@ -50,7 +54,11 @@ func TestVisibleIframeNavigationWaitsForItsDocumentAndPreservesReferrer(t *testi
 	ts.Start()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	s, err := newSession(ctx, BrowserConfig{ChromePath: chrome, Headless: true, Timeout: 10 * time.Second}, ts.URL+"/parent")
+	s, err := newSession(
+		ctx,
+		BrowserConfig{ChromePath: chrome, Headless: true, Timeout: 10 * time.Second},
+		ts.URL+"/parent",
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,21 +84,44 @@ func TestVisibleIframeNavigationWaitsForItsDocumentAndPreservesReferrer(t *testi
 		var supported bool
 		if err := chromedp.Run(s.ctx, chromedp.Evaluate(`navigator.permissions.query({name:'notifications'}).then(status => {
 			status.addEventListener('change', () => {}); return true;
-		})`, &supported, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })); err != nil {
+		})`, &supported, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		})); err != nil {
 			t.Fatal(err)
 		}
 		if !supported {
 			t.Fatal("permission query no longer supplies a usable PermissionStatus")
 		}
 	})
-	var frames []frameCandidate
+	t.Run("the page sees the plugins and chrome object of a current Chrome", func(t *testing.T) {
+		var page struct {
+			Plugins   []string `json:"plugins"`
+			Own       bool     `json:"own"`
+			LoadTimes string   `json:"loadTimes"`
+		}
+		if err := chromedp.Run(s.ctx, chromedp.Evaluate(`({
+			plugins: Array.from(navigator.plugins, plugin => plugin.name),
+			own: Object.hasOwn(navigator, 'plugins'),
+			loadTimes: typeof window.chrome?.loadTimes,
+		})`, &page)); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{
+			"PDF Viewer", "Chrome PDF Viewer", "Chromium PDF Viewer", "Microsoft Edge PDF Viewer",
+			"WebKit built-in PDF",
+		}
+		if !slices.Equal(page.Plugins, want) || page.Own || page.LoadTimes != "function" {
+			t.Errorf("page sees %+v, want the browser's own %v and window.chrome", page, want)
+		}
+	})
+	var frames []string
 	if err := chromedp.Run(s.ctx, chromedp.Evaluate(iframeSrcJS, &frames)); err != nil {
 		t.Fatal(err)
 	}
-	if len(frames) != 1 || frames[0].Src != ts.URL+"/child" {
+	if len(frames) != 1 || frames[0] != ts.URL+"/child" {
 		t.Fatalf("visible iframe selection = %v", frames)
 	}
-	if err := openFrame(s.ctx, frames[0].Src, ts.URL+"/parent"); err != nil {
+	if err := openFrame(s.ctx, frames[0], ts.URL+"/parent"); err != nil {
 		t.Fatal(err)
 	}
 	var body string
@@ -116,7 +147,10 @@ func TestOffscreenLazyIframeIsDiscovered(t *testing.T) {
 	}
 	ts := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		fmt.Fprint(w, `<iframe loading="lazy" src="/child" style="position:absolute;top:10000px;width:640px;height:360px"></iframe>`)
+		fmt.Fprint(
+			w,
+			`<iframe loading="lazy" src="/child" style="position:absolute;top:10000px;width:640px;height:360px"></iframe>`,
+		)
 	}))
 	ts.Start()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -126,11 +160,11 @@ func TestOffscreenLazyIframeIsDiscovered(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	var frames []frameCandidate
+	var frames []string
 	if err := chromedp.Run(s.ctx, chromedp.Evaluate(iframeSrcJS, &frames)); err != nil {
 		t.Fatal(err)
 	}
-	if len(frames) != 1 || frames[0].Src != ts.URL+"/child" {
+	if len(frames) != 1 || frames[0] != ts.URL+"/child" {
 		t.Fatalf("offscreen frame=%v", frames)
 	}
 }
@@ -144,7 +178,10 @@ func TestNavigatesPastLargerFrameAndClicksVideo(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		switch r.URL.Path {
 		case "/":
-			fmt.Fprint(w, `<iframe src="/ad" style="width:1000px;height:600px"></iframe><iframe src="/player" style="width:640px;height:360px"></iframe>`)
+			fmt.Fprint(
+				w,
+				`<iframe src="/ad" style="width:1000px;height:600px"></iframe><iframe src="/player" style="width:640px;height:360px"></iframe>`,
+			)
 		case "/ad":
 			fmt.Fprint(w, `<body>advertisement</body>`)
 		case "/player":
@@ -244,7 +281,11 @@ func TestAPageThatStopsAnsweringStillGivesItsStream(t *testing.T) {
 			ts.Start()
 			ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 			defer cancel()
-			s, err := newSession(ctx, BrowserConfig{ChromePath: chrome, Headless: true, Timeout: 10 * time.Second}, ts.URL)
+			s, err := newSession(
+				ctx,
+				BrowserConfig{ChromePath: chrome, Headless: true, Timeout: 10 * time.Second},
+				ts.URL,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}

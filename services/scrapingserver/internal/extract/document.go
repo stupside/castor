@@ -3,17 +3,14 @@ package extract
 import (
 	"net/url"
 	"strings"
-	"time"
 
 	castorv1 "github.com/stupside/castor/gen/castor/v1"
 )
 
 // document is evidence from a response the browser already fetched.
-// runtime is known only for a closed HLS media playlist.
 type document struct {
 	ladder     castorv1.Ladder
 	references []*url.URL
-	runtime    time.Duration
 }
 
 func inspectDocument(body string, base *url.URL) document {

@@ -18,11 +18,6 @@ import (
 //go:embed js/iframe_src.js
 var iframeSrcJS string
 
-type frameCandidate struct {
-	Src  string  `json:"src"`
-	Area float64 `json:"area"`
-}
-
 type frameVisit struct {
 	src, parent string
 	depth       int
@@ -41,8 +36,8 @@ func navigateIframe(ctx context.Context, stop func() bool) error {
 		return err
 	}
 	queue := make([]frameVisit, 0, len(frames))
-	for _, f := range frames {
-		queue = append(queue, frameVisit{src: f.Src, parent: parent, depth: 1})
+	for _, src := range frames {
+		queue = append(queue, frameVisit{src: src, parent: parent, depth: 1})
 	}
 	visited := map[string]bool{parent: true}
 	for len(queue) > 0 && len(visited) <= 8 && iframeCtx.Err() == nil && !stop() {
@@ -68,16 +63,16 @@ func navigateIframe(ctx context.Context, stop func() bool) error {
 			continue
 		}
 		branch := make([]frameVisit, 0, len(children))
-		for _, child := range children {
-			branch = append(branch, frameVisit{src: child.Src, parent: v.src, depth: v.depth + 1})
+		for _, src := range children {
+			branch = append(branch, frameVisit{src: src, parent: v.src, depth: v.depth + 1})
 		}
 		queue = append(branch, queue...)
 	}
 	return nil
 }
 
-func findFrames(ctx context.Context) ([]frameCandidate, error) {
-	var frames []frameCandidate
+func findFrames(ctx context.Context) ([]string, error) {
+	var frames []string
 	// Let dynamically inserted and lazy frames appear without spending the whole
 	// traversal budget on a page that has no children.
 	waitCtx, cancel := context.WithTimeout(ctx, time.Second)
@@ -113,5 +108,6 @@ func openFrame(ctx context.Context, src, parent string) error {
 // webPage is whether src is a page on the web, rather than script, data, a file or the browser's own.
 func webPage(src string) bool {
 	u, err := url.Parse(src)
-	return err == nil && u.Hostname() != "" && u.Opaque == "" && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https"))
+	return err == nil && u.Hostname() != "" && u.Opaque == "" &&
+		(strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https"))
 }

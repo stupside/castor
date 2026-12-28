@@ -26,7 +26,10 @@ func replayable(h http.Header) map[string]string {
 			out.Del(strings.TrimSpace(field))
 		}
 	}
-	for _, field := range []string{"Host", "Connection", "Proxy-Connection", "Keep-Alive", "Transfer-Encoding", "Te", "Trailer", "Upgrade", "Content-Length", "If-Range", "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since"} {
+	for _, field := range []string{
+		"Host", "Connection", "Proxy-Connection", "Keep-Alive", "Transfer-Encoding", "Te", "Trailer", "Upgrade",
+		"Content-Length", "If-Range", "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since",
+	} {
 		out.Del(field)
 	}
 	if out.Get("Origin") == "" {
@@ -182,7 +185,9 @@ func toHTTPHeader(h network.Headers) http.Header {
 	out := make(http.Header, min(len(h), 64))
 	bytes := 0
 	priority := func(name string) int {
-		for i, field := range []string{"Cookie", "Authorization", "Referer", "Origin", "User-Agent", "Accept", "Connection"} {
+		for i, field := range []string{
+			"Cookie", "Authorization", "Referer", "Origin", "User-Agent", "Accept", "Connection",
+		} {
 			if strings.EqualFold(name, field) {
 				return i
 			}
@@ -194,7 +199,8 @@ func toHTTPHeader(h network.Headers) http.Header {
 	slices.SortStableFunc(keys, func(a, b string) int { return cmp.Compare(priority(a), priority(b)) })
 	for _, k := range keys {
 		v := h[k]
-		if s, ok := v.(string); ok && httpguts.ValidHeaderFieldName(k) && httpguts.ValidHeaderFieldValue(s) && bytes+len(k)+len(s) <= 8192 && len(out) < 64 {
+		if s, ok := v.(string); ok && httpguts.ValidHeaderFieldName(k) && httpguts.ValidHeaderFieldValue(s) &&
+			bytes+len(k)+len(s) <= 8192 && len(out) < 64 {
 			out.Set(k, s)
 			bytes += len(k) + len(s)
 		}

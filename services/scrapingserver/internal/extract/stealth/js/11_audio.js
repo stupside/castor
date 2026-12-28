@@ -18,21 +18,21 @@
       origGetFloat.call(this, arr);
       for (var i = 0; i < arr.length; i++) arr[i] += noiseFloat();
     };
-    if (typeof __cloak !== 'undefined') __cloak(AnalyserNode.prototype.getFloatFrequencyData, origGetFloat, 'getFloatFrequencyData');
+    __cloak(AnalyserNode.prototype.getFloatFrequencyData, origGetFloat, 'getFloatFrequencyData');
 
     var origGetByte = AnalyserNode.prototype.getByteFrequencyData;
     AnalyserNode.prototype.getByteFrequencyData = function(arr) {
       origGetByte.call(this, arr);
       for (var i = 0; i < arr.length; i++) arr[i] = Math.max(0, Math.min(255, arr[i] + ((xorshift32() % 3) - 1)));
     };
-    if (typeof __cloak !== 'undefined') __cloak(AnalyserNode.prototype.getByteFrequencyData, origGetByte, 'getByteFrequencyData');
+    __cloak(AnalyserNode.prototype.getByteFrequencyData, origGetByte, 'getByteFrequencyData');
 
     var origGetFloatTD = AnalyserNode.prototype.getFloatTimeDomainData;
     AnalyserNode.prototype.getFloatTimeDomainData = function(arr) {
       origGetFloatTD.call(this, arr);
       for (var i = 0; i < arr.length; i++) arr[i] += noiseFloat();
     };
-    if (typeof __cloak !== 'undefined') __cloak(AnalyserNode.prototype.getFloatTimeDomainData, origGetFloatTD, 'getFloatTimeDomainData');
+    __cloak(AnalyserNode.prototype.getFloatTimeDomainData, origGetFloatTD, 'getFloatTimeDomainData');
   }
 
   if (typeof AudioBuffer !== 'undefined') {
@@ -45,6 +45,6 @@
       }
       return buf;
     };
-    if (typeof __cloak !== 'undefined') __cloak(AudioBuffer.prototype.getChannelData, origGetChannelData, 'getChannelData');
+    __cloak(AudioBuffer.prototype.getChannelData, origGetChannelData, 'getChannelData');
   }
 })();

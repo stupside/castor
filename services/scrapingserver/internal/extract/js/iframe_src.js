@@ -9,5 +9,5 @@
     frames.push({src: f.src, area: r.width * r.height});
   }
   frames.sort((a, b) => b.area - a.area);
-  return frames.length ? frames.slice(0, 4) : null;
+  return frames.length ? frames.slice(0, 4).map((frame) => frame.src) : null;
 })()

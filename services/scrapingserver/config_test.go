@@ -28,8 +28,14 @@ func TestScrapingOwnsBrowserAndCaptureSettings(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if got.Servers.Scraping.Listen != "localhost:8412" || got.Servers.Scraping.Browser.ChromePath != "/usr/bin/chromium" || got.Servers.Scraping.Browser.Timeout != 20*time.Second || !got.Servers.Scraping.Browser.NoSandbox || got.Servers.Scraping.Capture.MaxConcurrency != 2 {
-				t.Errorf("scraping config = %+v, want nested file settings with the environment's timeout", got.Servers.Scraping)
+			if got.Servers.Scraping.Listen != "localhost:8412" ||
+				got.Servers.Scraping.Browser.ChromePath != "/usr/bin/chromium" ||
+				got.Servers.Scraping.Browser.Timeout != 20*time.Second || !got.Servers.Scraping.Browser.NoSandbox ||
+				got.Servers.Scraping.Capture.MaxConcurrency != 2 {
+				t.Errorf(
+					"scraping config = %+v, want nested file settings with the environment's timeout",
+					got.Servers.Scraping,
+				)
 			}
 			return nil
 		},
