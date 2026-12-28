@@ -1,7 +1,6 @@
 "use server";
 
 import { durationFromMs } from "@bufbuild/protobuf/wkt";
-import { revalidatePath } from "next/cache";
 import { describe } from "@/lib/errors";
 import { casts } from "@/lib/server";
 
@@ -12,12 +11,6 @@ async function control(call: () => Promise<unknown>) {
   } catch (e) {
     return describe(e);
   }
-}
-
-export async function stopAction(castId: string) {
-  const error = await control(() => casts.stop({ castId }));
-  if (!error) revalidatePath("/");
-  return error;
 }
 
 export async function pauseAction(castId: string) {

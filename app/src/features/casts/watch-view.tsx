@@ -2,7 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { Badge } from "@/components/badge";
-import { Button, ButtonLink } from "@/components/button";
+import { ButtonLink } from "@/components/button";
 import { Card } from "@/components/card";
 import { CopyButton } from "@/components/copy-button";
 import { Row, Stack } from "@/components/layout";
@@ -13,6 +13,7 @@ import { Mono } from "@/components/text";
 import { color, text } from "@/components/tokens.stylex";
 import { FailureCode, type EndedValid } from "@/gen/castor/v1/cast_pb";
 import { RecoveryAction } from "@/gen/castor/v1/revision_pb";
+import { describe } from "@/lib/errors";
 import { Controls } from "./controls";
 import { journey, stateBadge } from "./labels";
 import { StopButton } from "./stop-button";
@@ -63,10 +64,9 @@ export function WatchView({
   device?: string;
   source?: string;
 }) {
-  const { watch, reconnect } = useWatch(castId);
+  const watch = useWatch(castId);
 
   const ended = watch.phase === "ended" ? watch.ended.result : undefined;
-  const lost = watch.phase === "lost";
   const watching = watch.phase === "watching";
   const state = watch.status?.state;
   const casting = state?.case === "casting" ? state.value : undefined;
@@ -139,10 +139,7 @@ export function WatchView({
           </Notice>
         )}
         {ended?.case === "completed" && (
-          <Notice>
-            Castor finished its work. The video may still be playing on the
-            device.
-          </Notice>
+          <Notice>Playback ended on the device.</Notice>
         )}
         {ended?.case === "stopped" && <Notice>Stopped.</Notice>}
         {watch.phase === "gone" && (
@@ -154,33 +151,27 @@ export function WatchView({
         {watch.phase === "lost" && (
           <Notice tone="danger">
             <strong>Lost the status stream</strong>
-            {watch.error}. Playback may still be running; reconnect to check.
+            {describe(watch.error)}. Playback may still be running.
+            Reconnecting…
           </Notice>
         )}
 
-        {watching ? (
+        {watching && (
           <Card title="Playback" actions={<StopButton castId={castId} />}>
-            {casting?.playhead ? (
-              <Controls castId={castId} playhead={casting.playhead} />
+            {casting ? (
+              <Controls
+                castId={castId}
+                reportedPaused={casting.paused}
+                playhead={casting.playhead}
+              />
             ) : (
-              <p sx={styles.fine}>
-                {casting
-                  ? "Waiting for the device to say where it plays."
-                  : "Controls appear once the device plays."}
-              </p>
+              <p sx={styles.fine}>Controls appear once the device plays.</p>
             )}
           </Card>
-        ) : (
+        )}
+        {(watch.phase === "ended" || watch.phase === "gone") && (
           <Row>
-            {lost && (
-              <Button variant="primary" icon="refresh" onClick={reconnect}>
-                Reconnect
-              </Button>
-            )}
-            <ButtonLink
-              href="/casts/new"
-              variant={lost ? "secondary" : "primary"}
-            >
+            <ButtonLink href="/casts/new" variant="primary">
               Cast something else
             </ButtonLink>
           </Row>

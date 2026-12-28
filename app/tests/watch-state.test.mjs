@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Code } from "@connectrpc/connect";
 import { watchState } from "../src/features/casts/watch-state.ts";
 
 test("completion retains progress and cannot become a transport failure", () => {
@@ -12,35 +11,25 @@ test("completion retains progress and cannot become a transport failure", () => 
   );
   assert.deepEqual(state, { phase: "ended", status, ended });
   assert.equal(
-    watchState(state, {
-      type: "lost",
-      code: Code.Unavailable,
-      error: "late failure",
-    }),
+    watchState(state, { type: "lost", error: new Error("late failure") }),
     state,
   );
   assert.equal(watchState(state, { type: "status", status: {} }), state);
 });
 
-test("reconnecting clears the previous outcome and accepts fresh status", () => {
-  const lost = watchState(
-    { phase: "watching" },
-    { type: "lost", code: Code.Unavailable, error: "offline" },
-  );
-  assert.equal(lost.phase, "lost");
-  const watching = watchState(lost, { type: "restart" });
-  assert.deepEqual(watching, { phase: "watching" });
+test("a lost stream keeps the last status and is watched again with the next one", () => {
   const status = { state: { case: "measuring" } };
-  assert.deepEqual(watchState(watching, { type: "status", status }), {
-    phase: "watching",
-    status,
-  });
-});
-
-test("a cast the server no longer knows is gone, not a connection to retry", () => {
-  const state = watchState(
-    { phase: "watching" },
-    { type: "lost", code: Code.NotFound, error: 'no cast "old"' },
+  const error = new Error("offline");
+  const lost = watchState(
+    { phase: "watching", status },
+    { type: "lost", error },
   );
-  assert.equal(state.phase, "gone");
+  assert.deepEqual(lost, { phase: "lost", status, error });
+  const casting = { state: { case: "casting" } };
+  assert.deepEqual(watchState(lost, { type: "status", status: casting }), {
+    phase: "watching",
+    status: casting,
+  });
+  const ended = { result: { case: "stopped", value: {} } };
+  assert.equal(watchState(lost, { type: "ended", ended }).phase, "ended");
 });

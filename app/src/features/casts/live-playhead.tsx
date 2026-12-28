@@ -41,7 +41,13 @@ export function LivePlayhead({
   return (
     <div sx={styles.row}>
       {duration && (
-        <Meter value={live} max={duration} label="Position" paused={paused} />
+        <Meter
+          value={live}
+          max={duration}
+          label="Position"
+          aria-valuetext={clock(live)}
+          paused={paused}
+        />
       )}
       <span sx={styles.time}>
         {clock(live)}

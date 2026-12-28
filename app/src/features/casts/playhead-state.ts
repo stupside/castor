@@ -36,11 +36,12 @@ export type Seek = {
   answered: boolean;
 };
 
-// seekShown is the seek still shown once a report lands; only the first new report after the answer is the stream it moved to.
+// seekShown is the seek still shown at the last report, none without one; only the first new report after the answer is the stream it moved to.
 export function seekShown(
   seek: Seek | undefined,
-  position: number,
+  position: number | undefined,
 ): Seek | undefined {
+  if (position === undefined) return undefined;
   if (!seek || seek.from === position) return seek;
   return seek.answered ? undefined : { ...seek, from: position };
 }

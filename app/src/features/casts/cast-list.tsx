@@ -82,7 +82,7 @@ function CastRow({ cast }: { cast: CastValid }) {
   const href = `/casts/${encodeURIComponent(cast.id)}` as const;
   const badge = stateBadge(cast.status);
   const state = cast.status?.state;
-  const playhead = state?.case === "casting" ? state.value.playhead : undefined;
+  const casting = state?.case === "casting" ? state.value : undefined;
 
   return (
     <ListItem
@@ -100,11 +100,13 @@ function CastRow({ cast }: { cast: CastValid }) {
       }
       meta={<Mono>{sourceLabel(cast.source)}</Mono>}
       footer={
-        playhead && (
+        casting?.playhead && (
           <LivePlayhead
-            position={durationMs(playhead.position)}
-            duration={playhead.duration && durationMs(playhead.duration)}
-            paused={playhead.paused}
+            position={durationMs(casting.playhead.position)}
+            duration={
+              casting.playhead.duration && durationMs(casting.playhead.duration)
+            }
+            paused={casting.paused}
           />
         )
       }

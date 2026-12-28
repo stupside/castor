@@ -1,31 +1,28 @@
-import { Code } from "@connectrpc/connect";
 import type { CastStatusValid, EndedValid } from "@/gen/castor/v1/cast_pb";
 
 export type WatchState =
   | { phase: "watching"; status?: CastStatusValid }
   | { phase: "ended"; status?: CastStatusValid; ended: EndedValid }
-  | { phase: "lost"; status?: CastStatusValid; error: string }
+  | { phase: "lost"; status?: CastStatusValid; error: unknown }
   | { phase: "gone"; status?: CastStatusValid };
 
-type WatchEvent =
-  | { type: "restart" }
+export type WatchEvent =
   | { type: "status"; status: CastStatusValid }
   | { type: "ended"; ended: EndedValid }
-  | { type: "lost"; code: Code; error: string };
+  | { type: "lost"; error: unknown }
+  | { type: "gone" };
 
-// Only a restart leaves an outcome; a later failure never overrides Ended.
+// Ended and gone are final; a lost stream is back with its next update.
 export function watchState(state: WatchState, event: WatchEvent): WatchState {
-  if (event.type === "restart") return { phase: "watching" };
-  if (state.phase !== "watching") return state;
+  if (state.phase === "ended" || state.phase === "gone") return state;
   switch (event.type) {
     case "status":
       return { phase: "watching", status: event.status };
     case "ended":
       return { phase: "ended", status: state.status, ended: event.ended };
     case "lost":
-      // The server forgets a cast a while after it ends, so no reconnect finds it.
-      if (event.code === Code.NotFound)
-        return { phase: "gone", status: state.status };
       return { phase: "lost", status: state.status, error: event.error };
+    case "gone":
+      return { phase: "gone", status: state.status };
   }
 }

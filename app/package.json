@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "buf generate .. --template buf.gen.yaml",
-    "dev": "next dev --turbopack --hostname 127.0.0.1",
+    "generate": "buf generate .. --template buf.gen.yaml --path ../proto/castor/v1",
+    "dev": "next dev --hostname 127.0.0.1",
     "start": "next start --hostname 127.0.0.1",
-    "build": "next typegen && next build",
+    "build": "next build",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "lint": "eslint .",

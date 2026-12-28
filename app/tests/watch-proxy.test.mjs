@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { browser, endpoint, route, serve } from "./watch-fixture.mjs";
+import {
+  browser,
+  endpoint,
+  route,
+  serve,
+  stopEndpoint,
+  stopRoute,
+} from "./watch-fixture.mjs";
 
 test(
   "the browser receives an update before the API ends the stream with NotFound",
@@ -160,4 +167,61 @@ for (const cancelVia of ["response body", "request signal"]) {
 test("an unavailable API returns a usable error without exposing the server token", async (t) => {
   const url = await serve(t, (req) => req.socket.destroy());
   await unavailable(url);
+});
+
+test("Stop reaches the API with the server's token and none of the browser's", async (t) => {
+  let received, stopped, response;
+  const url = await stopEndpoint(t, async (input, ctx) => {
+    received = ctx.requestHeader;
+    stopped = input.value;
+    ctx.responseHeader.set("set-cookie", "api-session=private");
+    return input;
+  });
+  const client = browser(url, {
+    handle: stopRoute(url, { token: "server-token" }),
+    onResponse: (res) => {
+      response = res;
+    },
+  });
+  await client.stop(
+    { value: "cast-id" },
+    { headers: { cookie: "browser-session=private" } },
+  );
+  assert.equal(stopped, "cast-id");
+  assert.equal(received.get("authorization"), "Bearer server-token");
+  assert.equal(received.get("cookie"), null);
+  assert.equal(response.headers.get("set-cookie"), null);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("a refused Stop carries the API's reason, an unreachable API only that", async (t) => {
+  const refusing = await stopEndpoint(t, async () => {
+    throw new ConnectError('no cast "old"', Code.NotFound);
+  });
+  await assert.rejects(
+    browser(refusing, { handle: stopRoute(refusing) }).stop({}),
+    { code: Code.NotFound, rawMessage: 'no cast "old"' },
+  );
+  const down = await serve(t, (req) => req.socket.destroy());
+  await assert.rejects(browser(down, { handle: stopRoute(down) }).stop({}), {
+    code: Code.Unavailable,
+    rawMessage: "the Castor API is unreachable",
+  });
+});
+
+test("another site cannot stop a cast with a plain form post", async (t) => {
+  let reached = false;
+  const url = await stopEndpoint(t, async (input) => {
+    reached = true;
+    return input;
+  });
+  const response = await stopRoute(url)(
+    new Request("http://castor.test/rpc/api/castor.v1.CastService/Stop", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: '"cast-id"',
+    }),
+  );
+  assert.equal(response.status, 415);
+  assert.equal(reached, false);
 });

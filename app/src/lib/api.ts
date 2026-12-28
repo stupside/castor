@@ -1,6 +1,7 @@
 import type {
   DescMessage,
   DescMethodServerStreaming,
+  DescMethodUnary,
   MessageShape,
 } from "@bufbuild/protobuf";
 import {
@@ -48,9 +49,36 @@ export function watchRoute<I extends DescMessage, O extends DescMessage>(
     try {
       yield* watch(request, { signal: ctx.signal, timeoutMs: ctx.timeoutMs() });
     } catch (error) {
-      if (error instanceof ConnectError && error.isWireError) throw error;
-      throw new ConnectError("the Castor API is unreachable", Code.Unavailable);
+      throw relayedError(error);
     }
   });
   return createFetchHandler(router.handlers[0]);
+}
+
+export function unaryRoute<I extends DescMessage, O extends DescMessage>(
+  method: DescMethodUnary<I, O>,
+  call: (
+    request: MessageShape<I>,
+    options: CallOptions,
+  ) => Promise<MessageShape<O>>,
+) {
+  const router = createConnectRouter({ grpc: false, grpcWeb: false });
+  router.rpc(method, async (request, ctx) => {
+    ctx.responseHeader.set("cache-control", "no-store");
+    try {
+      return await call(request, {
+        signal: ctx.signal,
+        timeoutMs: ctx.timeoutMs(),
+      });
+    } catch (error) {
+      throw relayedError(error);
+    }
+  });
+  return createFetchHandler(router.handlers[0]);
+}
+
+// Only the API's own answer reaches the browser; a transport failure may name the server.
+function relayedError(error: unknown) {
+  if (error instanceof ConnectError && error.isWireError) return error;
+  return new ConnectError("the Castor API is unreachable", Code.Unavailable);
 }

@@ -25,30 +25,39 @@ const jumpMs = 10_000;
 
 export function Controls({
   castId,
+  reportedPaused,
   playhead,
 }: {
   castId: string;
-  playhead: PlayheadValid;
+  reportedPaused: boolean;
+  playhead?: PlayheadValid;
 }) {
-  const position = durationMs(playhead.position);
-  const duration = playhead.duration
+  // Without a playhead, 0 stands still and nothing shows or seeks from it.
+  const position = playhead ? durationMs(playhead.position) : 0;
+  const duration = playhead?.duration
     ? durationMs(playhead.duration)
     : undefined;
   const [, startTransition] = useTransition();
 
   // What was asked shows at once and holds until the device reports it.
   const [wantPaused, setWantPaused] = useState<boolean>();
-  if (wantPaused !== undefined && wantPaused === playhead.paused) {
+  if (wantPaused !== undefined && wantPaused === reportedPaused) {
     setWantPaused(undefined);
   }
   const [seek, setSeek] = useState<Seek>();
   const seeks = useRef(0);
-  const shownSeek = seekShown(seek, position);
+  const shownSeek = seekShown(seek, playhead && position);
   if (shownSeek !== seek) setSeek(shownSeek);
   const [drag, setDrag] = useState<number>();
+  // The slider leaves with the playhead, so nothing else ends its drag.
+  if (!playhead && drag !== undefined) setDrag(undefined);
 
-  const paused = wantPaused ?? playhead.paused;
-  const live = useLivePosition(position, paused || !!seek, duration);
+  const paused = wantPaused ?? reportedPaused;
+  const live = useLivePosition(
+    position,
+    paused || !!seek || !playhead,
+    duration,
+  );
   const shown = drag ?? seek?.to ?? live;
 
   const toggle = () => {
@@ -94,10 +103,12 @@ export function Controls({
     const action = {
       " ": toggle,
       k: toggle,
-      ArrowLeft: () => jump(-jumpMs),
-      j: () => jump(-jumpMs),
-      ArrowRight: () => jump(jumpMs),
-      l: () => jump(jumpMs),
+      ...(playhead && {
+        ArrowLeft: () => jump(-jumpMs),
+        j: () => jump(-jumpMs),
+        ArrowRight: () => jump(jumpMs),
+        l: () => jump(jumpMs),
+      }),
     }[e.key];
     if (!action) return;
     e.preventDefault();
@@ -110,30 +121,32 @@ export function Controls({
 
   return (
     <Stack gap="xl">
-      <Stack gap="sm">
-        <div sx={styles.clock}>
-          <span sx={styles.now}>{clock(shown)}</span>
+      {playhead && (
+        <Stack gap="sm">
+          <div sx={styles.clock}>
+            <span sx={styles.now}>{clock(shown)}</span>
+            {duration && (
+              <span sx={styles.fine}>
+                −{clock(Math.max(0, duration - shown))}
+              </span>
+            )}
+          </div>
           {duration && (
-            <span sx={styles.fine}>
-              −{clock(Math.max(0, duration - shown))}
-            </span>
+            <Slider
+              label="Position"
+              value={shown}
+              max={duration}
+              step={1000}
+              keyStep={jumpMs}
+              pageStep={60_000}
+              format={clock}
+              onChange={setDrag}
+              onCommit={commit}
+              onCancel={() => setDrag(undefined)}
+            />
           )}
-        </div>
-        {duration && (
-          <Slider
-            label="Position"
-            value={shown}
-            max={duration}
-            step={1000}
-            keyStep={jumpMs}
-            pageStep={60_000}
-            format={clock}
-            onChange={setDrag}
-            onCommit={commit}
-            onCancel={() => setDrag(undefined)}
-          />
-        )}
-      </Stack>
+        </Stack>
+      )}
       <Row
         sx={styles.centered}
         onClick={(e) => {
@@ -143,9 +156,11 @@ export function Controls({
           }
         }}
       >
-        <Button icon="back" onClick={() => jump(-jumpMs)}>
-          10s
-        </Button>
+        {playhead && (
+          <Button icon="back" onClick={() => jump(-jumpMs)}>
+            10s
+          </Button>
+        )}
         <Button
           variant="primary"
           icon={paused ? "play" : "pause"}
@@ -153,18 +168,22 @@ export function Controls({
         >
           {paused ? "Resume" : "Pause"}
         </Button>
-        <Button icon="forward" onClick={() => jump(jumpMs)}>
-          10s
-        </Button>
+        {playhead && (
+          <Button icon="forward" onClick={() => jump(jumpMs)}>
+            10s
+          </Button>
+        )}
       </Row>
       <p sx={styles.keys}>
         <span sx={styles.key}>
           <Kbd>Space</Kbd> play or pause
         </span>
-        <span sx={styles.key}>
-          <Kbd>←</Kbd>
-          <Kbd>→</Kbd> 10 seconds
-        </span>
+        {playhead && (
+          <span sx={styles.key}>
+            <Kbd>←</Kbd>
+            <Kbd>→</Kbd> 10 seconds
+          </span>
+        )}
       </p>
     </Stack>
   );

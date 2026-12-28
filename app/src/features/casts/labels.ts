@@ -20,7 +20,7 @@ export function stateBadge(status?: CastStatus): {
 } {
   const state = status?.state;
   if (state?.case === "casting")
-    return state.value.playhead?.paused
+    return state.value.paused
       ? { label: "Paused", tone: "warning", live: false }
       : { label: "Playing", tone: "success", live: true };
   return {

@@ -30,6 +30,11 @@ test("a seek holds over reports of the stream it leaves until its answer", () =>
   assert.equal(seekShown(answered, 601_000), undefined);
 });
 
+test("a seek leaves with the playhead instead of taking its absence for a report", () => {
+  const asked = { request: 1, to: 600_000, from: 40_000, answered: false };
+  assert.equal(seekShown(asked, undefined), undefined);
+});
+
 test("the clock keeps the time played since the last report across a pause", () => {
   let elapsed = { from: 40_000, ms: 0 };
   elapsed = elapsedAfter(elapsed, 40_000, 3_000);
